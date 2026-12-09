@@ -1,0 +1,371 @@
+/**
+ * Smart Business Card & QR Code Parser
+ * Supports:
+ * 1. vCard (BEGIN:VCARD ... END:VCARD, including ITEM1. prefixes & escaped chars)
+ * 2. MECARD (MECARD:N:...;ORG:...;)
+ * 3. JSON payloads
+ * 4. Key-value labeled QR text & single-line delimited text (|, ;, tab)
+ * 5. WhatsApp URLs (wa.me / api.whatsapp.com)
+ * 6. Raw OCR text from printed visiting cards
+ */
+
+const DESIGNATION_KEYWORDS = [
+  'chief executive officer', 'ceo', 'cto', 'cfo', 'coo', 'vp', 'vice president',
+  'managing director', 'director', 'founder', 'co-founder', 'partner', 'owner',
+  'general manager', 'manager', 'assistant manager', 'senior engineer', 'engineer',
+  'architect', 'consultant', 'specialist', 'head of', 'lead', 'team lead',
+  'executive', 'officer', 'coordinator', 'supervisor', 'analyst', 'developer',
+  'president', 'proprietor', 'sales', 'marketing', 'procurement', 'purchase',
+];
+
+const COMPANY_SUFFIXES = [
+  'pvt ltd', 'pvt. ltd.', 'private limited', 'ltd', 'ltd.', 'limited',
+  'llp', 'llc', 'inc', 'inc.', 'corp', 'corporation', 'technologies',
+  'tech', 'solutions', 'systems', 'industries', 'enterprises', 'engineering',
+  'exports', 'imports', 'group', 'services', 'manufacturing', 'works',
+  'automation', 'controls', 'associates', 'traders', 'global', 'india',
+];
+
+const ADDRESS_KEYWORDS = [
+  'road', 'rd', 'street', 'st', 'avenue', 'ave', 'lane', 'plot', 'sector',
+  'phase', 'industrial', 'estate', 'park', 'floor', 'building', 'bldg',
+  'tower', 'complex', 'nagar', 'colony', 'midc', 'gidc', 'pincode', 'pin',
+  'india', 'mumbai', 'pune', 'delhi', 'bengaluru', 'bangalore', 'chennai',
+  'hyderabad', 'ahmedabad', 'surat', 'kolkata', 'noida', 'gurugram', 'gurgaon',
+  'maharashtra', 'gujarat', 'karnataka', 'tamil nadu',
+];
+
+const NON_PERSON_TITLES = /^(?:contact\s*us|about\s*us|home|welcome|connect|get\s*in\s*touch|page\s*not\s*found|404|services|products|solutions|careers|blog|menu|open\s*menu|close\s*menu|login|sign\s*in|get\s*started|book\s*now|learn\s*more|read\s*more|the\s+special\s+character)$/i;
+const PROMO_OR_NAV_REGEX = /\b(?:internship|fellowship|course|bootcamp|workshop|curriculum|syllabus|apply\s*now|read\s*more|learn\s*more|privacy\s*policy|terms\s*of|all\s*rights|copyright|hire\s+a\b|book\s+a\b|open\s+menu|close\s+menu|get\s+started|quick\s+links|follow\s+us)\b/i;
+
+function cleanPhone(raw) {
+  if (!raw) return '';
+  const trimmed = String(raw)
+    .replace(/^(tel|phone|mob|mobile|cell|ph|m|whatsapp|wa|call)[:.\s-]*/i, '')
+    .trim();
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) return '';
+  return hasPlus ? `+${digits}` : digits;
+}
+
+function normalizeUrl(url) {
+  if (!url) return '';
+  const cleaned = String(url).trim().replace(/[,;)\]]+$/, '');
+  if (/^https?:\/\//i.test(cleaned)) return cleaned;
+  if (/^www\./i.test(cleaned) || /^[a-z0-9-]+\.[a-z]{2,}/i.test(cleaned)) {
+    return `https://${cleaned}`;
+  }
+  return cleaned;
+}
+
+function unescapeVCard(val) {
+  return String(val || '')
+    .replace(/\\n/gi, ', ')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
+function parseVCard(text) {
+  const result = {
+    companyName: '',
+    contactName: '',
+    mobile: '',
+    email: '',
+    designation: '',
+    website: '',
+    address: '',
+  };
+
+  // Unfold folded lines (RFC 2426 / 6350)
+  const lines = text.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  for (const line of lines) {
+    const idx = line.indexOf(':');
+    if (idx === -1) continue;
+    const keyPart = line.slice(0, idx).toUpperCase().replace(/^ITEM\d+\./i, '');
+    const rawVal = line.slice(idx + 1).trim();
+    if (!rawVal) continue;
+    const val = unescapeVCard(rawVal);
+
+    const key = keyPart.split(';')[0];
+    if (key === 'FN') {
+      result.contactName = val;
+    } else if (key === 'N' && !result.contactName) {
+      const parts = rawVal.split(';').map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) result.contactName = `${parts[1]} ${parts[0]}`.trim();
+      else result.contactName = parts[0] || '';
+    } else if (key === 'ORG') {
+      result.companyName = rawVal.split(';').map((s) => s.trim()).filter(Boolean).join(' ');
+    } else if (key === 'TITLE' || key === 'ROLE') {
+      if (!result.designation) result.designation = val;
+    } else if (key === 'TEL') {
+      const phone = cleanPhone(val);
+      if (phone && (!result.mobile || keyPart.includes('CELL') || keyPart.includes('MOBILE') || keyPart.includes('PREF'))) {
+        result.mobile = phone;
+      }
+    } else if (key === 'EMAIL' && !result.email) {
+      result.email = val.replace(/^mailto:/i, '').toLowerCase();
+    } else if (key === 'URL' && !result.website) {
+      result.website = normalizeUrl(val);
+    } else if (key === 'ADR' && !result.address) {
+      const parts = rawVal.split(';').map((p) => unescapeVCard(p)).filter(Boolean);
+      if (parts.length) result.address = parts.join(', ');
+    }
+  }
+  return result;
+}
+
+function parseMeCard(text) {
+  const result = {
+    companyName: '',
+    contactName: '',
+    mobile: '',
+    email: '',
+    designation: '',
+    website: '',
+    address: '',
+  };
+  const body = text.replace(/^MECARD:/i, '');
+  const tokens = body.split(';');
+  for (const token of tokens) {
+    const idx = token.indexOf(':');
+    if (idx === -1) continue;
+    const key = token.slice(0, idx).toUpperCase().trim();
+    const val = token.slice(idx + 1).trim();
+    if (!val) continue;
+    if (key === 'N') result.contactName = val.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    else if (key === 'ORG' || key === 'C') result.companyName = val;
+    else if ((key === 'TEL' || key === 'TEL-AV' || key === 'M') && !result.mobile) result.mobile = cleanPhone(val);
+    else if ((key === 'EMAIL' || key === 'E') && !result.email) result.email = val.toLowerCase();
+    else if ((key === 'URL' || key === 'W') && !result.website) result.website = normalizeUrl(val);
+    else if ((key === 'ADR' || key === 'A') && !result.address) result.address = val.replace(/,/g, ', ');
+    else if ((key === 'TITLE' || key === 'NOTE') && !result.designation) result.designation = val;
+  }
+  return result;
+}
+
+function isSingleUrl(text) {
+  const t = String(text || '').trim();
+  if (!t || t.includes('\n') || /\s/.test(t) || t.includes('@')) return false;
+  return /^(?:https?:\/\/|www\.)[^\s]+$/i.test(t) ||
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:com|in|co\.in|org|net|io|co|biz|info|ai|tech|me|link|dev|app|xyz)(?:\/[^\s]*)?$/i.test(t) ||
+    /^[a-z0-9-]+\.(?:com|in|org|net|io|co|biz|info|ai|tech|me|link|dev|app|xyz)(?:\/[^\s]*)?$/i.test(t);
+}
+
+function extractWhatsAppPhone(urlText) {
+  const waMatch = urlText.match(/(?:wa\.me\/|whatsapp\.com\/send\?phone=)(\+?\d{7,15})/i);
+  return waMatch ? cleanPhone(waMatch[1]) : '';
+}
+
+function parseRawText(rawText) {
+  const result = {
+    companyName: '',
+    contactName: '',
+    mobile: '',
+    email: '',
+    designation: '',
+    website: '',
+    address: '',
+  };
+
+  if (!rawText || typeof rawText !== 'string') return result;
+
+  const trimmed = rawText.trim();
+
+  // Check JSON
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const obj = JSON.parse(trimmed);
+      return {
+        companyName: obj.companyName || obj.company || obj.org || obj.organization || '',
+        contactName: obj.contactName || obj.name || obj.fullName || '',
+        mobile: cleanPhone(obj.mobile || obj.phone || obj.tel || obj.whatsapp || ''),
+        email: (obj.email || '').toLowerCase(),
+        designation: obj.designation || obj.title || obj.role || obj.jobTitle || '',
+        website: normalizeUrl(obj.website || obj.url || ''),
+        address: obj.address || obj.location || '',
+      };
+    } catch {
+      // Fall through
+    }
+  }
+
+  // Check vCard
+  if (/BEGIN:VCARD/i.test(trimmed)) {
+    return parseVCard(trimmed);
+  }
+
+  // Check MECARD
+  if (/^MECARD:/i.test(trimmed)) {
+    return parseMeCard(trimmed);
+  }
+
+  // Check single URL (e.g. wa.me or website QR)
+  if (isSingleUrl(trimmed)) {
+    result.website = normalizeUrl(trimmed);
+    const waPhone = extractWhatsAppPhone(trimmed);
+    if (waPhone) result.mobile = waPhone;
+    return result;
+  }
+
+  // Expand single-line delimited text (|, ;, tab) into virtual lines
+  const lines = trimmed
+    .replace(/\r\n/g, '\n')
+    .split(/\n+|\s*\|\s*|\s*;\s*|\t+/)
+    .map((l) => l.replace(/[•·]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 2);
+
+  // 0. Check explicit labeled key-value lines first (e.g. "Name: John Doe", "Company: Acme")
+  const consumedIndices = new Set();
+  const labelRules = [
+    [/^(?:name|contact(?:\s*person)?|full\s*name)\s*[:=-]\s*(.+)$/i, 'contactName'],
+    [/^(?:company|organization|org|firm|business)\s*[:=-]\s*(.+)$/i, 'companyName'],
+    [/^(?:designation|title|role|position|job\s*title)\s*[:=-]\s*(.+)$/i, 'designation'],
+    [/^(?:address|addr|location|office)\s*[:=-]\s*(.+)$/i, 'address'],
+    [/^(?:email|e-mail|mail)\s*[:=-]\s*(.+)$/i, 'email'],
+    [/^(?:web|website|url|site)\s*[:=-]\s*(.+)$/i, 'website'],
+  ];
+
+  for (let i = 0; i < lines.length; i++) {
+    for (const [regex, field] of labelRules) {
+      const m = lines[i].match(regex);
+      if (m && m[1] && !result[field]) {
+        let val = m[1].trim();
+        if (field === 'email') val = val.toLowerCase();
+        if (field === 'website') val = normalizeUrl(val);
+        result[field] = val;
+        consumedIndices.add(i);
+        break;
+      }
+    }
+  }
+
+  const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+  const urlRegex = /(?:https?:\/\/|www\.)[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?:\/[^\s]*)?|\b[a-zA-Z0-9-]+\.(?:com|in|co\.in|org|net|io|co|biz|info|ai|tech|me|link)(?:\/[^\s]*)?/i;
+  const phoneRegex = /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}/g;
+
+  // Strip matched contact tokens per line so other fields on the same line remain available
+  const residualLines = lines.map((line, i) => {
+    if (consumedIndices.has(i)) return '';
+    let working = line;
+
+    // 1. Email
+    const emailMatch = working.match(emailRegex);
+    if (emailMatch) {
+      if (!result.email) result.email = emailMatch[0].toLowerCase();
+      working = working.replace(emailMatch[0], '').replace(/^(?:email|e-mail|mail)[:.\s-]*/i, '').trim();
+    }
+
+    // 2. Website (skip if it was part of an email)
+    const urlMatch = working.match(urlRegex);
+    if (urlMatch) {
+      if (!result.website) result.website = normalizeUrl(urlMatch[0]);
+      const waPhone = extractWhatsAppPhone(urlMatch[0]);
+      if (waPhone && !result.mobile) result.mobile = waPhone;
+      working = working.replace(urlMatch[0], '').replace(/^(?:web|website|url|site)[:.\s-]*/i, '').trim();
+    }
+
+    // 3. Phone
+    const phoneMatches = working.match(phoneRegex);
+    if (phoneMatches) {
+      for (const m of phoneMatches) {
+        const cleaned = cleanPhone(m);
+        const digitCount = cleaned.replace(/\D/g, '').length;
+        if (digitCount >= 10 && digitCount <= 14) {
+          if (!result.mobile || /mob|cell|wa|whatsapp|\+/i.test(line)) {
+            result.mobile = cleaned;
+          }
+          working = working.replace(m, '').replace(/^(?:tel|phone|mob|mobile|cell|ph|m|whatsapp|wa)[:.\s-]*/i, '').trim();
+        }
+      }
+    }
+
+    return working.replace(/^[,:\-|\s]+|[,:\-|\s]+$/g, '').trim();
+  });
+
+  const usedLines = new Set();
+
+  // 4. Designation
+  if (!result.designation) {
+    for (let i = 0; i < residualLines.length; i++) {
+      const l = residualLines[i];
+      if (!l) continue;
+      const lower = l.toLowerCase();
+      if (PROMO_OR_NAV_REGEX.test(l) || /\(.*\)/.test(l)) continue;
+      if (DESIGNATION_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(lower)) && l.length <= 50) {
+        result.designation = l;
+        usedLines.add(i);
+        break;
+      }
+    }
+  }
+
+  // 5. Company name
+  if (!result.companyName) {
+    for (let i = 0; i < residualLines.length; i++) {
+      const l = residualLines[i];
+      if (!l || usedLines.has(i)) continue;
+      const lower = l.toLowerCase();
+      if (COMPANY_SUFFIXES.some((s) => lower.includes(s))) {
+        result.companyName = l;
+        usedLines.add(i);
+        break;
+      }
+    }
+  }
+
+  // 6. Address
+  if (!result.address) {
+    const addressParts = [];
+    for (let i = 0; i < residualLines.length; i++) {
+      const l = residualLines[i];
+      if (!l || usedLines.has(i)) continue;
+      const lower = l.toLowerCase();
+      const hasPin = /\b\d{5,6}\b/.test(l);
+      const hasAddrKw = ADDRESS_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(lower));
+      if (hasPin || hasAddrKw || (l.includes(',') && l.length > 18)) {
+        addressParts.push(l.replace(/^(address|addr|office|works)[:.\s-]*/i, '').trim());
+        usedLines.add(i);
+      }
+    }
+    if (addressParts.length > 0) {
+      result.address = addressParts.join(', ');
+    }
+  }
+
+  // 7. Remaining lines -> Contact Name & Company fallback
+  for (let i = 0; i < residualLines.length; i++) {
+    const line = residualLines[i];
+    if (!line || usedLines.has(i)) continue;
+    if (NON_PERSON_TITLES.test(line) || PROMO_OR_NAV_REGEX.test(line)) continue;
+    const words = line.split(' ').filter(Boolean);
+    const hasDigits = /\d/.test(line);
+    if (!result.contactName && !hasDigits && words.length >= 2 && words.length <= 4 && line.length <= 40) {
+      if (!result.companyName || result.companyName.toLowerCase() !== line.toLowerCase()) {
+        result.contactName = line;
+      }
+    } else if (!result.companyName && line.length >= 3 && line.length <= 65 && !/^404\b/i.test(line)) {
+      result.companyName = line;
+    }
+  }
+
+  // Derive company name from email domain if still missing
+  if (!result.companyName && result.email) {
+    const domain = result.email.split('@')[1] || '';
+    const base = domain.split('.')[0] || '';
+    if (base && !['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'proton'].includes(base.toLowerCase())) {
+      result.companyName = base.charAt(0).toUpperCase() + base.slice(1);
+    }
+  }
+
+  return result;
+}
+
+module.exports = {
+  parseRawText,
+  cleanPhone,
+  isSingleUrl,
+  normalizeUrl,
+};

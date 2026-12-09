@@ -1,0 +1,99 @@
+const path = require('node:path');
+const express = require('express');
+const config = require('./config');
+const db = require('./db');
+
+const authRoutes = require('./routes/auth');
+const scanRoutes = require('./routes/scan');
+const exhibitionRoutes = require('./routes/exhibitions');
+const salespersonRoutes = require('./routes/salespeople');
+const catalogRoutes = require('./routes/catalog');
+const enquiryRoutes = require('./routes/enquiries');
+const whatsappRoutes = require('./routes/whatsapp');
+const reportRoutes = require('./routes/reports');
+
+function createApp() {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+    next();
+  });
+
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true }));
+
+  // Serve vendor libraries locally so QR & OCR work reliably without external CDN blocks
+  app.use('/vendor/jsqr', express.static(path.join(__dirname, '..', 'node_modules', 'jsqr', 'dist')));
+  app.use('/vendor/tesseract', express.static(path.join(__dirname, '..', 'node_modules', 'tesseract.js', 'dist')));
+
+  // Serve static frontend assets & uploaded product images
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+
+  app.get('/favicon.ico', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'assets', 'icon-192.svg'));
+  });
+
+  app.get('/api/health', (req, res) => {
+    res.json({
+      status: 'ok',
+      dbClient: config.dbClient,
+      whatsappMode: config.whatsapp.mode,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/scan', scanRoutes);
+  app.use('/api/exhibitions', exhibitionRoutes);
+  app.use('/api/salespeople', salespersonRoutes);
+  app.use('/api', catalogRoutes);
+  app.use('/api/enquiries', enquiryRoutes);
+  app.use('/api/whatsapp', whatsappRoutes);
+  app.use('/api/reports', reportRoutes);
+
+  // Page routes
+  app.get('/admin', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
+  });
+  app.get(['/app', '/sales'], (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'public', 'app.html'));
+  });
+
+  app.use((err, req, res, next) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Request failed' });
+    }
+    next();
+  });
+
+  return app;
+}
+
+async function startServer() {
+  await db.initDb();
+  const app = createApp();
+  const server = app.listen(config.port, () => {
+    console.log(`Digital Exhibition Lead Management System running at http://localhost:${config.port}`);
+    console.log(`- Portal:          http://localhost:${config.port}/`);
+    console.log(`- Admin Dashboard: http://localhost:${config.port}/admin`);
+    console.log(`- Salesperson PWA: http://localhost:${config.port}/app`);
+  });
+  return { app, server };
+}
+
+if (require.main === module) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  createApp,
+  startServer,
+};

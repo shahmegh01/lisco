@@ -1,0 +1,27 @@
+{
+  "name": "exhibition-lead-management",
+  "version": "1.0.0",
+  "description": "Digital Exhibition Lead Management System with Admin Dashboard, Salesperson PWA, QR/OCR Card Scanner, WhatsApp Automation, and Red & White UI",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/ui_e2e.test.js",
+    "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js",
+    "test:ui": "node --test tests/ui_e2e.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "jsqr": "^1.4.0",
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.11.5",
+    "tesseract.js": "^5.1.1"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

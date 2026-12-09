@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment & Local Secrets
+.env
+
+# Local Database & Runtime Artifacts
+data/
+*.db
+*.db-journal
+*.sqlite
+eng.traineddata
+public/uploads/
+
+# Logs & OS Files
+*.log
+.DS_Store
+Thumbs.db

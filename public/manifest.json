@@ -1,0 +1,16 @@
+{
+  "name": "Exhibition LeadPro - Salesperson App",
+  "short_name": "LeadPro",
+  "description": "Digital Exhibition Lead Management & Business Card Scanner PWA",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#DC2626",
+  "icons": [
+    {
+      "src": "/assets/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

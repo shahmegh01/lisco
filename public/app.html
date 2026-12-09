@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#DC2626" />
+  <title>LeadPro Salesperson App | Exhibition Lead Capture</title>
+  <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/theme.css" />
+  <style>
+    body {
+      background: #FFF7F7;
+      padding-bottom: 84px;
+    }
+    .app-shell {
+      max-width: 640px;
+      margin: 0 auto;
+      min-height: 100vh;
+      background: var(--white);
+      box-shadow: 0 0 30px rgba(185, 28, 28, 0.08);
+      display: flex;
+      flex-direction: column;
+    }
+    .app-header {
+      background: linear-gradient(135deg, #B91C1C, #DC2626);
+      color: #FFFFFF;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .app-header-title {
+      font-weight: 800;
+      font-size: 16px;
+      line-height: 1.2;
+    }
+    .app-header-sub {
+      font-size: 11.5px;
+      color: #FEE2E2;
+    }
+    .login-wrap {
+      padding: 28px 20px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .login-logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: var(--red-600);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 22px;
+      margin: 0 auto 14px;
+      box-shadow: var(--shadow-md);
+    }
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 12px 14px;
+      background: var(--red-50);
+      border-bottom: 1px solid var(--red-100);
+    }
+    .step-pill {
+      text-align: center;
+      padding: 7px 4px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gray-500);
+      background: var(--white);
+      border: 1px solid var(--red-100);
+      cursor: pointer;
+    }
+    .step-pill.active {
+      background: var(--red-600);
+      color: #FFFFFF;
+      border-color: var(--red-600);
+    }
+    .step-pill.done {
+      background: var(--red-100);
+      color: var(--red-800);
+      border-color: var(--red-300);
+    }
+    .app-content {
+      padding: 16px;
+      flex: 1;
+    }
+    .scan-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .scan-tab {
+      padding: 10px 8px;
+      border-radius: 10px;
+      border: 1.5px solid var(--gray-200);
+      background: var(--white);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--gray-700);
+      cursor: pointer;
+      text-align: center;
+    }
+    .scan-tab.active {
+      border-color: var(--red-600);
+      background: var(--red-50);
+      color: var(--red-700);
+    }
+    .camera-box {
+      position: relative;
+      background: #111827;
+      border-radius: 14px;
+      overflow: hidden;
+      min-height: 230px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--red-200);
+      margin-bottom: 12px;
+    }
+    .camera-box video, .camera-box img {
+      width: 100%;
+      max-height: 280px;
+      object-fit: cover;
+      display: block;
+    }
+    .camera-reticle {
+      position: absolute;
+      inset: 22px;
+      border: 2px dashed rgba(255, 255, 255, 0.75);
+      border-radius: 12px;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.5);
+    }
+    .camera-placeholder {
+      color: #E5E7EB;
+      text-align: center;
+      padding: 24px;
+      font-size: 13px;
+    }
+    .category-pills {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .cat-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--red-200);
+      background: var(--white);
+      color: var(--gray-700);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .cat-pill.active {
+      background: var(--red-600);
+      color: #FFFFFF;
+      border-color: var(--red-600);
+    }
+    .product-item {
+      border: 1.5px solid var(--gray-200);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .product-item.selected {
+      border-color: var(--red-600);
+      background: var(--red-50);
+    }
+    .product-thumb {
+      width: 68px;
+      height: 54px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--red-100);
+      background: var(--white);
+      flex-shrink: 0;
+    }
+    .qty-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .qty-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--red-300);
+      background: var(--white);
+      color: var(--red-700);
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 640px;
+      background: var(--white);
+      border-top: 1px solid var(--red-100);
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      z-index: 60;
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.06);
+    }
+    .nav-btn {
+      padding: 12px;
+      border: none;
+      background: var(--white);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--gray-600);
+      cursor: pointer;
+      border-top: 3px solid transparent;
+    }
+    .nav-btn.active {
+      color: var(--red-600);
+      border-top-color: var(--red-600);
+      background: var(--red-50);
+    }
+    .wa-preview {
+      background: #FFFDFD;
+      border: 1.5px solid var(--red-200);
+      border-radius: 12px;
+      padding: 14px;
+      white-space: pre-wrap;
+      font-size: 13.5px;
+      color: var(--gray-900);
+      line-height: 1.55;
+    }
+    .extracted-tag {
+      font-size: 10.5px;
+      background: var(--red-100);
+      color: var(--red-800);
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin-left: 6px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div>
+        <div class="app-header-title">Exhibition LeadPro</div>
+        <div class="app-header-sub" id="headerSub">Salesperson Mobile Portal</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <a href="/admin" class="btn btn-sm" style="background:rgba(255,255,255,0.16); color:#FFFFFF; border-color:rgba(255,255,255,0.4);">Admin</a>
+        <button id="logoutBtn" class="btn btn-sm hidden" style="background:#FFFFFF; color:#DC2626;">Logout</button>
+      </div>
+    </header>
+
+    <!-- STEP 1: SALESPERSON LOGIN -->
+    <section id="loginView" class="login-wrap">
+      <div class="login-logo">LP</div>
+      <h2 style="text-align:center; margin:0 0 6px;">Salesperson Login</h2>
+      <p style="text-align:center; color:var(--gray-600); font-size:13.5px; margin:0 0 22px;">
+        Sign in with your assigned exhibition credentials to register visitor enquiries.
+      </p>
+
+      <form id="loginForm" class="card">
+        <div class="card-body">
+          <div class="form-group">
+            <label class="form-label">Username or Email <span class="req">*</span></label>
+            <input type="text" id="loginIdentifier" class="form-control" placeholder="e.g. rahul" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password <span class="req">*</span></label>
+            <input type="password" id="loginPassword" class="form-control" placeholder="Enter password" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" id="loginSubmitBtn">Sign In to Stall App</button>
+        </div>
+      </form>
+
+      <div class="card" style="margin-top:16px; background:var(--red-50);">
+        <div class="card-body" style="padding:14px;">
+          <div style="font-size:12.5px; font-weight:700; color:var(--red-800); margin-bottom:8px;">Quick Demo Salesperson Accounts (Password: sales123)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm demo-login-btn" data-user="rahul">Rahul Sharma</button>
+            <button type="button" class="btn btn-outline btn-sm demo-login-btn" data-user="priya">Priya Nair</button>
+            <button type="button" class="btn btn-outline btn-sm demo-login-btn" data-user="arjun">Arjun Patel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN AUTHENTICATED WORKSPACE -->
+    <main id="workspaceView" class="hidden" style="flex:1; display:flex; flex-direction:column;">
+      <!-- Exhibition Banner -->
+      <div style="padding:10px 16px; background:#FFFFFF; border-bottom:1px solid var(--red-100); display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <div style="font-size:12.5px;">
+          <span style="color:var(--gray-500);">Active Exhibition:</span>
+          <select id="activeExhibitionSelect" class="form-control" style="padding:4px 8px; font-size:12.5px; margin-top:4px; font-weight:700; color:var(--red-700);"></select>
+        </div>
+        <div style="text-align:right; font-size:12px;">
+          <div style="font-weight:700;" id="salespersonNameBadge"></div>
+          <span class="badge badge-soft-red" id="todayCountBadge">0 Today</span>
+        </div>
+      </div>
+
+      <!-- CAPTURE TAB -->
+      <div id="captureTab">
+        <div class="stepper">
+          <div class="step-pill active" data-step="2">1. Scan Card</div>
+          <div class="step-pill" data-step="3">2. Visitor Info</div>
+          <div class="step-pill" data-step="4">3. Products</div>
+          <div class="step-pill" data-step="5">4. Submit</div>
+        </div>
+
+        <div class="app-content">
+          <!-- STEP 2: SCAN BUSINESS CARD (QR / OCR) -->
+          <div id="step2Pane">
+            <h3 style="margin:0 0 4px; font-size:17px;">Visitor Business Card Scan</h3>
+            <p style="margin:0 0 12px; font-size:13px; color:var(--gray-600);">Scan a visitor's QR code or printed visiting card with OCR to auto-fill their details.</p>
+
+            <div class="scan-tabs">
+              <button type="button" class="scan-tab active" data-mode="ocr">📷 Card OCR</button>
+              <button type="button" class="scan-tab" data-mode="qr">📱 QR Scan</button>
+              <button type="button" class="scan-tab" data-mode="manual">✍️ Manual</button>
+            </div>
+
+            <div id="scannerContainer">
+              <div class="camera-box" id="cameraBox">
+                <video id="cameraVideo" class="hidden" playsinline autoplay muted></video>
+                <img id="previewImage" class="hidden" alt="Card preview" />
+                <div class="camera-reticle"></div>
+                <div class="camera-placeholder" id="cameraPlaceholder">
+                  <div style="font-size:28px; margin-bottom:6px;">🪪</div>
+                  <div>Start live camera or upload a visiting card / QR image below</div>
+                </div>
+              </div>
+              <canvas id="scanCanvas" class="hidden"></canvas>
+
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+                <button type="button" class="btn btn-primary" id="startCameraBtn">Start Camera</button>
+                <button type="button" class="btn btn-outline hidden" id="captureOcrBtn">Capture &amp; Read Card</button>
+                <label class="btn btn-outline" style="cursor:pointer;">
+                  Upload Image
+                  <input type="file" id="cardFileInput" accept="image/*" capture="environment" class="hidden" />
+                </label>
+              </div>
+
+              <div id="scanStatusBox" class="hidden" style="padding:10px 12px; border-radius:10px; background:var(--red-50); border:1px solid var(--red-200); font-size:13px; margin-bottom:10px;"></div>
+
+              <!-- Sample Cards for Easy Evaluation / Testing without Physical Card -->
+              <div class="card" style="background:var(--red-50); margin-top:12px;">
+                <div class="card-body" style="padding:12px;">
+                  <div style="font-size:12px; font-weight:700; color:var(--red-800); margin-bottom:8px;">
+                    Demo Test Cards (Runs Real OCR / QR Extraction)
+                  </div>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="demoOcrCardBtn">Test Sample Visiting Card (OCR)</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="demoQrCardBtn">Test Sample vCard QR</button>
+                  </div>
+                  <div style="display:flex; gap:6px;">
+                    <input type="text" id="manualQrTextInput" class="form-control" style="padding:6px 10px; font-size:12.5px;" placeholder="Or paste QR link / vCard text to auto-crawl..." />
+                    <button type="button" class="btn btn-outline btn-sm" id="parseManualQrBtn">Extract</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="margin-top:14px; display:flex; justify-content:flex-end;">
+              <button type="button" class="btn btn-primary btn-block" id="goToStep3Btn">Skip / Continue to Visitor Form &rarr;</button>
+            </div>
+          </div>
+
+          <!-- STEP 3: REVIEW & EDIT VISITOR INFORMATION -->
+          <div id="step3Pane" class="hidden">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0; font-size:17px;">Review Visitor Details</h3>
+                <p style="margin:2px 0 0; font-size:12.5px; color:var(--gray-600);">Verify extracted fields or enter missing details.</p>
+              </div>
+              <span class="badge badge-soft-red" id="scanMethodBadge">MANUAL</span>
+            </div>
+
+            <div id="rawScanSummaryBox" class="hidden" style="margin-bottom:12px; padding:10px 12px; border-radius:10px; background:var(--red-50); border:1px solid var(--red-200); font-size:12px;">
+              <div style="font-weight:700; color:var(--red-800); margin-bottom:4px;" id="rawScanSummaryTitle">Scanned Payload</div>
+              <div style="color:var(--gray-700); word-break:break-word; white-space:pre-wrap; max-height:74px; overflow-y:auto;" id="rawScanSummaryText"></div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Contact Person Name <span class="req">*</span><span id="tagContactName" class="extracted-tag hidden">Auto-filled</span></label>
+              <input type="text" id="vContactName" class="form-control" placeholder="e.g. Rajesh Verma" required />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Company Name <span class="req">*</span><span id="tagCompanyName" class="extracted-tag hidden">Auto-filled</span></label>
+              <input type="text" id="vCompanyName" class="form-control" placeholder="e.g. Precision Controls Pvt Ltd" required />
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Mobile / WhatsApp Number <span class="req">*</span><span id="tagMobile" class="extracted-tag hidden">Auto-filled</span></label>
+                <input type="tel" id="vMobile" class="form-control" placeholder="+91 98XXXXXXXX" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Email Address<span id="tagEmail" class="extracted-tag hidden">Auto-filled</span></label>
+                <input type="email" id="vEmail" class="form-control" placeholder="visitor@company.com" />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Designation<span id="tagDesignation" class="extracted-tag hidden">Auto-filled</span></label>
+                <input type="text" id="vDesignation" class="form-control" placeholder="e.g. Plant Director" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Website<span id="tagWebsite" class="extracted-tag hidden">Auto-filled</span></label>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="vWebsite" class="form-control" placeholder="https://company.com" />
+                  <button type="button" class="btn btn-outline btn-sm" id="fetchWebsiteBtn" title="Crawl details from this website URL">Fetch</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Address &amp; Location<span id="tagAddress" class="extracted-tag hidden">Auto-filled</span></label>
+              <textarea id="vAddress" class="form-control" rows="2" placeholder="Industrial estate, city, state, pincode"></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Additional Notes</label>
+              <textarea id="vNotes" class="form-control" rows="2" placeholder="Visitor timeline, urgent requirements, or follow-up remarks"></textarea>
+            </div>
+
+            <label style="display:flex; align-items:flex-start; gap:10px; padding:12px; border-radius:10px; background:var(--red-50); border:1px solid var(--red-200); margin-bottom:16px; cursor:pointer;">
+              <input type="checkbox" id="vWhatsappConsent" checked style="margin-top:3px; accent-color:#DC2626;" />
+              <span style="font-size:12.5px; color:var(--gray-700);">
+                <strong>WhatsApp Consent:</strong> Visitor consents to receive an automated acknowledgement &amp; catalog message on WhatsApp.
+              </span>
+            </label>
+
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="btn btn-secondary" id="backToStep2Btn">&larr; Rescan</button>
+              <button type="button" class="btn btn-primary" style="flex:1;" id="goToStep4Btn">Select Products &rarr;</button>
+            </div>
+          </div>
+
+          <!-- STEP 4: PRODUCT SELECTION -->
+          <div id="step4Pane" class="hidden">
+            <h3 style="margin:0 0 4px; font-size:17px;">Select Interested Products</h3>
+            <p style="margin:0 0 12px; font-size:12.5px; color:var(--gray-600);">Search or filter by category, pick products, and add quantities.</p>
+
+            <div class="form-group" style="margin-bottom:10px;">
+              <input type="search" id="productSearchInput" class="form-control" placeholder="Search products by name, SKU, or category..." />
+            </div>
+
+            <div class="category-pills" id="categoryPills"></div>
+
+            <div id="productCatalogList"></div>
+
+            <div style="display:flex; gap:10px; margin-top:14px;">
+              <button type="button" class="btn btn-secondary" id="backToStep3Btn">&larr; Visitor Info</button>
+              <button type="button" class="btn btn-primary" style="flex:1;" id="goToStep5Btn">Review &amp; Submit (<span id="selectedCountBadge">0</span>)</button>
+            </div>
+          </div>
+
+          <!-- STEP 5: REVIEW & SUBMIT ENQUIRY -->
+          <div id="step5Pane" class="hidden">
+            <h3 style="margin:0 0 4px; font-size:17px;">Confirm &amp; Submit Enquiry</h3>
+            <p style="margin:0 0 14px; font-size:12.5px; color:var(--gray-600);">Submitting will record the enquiry, update the Admin Dashboard, and trigger the automated WhatsApp message.</p>
+
+            <div class="card" style="margin-bottom:12px;">
+              <div class="card-header" style="padding:12px 14px;">
+                <span class="card-title" style="font-size:14px;">Visitor &amp; Company</span>
+              </div>
+              <div class="card-body" style="padding:12px 14px; font-size:13.5px;" id="summaryVisitorBox"></div>
+            </div>
+
+            <div class="card" style="margin-bottom:16px;">
+              <div class="card-header" style="padding:12px 14px;">
+                <span class="card-title" style="font-size:14px;">Selected Products</span>
+              </div>
+              <div class="card-body" style="padding:12px 14px; font-size:13.5px;" id="summaryProductsBox"></div>
+            </div>
+
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="btn btn-secondary" id="backToStep4Btn">&larr; Edit Products</button>
+              <button type="button" class="btn btn-primary btn-lg" style="flex:1;" id="submitEnquiryBtn">Submit Enquiry</button>
+            </div>
+          </div>
+
+          <!-- STEP 6: SUCCESS & AUTOMATIC WHATSAPP STATUS -->
+          <div id="step6Pane" class="hidden">
+            <div style="text-align:center; padding:12px 0 16px;">
+              <div style="width:58px; height:58px; border-radius:50%; background:var(--red-600); color:#FFFFFF; display:grid; place-items:center; font-size:28px; margin:0 auto 10px;">✓</div>
+              <span class="badge badge-red" id="createdEnquiryCode" style="font-size:13px; padding:5px 14px;">ENQ-2026-0000</span>
+              <h2 style="margin:10px 0 4px; font-size:20px;">Enquiry Submitted!</h2>
+              <p style="margin:0; font-size:13px; color:var(--gray-600);">Synced with Admin Dashboard &amp; WhatsApp Gateway.</p>
+            </div>
+
+            <div class="card" style="margin-bottom:16px;">
+              <div class="card-header" style="padding:12px 14px;">
+                <span class="card-title" style="font-size:14px;">Automatic WhatsApp Message</span>
+                <span class="badge badge-soft-red" id="waStatusBadge">SENT</span>
+              </div>
+              <div class="card-body" style="padding:14px;">
+                <div class="wa-preview" id="waMessagePreview"></div>
+                <div style="font-size:11.5px; color:var(--gray-500); margin-top:8px;" id="waMetaInfo"></div>
+              </div>
+            </div>
+
+            <button type="button" class="btn btn-primary btn-lg btn-block" id="newEnquiryBtn">+ Register Next Visitor Enquiry</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MY ENQUIRIES TAB -->
+      <div id="historyTab" class="hidden app-content">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+          <h3 style="margin:0; font-size:17px;">My Captured Enquiries</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="refreshHistoryBtn">Refresh</button>
+        </div>
+        <div id="myEnquiriesList"></div>
+      </div>
+    </main>
+
+    <!-- Bottom App Navigation -->
+    <nav id="bottomNav" class="bottom-nav hidden">
+      <button type="button" class="nav-btn active" data-tab="capture">➕ New Enquiry</button>
+      <button type="button" class="nav-btn" data-tab="history">📋 My Enquiries</button>
+    </nav>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/vendor/jsqr/jsQR.js"></script>
+  <script src="/vendor/tesseract/tesseract.min.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
