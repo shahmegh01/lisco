@@ -64,7 +64,14 @@ router.post('/login', async (req, res) => {
     }
 
     const { identifier, username, email, password } = req.body || {};
-    const loginKey = (identifier || username || email || '').trim();
+    const rawKey = identifier || username || email || '';
+    if (typeof rawKey !== 'string' || (password !== undefined && typeof password !== 'string')) {
+      return res.status(400).json({ error: 'Username/email and password must be text' });
+    }
+    if (rawKey.length > 254 || (password && password.length > 200)) {
+      return res.status(400).json({ error: 'Username/email or password is too long' });
+    }
+    const loginKey = rawKey.trim();
     if (!loginKey || !password) {
       return res.status(400).json({ error: 'Username/email and password are required' });
     }
