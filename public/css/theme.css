@@ -987,3 +987,11 @@ table.table {
   .form-control { font-size: 16px; } /* stops iOS zoom on focus */
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Raw scan source: collapsed by default, it is reference material not a warning */
+.raw-scan { margin-bottom: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-surface); font-size: var(--text-xs); }
+.raw-scan > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; color: var(--text-secondary); }
+.raw-scan pre { margin: 0; padding: 0 12px 10px; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; font-family: ui-monospace, Menlo, monospace; color: var(--text-secondary); }
+/* Rep app: toasts sit under the header so they never cover the action buttons */
+.pwa-body .toast-container { top: 70px; bottom: auto; width: min(92vw, 380px); }
+.pwa-body .toast { max-width: none; width: 100%; }
