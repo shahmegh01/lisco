@@ -13,10 +13,11 @@ const db = require('../server/db');
 const { createApp } = require('../server/index');
 
 const CHROME_PATHS = [
+  process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
-const browserExe = CHROME_PATHS.find((p) => fs.existsSync(p));
+const browserExe = CHROME_PATHS.find((p) => p && fs.existsSync(p));
 
 let server;
 let baseUrl;
