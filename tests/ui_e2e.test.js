@@ -71,8 +71,9 @@ test('UI L20: Landing Portal renders Red & White UI cleanly on desktop & mobile'
   const errors = attachErrorListeners(page);
 
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
-  const heroBg = await page.locator('header.hero').evaluate((el) => getComputedStyle(el).backgroundImage);
-  assert.match(heroBg, /220, 38, 38|185, 28, 28/, 'Hero must use Red theme gradient');
+  assert.equal(await page.locator('header.hero h1').count(), 1, 'Landing has one h1');
+  assert.equal(await page.locator('text=admin123').count(), 0, 'Landing must not publish demo credentials');
+  assert.ok(await page.locator('a[href="/app"]').count() >= 1 && await page.locator('a[href="/admin"]').count() >= 1);
 
   const overflowDesktop = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflowDesktop, false, 'Landing page should have no horizontal overflow on desktop');

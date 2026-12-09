@@ -3,286 +3,85 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeadPro | Digital Exhibition Lead Management System</title>
+  <title>LeadPro | Stall enquiries to WhatsApp follow-up in under a minute</title>
+  <meta name="description" content="Capture exhibition leads from visiting cards and QR codes, and send the follow-up on WhatsApp before the visitor leaves the stall." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/theme.css" />
-  <style>
-    .hero {
-      background: #7F1D1D;
-      color: #FFFFFF;
-      padding: 44px 20px 64px;
-      position: relative;
-      overflow: hidden;
-    }
-    .hero::after {
-      content: '';
-      position: absolute;
-      width: 420px;
-      height: 420px;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.07);
-      top: -120px;
-      right: -80px;
-      pointer-events: none;
-    }
-    .container {
-      max-width: 1120px;
-      margin: 0 auto;
-    }
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 42px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-weight: 800;
-      font-size: 20px;
-      color: #FFFFFF;
-    }
-    .brand-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: #FFFFFF;
-      color: #DC2626;
-      display: grid;
-      place-items: center;
-      font-weight: 900;
-      font-size: 18px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-    }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.2fr 0.9fr;
-      gap: 32px;
-      align-items: center;
-    }
-    @media (max-width: 860px) {
-      .hero-grid { grid-template-columns: 1fr; }
-    }
-    .hero h1 {
-      font-size: clamp(28px, 4vw, 42px);
-      line-height: 1.15;
-      margin: 0 0 16px;
-      font-weight: 800;
-    }
-    .hero p {
-      font-size: 16px;
-      color: #FEE2E2;
-      margin: 0 0 26px;
-      max-width: 580px;
-    }
-    .portal-cards {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
-    }
-    @media (max-width: 540px) {
-      .portal-cards { grid-template-columns: 1fr; }
-    }
-    .portal-card {
-      background: #FFFFFF;
-      color: var(--gray-900);
-      border-radius: 14px;
-      padding: 22px;
-      box-shadow: var(--shadow-lg);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-      border: 2px solid transparent;
-      transition: transform 0.18s ease, border-color 0.18s ease;
-    }
-    .portal-card:hover {
-      transform: translateY(-3px);
-      border-color: #FCA5A5;
-    }
-    .portal-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      background: var(--red-50);
-      color: var(--red-600);
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      font-size: 20px;
-    }
-    .workflow-section {
-      padding: 44px 20px 60px;
-    }
-    .section-head {
-      text-align: center;
-      margin-bottom: 32px;
-    }
-    .section-head h2 {
-      margin: 0 0 8px;
-      font-size: 26px;
-      color: var(--gray-900);
-    }
-    .section-head p {
-      margin: 0;
-      color: var(--gray-600);
-    }
-    .steps-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
-    }
-    @media (max-width: 860px) {
-      .steps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
-    @media (max-width: 560px) {
-      .steps-grid { grid-template-columns: 1fr; }
-    }
-    .step-card {
-      background: #FFFFFF;
-      border: 1px solid var(--red-100);
-      border-radius: 14px;
-      padding: 20px;
-      box-shadow: var(--shadow-sm);
-    }
-    .step-num {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--red-600);
-      color: #FFFFFF;
-      font-weight: 800;
-      font-size: 13px;
-      margin-bottom: 10px;
-    }
-    .cred-box {
-      margin-top: 28px;
-      background: var(--red-50);
-      border: 1px solid var(--red-200);
-      border-radius: 14px;
-      padding: 20px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 20px;
-      align-items: center;
-      justify-content: space-between;
-    }
-  </style>
+  <link rel="stylesheet" href="/css/portal.css" />
 </head>
-<body>
+<body class="portal">
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="hero">
-    <div class="container">
-      <div class="topbar">
-        <div class="brand">
-          <div class="brand-icon">LP</div>
-          <span>Exhibition LeadPro</span>
+    <div class="wrap">
+      <nav class="topbar" aria-label="Primary">
+        <a class="brand" href="/"><span class="brand-icon" aria-hidden="true">LP</span><span>LeadPro</span></a>
+        <div class="topbar-links">
+          <a href="/app">Stall app</a>
+          <a href="/admin" class="btn btn-sm btn-light">Admin sign in</a>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <a href="/app" class="btn" style="background:#FFFFFF; color:#DC2626;">Salesperson PWA</a>
-          <a href="/admin" class="btn" style="background:rgba(255,255,255,0.16); color:#FFFFFF; border-color:rgba(255,255,255,0.45);">Admin Dashboard</a>
-        </div>
-      </div>
+      </nav>
 
       <div class="hero-grid">
-        <div>
-          <span class="badge" style="background:rgba(255,255,255,0.2); color:#FFFFFF; margin-bottom:14px;">DIGITAL EXHIBITION LEAD MANAGEMENT</span>
-          <h1>Digitize Stall Enquiries, Business Card Scanning &amp; Instant WhatsApp Follow-ups</h1>
+        <div class="hero-copy">
+          <h1>A visitor hands over a card. Their quote request is on WhatsApp before they reach the next stall.</h1>
           <p>
-            Equip your exhibition sales team with camera QR &amp; OCR business card scanning, instant product catalog selection, and automated WhatsApp acknowledgements — all synced live to your centralized Admin Dashboard.
+            LeadPro captures the visiting card or QR code at your stall, tags the products they asked about, and sends your approved WhatsApp message while the conversation is still fresh. Every lead lands in one dashboard your whole team can work.
           </p>
-          <div style="display:flex; gap:12px; flex-wrap:wrap;">
-            <a href="/app" class="btn btn-lg" style="background:#FFFFFF; color:#DC2626;">Launch Salesperson App</a>
-            <a href="/admin" class="btn btn-lg" style="background:#991B1B; color:#FFFFFF; border-color:#FCA5A5;">Open Admin Portal</a>
+          <div class="hero-actions">
+            <a href="/app" class="btn btn-lg btn-light">Open the stall app</a>
+            <a href="/admin" class="btn btn-lg btn-ghost">Go to the dashboard</a>
           </div>
         </div>
 
-        <div class="portal-cards">
-          <div class="portal-card">
-            <div>
-              <div class="portal-icon">📱</div>
-              <h3 style="margin:12px 0 6px; font-size:18px;">Salesperson PWA</h3>
-              <p style="margin:0; font-size:13.5px; color:var(--gray-600);">
-                Mobile-first app for stall reps to scan QR/visiting cards via OCR, select products, and trigger WhatsApp messages.
-              </p>
-            </div>
-            <a href="/app" class="btn btn-primary btn-block">Open /app</a>
+        <figure class="ticket" aria-label="Example of a captured enquiry">
+          <div class="ticket-head">
+            <span class="ticket-id">ENQ-2026-1010</span>
+            <span class="pill pill-info">Scanned from card</span>
           </div>
-
-          <div class="portal-card">
-            <div>
-              <div class="portal-icon">📊</div>
-              <h3 style="margin:12px 0 6px; font-size:18px;">Admin Dashboard</h3>
-              <p style="margin:0; font-size:13.5px; color:var(--gray-600);">
-                Manage salespeople, product catalogs, exhibitions, WhatsApp templates, analytics reports, and Excel exports.
-              </p>
-            </div>
-            <a href="/admin" class="btn btn-outline btn-block">Open /admin</a>
+          <div class="ticket-body">
+            <p class="ticket-name">Nikhil Rao</p>
+            <p class="ticket-sub">Chief Engineer, Delta Precision Works</p>
+            <dl class="ticket-list">
+              <div><dt>Phone</dt><dd>+91 97015 34766</dd></div>
+              <div><dt>Interested in</dt><dd>SafeGuard Type-4 Light Curtain &times; 3</dd></div>
+              <div><dt>Met by</dt><dd>Rahul Sharma, Hall 4 Stall B-18</dd></div>
+            </dl>
           </div>
-        </div>
+          <div class="ticket-foot">
+            <span class="dot" aria-hidden="true"></span>
+            WhatsApp acknowledgement sent 14 seconds after capture
+          </div>
+        </figure>
       </div>
     </div>
   </header>
 
-  <main class="workflow-section">
-    <div class="container">
-      <div class="section-head">
-        <h2>End-to-End 6-Step Exhibition Workflow</h2>
-        <p>Built for speed on the exhibition floor and complete visibility for management.</p>
-      </div>
+  <main id="main">
+    <section class="wrap section">
+      <h2>How a lead moves through the stall</h2>
+      <ol class="flow">
+        <li><h3>Rep signs in</h3><p>Credentials come from the admin. The rep sees only the exhibitions they are assigned to.</p></li>
+        <li><h3>Scan or type</h3><p>Point the camera at a visiting card or a vCard QR. Details are filled in for you to check.</p></li>
+        <li><h3>Confirm and choose products</h3><p>Fix any misread field, pick products and quantities from the live catalogue, record consent.</p></li>
+        <li><h3>Submit</h3><p>The enquiry gets an ID and is saved. If the network drops, the draft is kept and nothing is submitted twice.</p></li>
+        <li><h3>WhatsApp goes out</h3><p>Your admin-approved template is sent, and its delivery status is tracked on the lead.</p></li>
+        <li><h3>Team follows up</h3><p>Filter, assign follow-ups, add notes and export to Excel or CSV from the dashboard.</p></li>
+      </ol>
+    </section>
 
-      <div class="steps-grid">
-        <div class="step-card">
-          <div class="step-num">1</div>
-          <h4 style="margin:0 0 6px;">Salesperson Login</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Each rep signs in with Admin-issued credentials and active exhibition assignment.</p>
-        </div>
-        <div class="step-card">
-          <div class="step-num">2</div>
-          <h4 style="margin:0 0 6px;">QR &amp; OCR Card Scan</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Scan visitor QR codes (vCard/MECARD) or visiting cards via OCR to auto-extract contact details.</p>
-        </div>
-        <div class="step-card">
-          <div class="step-num">3</div>
-          <h4 style="margin:0 0 6px;">Review &amp; Edit Form</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Verify extracted company, name, phone, email, designation, website, address, and consent.</p>
-        </div>
-        <div class="step-card">
-          <div class="step-num">4</div>
-          <h4 style="margin:0 0 6px;">Product Selection</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Search catalog by name/category, multi-select products, and capture quantities &amp; notes.</p>
-        </div>
-        <div class="step-card">
-          <div class="step-num">5</div>
-          <h4 style="margin:0 0 6px;">Submit Enquiry</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Generates a unique Enquiry ID (`ENQ-2026-XXXX`) and updates the centralized Admin Dashboard.</p>
-        </div>
-        <div class="step-card">
-          <div class="step-num">6</div>
-          <h4 style="margin:0 0 6px;">Auto WhatsApp Message</h4>
-          <p style="margin:0; font-size:13.5px; color:var(--gray-600);">Sends the Admin-configured WhatsApp Business template with live delivery tracking.</p>
-        </div>
-      </div>
-
-      <div class="cred-box">
-        <div>
-          <strong style="color:var(--red-800); font-size:15px;">Ready-to-Use Demo Accounts</strong>
-          <div style="font-size:13.5px; color:var(--gray-700); margin-top:4px;">
-            <strong>Admin:</strong> username <code>admin</code> / password <code>admin123</code> &nbsp;&bull;&nbsp;
-            <strong>Salesperson:</strong> username <code>rahul</code> (or <code>priya</code>, <code>arjun</code>, <code>neha</code>) / password <code>sales123</code>
-          </div>
-        </div>
-        <div style="display:flex; gap:10px;">
-          <a href="/app" class="btn btn-primary btn-sm">Try Salesperson Flow</a>
-          <a href="/admin" class="btn btn-outline btn-sm">Try Admin Portal</a>
-        </div>
-      </div>
-    </div>
+    <section class="wrap section entry">
+      <a class="entry-card" href="/app">
+        <h3>Stall app</h3>
+        <p>For reps on the floor. Works on any phone, installs to the home screen.</p>
+        <span class="entry-go">Open /app</span>
+      </a>
+      <a class="entry-card" href="/admin">
+        <h3>Admin dashboard</h3>
+        <p>Exhibitions, salespeople, products, WhatsApp templates, enquiries and reports.</p>
+        <span class="entry-go">Open /admin</span>
+      </a>
+    </section>
   </main>
+  <footer class="wrap foot">LeadPro exhibition lead management</footer>
 </body>
 </html>
