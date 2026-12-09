@@ -513,4 +513,23 @@ test('L100+: QR Auto-Crawler parses digital card HTML, vCard URLs, delimited QR 
   assert.equal(bigRes.fields.mobile, '+919810022334');
   assert.equal(bigRes.fields.email, 'sales@titanmotion.in');
   assert.match(bigRes.fields.address, /122015/);
+
+  // 6. Python built-in stdlib crawler (py_crawler.py) SSRF block & HTML/vCard parsing
+  const { execFileSync } = require('node:child_process');
+  const pyExe = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe');
+  if (fs.existsSync(pyExe)) {
+    const pyScript = path.join(__dirname, '..', 'server', 'utils', 'py_crawler.py');
+    assert.throws(() => {
+      execFileSync(pyExe, [pyScript, 'http://127.0.0.1:3000/'], { encoding: 'utf8' });
+    });
+    const pyOut = execFileSync(pyExe, [
+      '-c',
+      `import sys; sys.path.insert(0, r'${path.join(__dirname, '..', 'server', 'utils')}'); import py_crawler, json; print(json.dumps(py_crawler.extract_html_fields('''<html><head><title>Apex Lab</title></head><body><address>12 MG Road, Pune 411001</address><a href="mailto:info@apexlab.in">Mail</a><a href="tel:+919820098200">Call</a></body></html>''', 'https://apexlab.in')['fields']))`,
+    ], { encoding: 'utf8' });
+    const parsedPy = JSON.parse(pyOut.trim());
+    assert.equal(parsedPy.companyName, 'Apex Lab');
+    assert.equal(parsedPy.email, 'info@apexlab.in');
+    assert.equal(parsedPy.mobile, '+919820098200');
+    assert.match(parsedPy.address, /411001/);
+  }
 });

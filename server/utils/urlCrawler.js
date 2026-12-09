@@ -1,7 +1,56 @@
 const fs = require('node:fs');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
 const dns = require('node:dns').promises;
 const net = require('node:net');
 const { parseRawText, cleanPhone, normalizeUrl } = require('./cardParser');
+
+const PY_CRAWLER_PATH = path.join(__dirname, 'py_crawler.py');
+
+function findPythonExecutable() {
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const candidates = [
+    path.join(localAppData, 'Programs', 'Python', 'Python313', 'python.exe'),
+    path.join(localAppData, 'Programs', 'Python', 'Python312', 'python.exe'),
+    path.join(localAppData, 'Programs', 'Python', 'Python311', 'python.exe'),
+    'C:\\Program Files\\Python313\\python.exe',
+    'C:\\Program Files\\Python312\\python.exe',
+    'C:\\Program Files\\Python311\\python.exe',
+    'C:\\Python312\\python.exe',
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function runPythonCrawler(urlStr) {
+  return new Promise((resolve, reject) => {
+    const pyExe = findPythonExecutable();
+    if (!pyExe || !fs.existsSync(PY_CRAWLER_PATH)) {
+      return resolve(null);
+    }
+    execFile(
+      pyExe,
+      [PY_CRAWLER_PATH, urlStr],
+      { timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      (err, stdout) => {
+        const out = String(stdout || '').trim();
+        if (out) {
+          try {
+            const parsed = JSON.parse(out);
+            if (parsed.error) return reject(new Error(parsed.error));
+            return resolve(parsed);
+          } catch {
+            // Fall through
+          }
+        }
+        if (err) return reject(err);
+        resolve(null);
+      }
+    );
+  });
+}
 
 const CHROME_PATHS = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -386,6 +435,37 @@ async function crawlQrUrl(rawUrl, options = {}) {
   const normalized = normalizeUrl(rawUrl);
   if (!options.skipSsrfCheck) {
     await assertSafePublicUrl(normalized);
+  }
+
+  // Prefer Python built-in standard-library crawler (urllib + html.parser) when available
+  if (!options.fetchImpl && !options.disablePython) {
+    try {
+      const pyRes = await runPythonCrawler(normalized);
+      if (pyRes && pyRes.crawled && pyRes.fields) {
+        const f = pyRes.fields;
+        const hasCore = Boolean(f.companyName && f.mobile && f.email && f.address);
+        const looksSpa = !hasCore && (Number(pyRes.visibleLength || 0) < 250 || (!f.mobile && !f.email && !f.address));
+
+        if (looksSpa && !options.disableBrowser) {
+          try {
+            const rendered = await renderWithHeadlessBrowser(pyRes.finalUrl || normalized);
+            if (rendered && rendered.innerText.length > 100) {
+              const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
+              mergeFields(f, renderedParsed.fields);
+              pyRes.sourceType = 'python_plus_rendered_html';
+            }
+          } catch (err) {
+            if (String(err.message).includes('CAPTCHA')) throw err;
+          }
+        }
+        return pyRes;
+      }
+    } catch (err) {
+      if (String(err.message).includes('CAPTCHA') || String(err.message).includes('restricted') || String(err.message).includes('Private')) {
+        throw err;
+      }
+      // Otherwise fall through to Node/Browser fallback
+    }
   }
 
   const readTarget = async (targetUrl) => {
