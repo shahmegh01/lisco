@@ -75,11 +75,14 @@
 
   function showToast(message, isError = false) {
     const container = $('toastContainer');
+    // Replace older toasts so messages never pile up over the form
+    container.querySelectorAll('.toast').forEach((t) => t.remove());
     const toast = document.createElement('div');
+    toast.setAttribute('role', isError ? 'alert' : 'status');
     toast.className = `toast ${isError ? 'error' : ''}`;
     toast.textContent = message;
     container.appendChild(toast);
-    setTimeout(() => toast.remove(), 3500);
+    setTimeout(() => toast.remove(), isError ? 5000 : 3000);
   }
 
   async function api(path, options = {}) {
