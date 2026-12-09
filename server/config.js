@@ -1,9 +1,28 @@
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase();
+const envJwtSecret = process.env.JWT_SECRET || '';
+
+if (nodeEnv === 'production' && (!envJwtSecret || envJwtSecret.length < 32)) {
+  throw new Error('JWT_SECRET must be set (minimum 32 characters) in production mode.');
+}
+
+function parseTrustProxy(rawVal) {
+  const raw = String(rawVal ?? 'loopback').trim();
+  if (!raw || raw.toLowerCase() === 'false' || raw === '0') return false;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  if (raw.includes(',')) return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  // Avoid blindly trusting 'true' unless explicitly overridden in custom env; default is 'loopback'
+  if (raw.toLowerCase() === 'true') return 'loopback';
+  return raw;
+}
+
 module.exports = {
+  nodeEnv,
   port: Number(process.env.PORT || 3000),
-  jwtSecret: process.env.JWT_SECRET || 'exhibition-lead-secret-key-2026',
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  jwtSecret: envJwtSecret || 'exhibition-lead-dev-secret-change-me-2026',
   companyName: process.env.COMPANY_NAME || 'Apex Industrial Solutions',
   dbClient: (process.env.DB_CLIENT || 'sqlite').toLowerCase(),
   sqlitePath: process.env.SQLITE_PATH || path.join(__dirname, '..', 'data', 'exhibition.db'),
@@ -19,5 +38,7 @@ module.exports = {
     apiVersion: process.env.WHATSAPP_API_VERSION || 'v20.0',
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
     accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
+    webhookVerifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '',
+    appSecret: process.env.WHATSAPP_APP_SECRET || '',
   },
 };

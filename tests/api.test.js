@@ -18,7 +18,7 @@ let adminToken;
 let salesToken;
 
 test.before(async () => {
-  await db.initDb();
+  await db.initDb({ seed: true });
   const app = createApp();
   await new Promise((resolve) => {
     server = app.listen(0, () => {

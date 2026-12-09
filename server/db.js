@@ -1,10 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const bcrypt = require('bcryptjs');
 const config = require('./config');
 
 let sqliteDb = null;
 let mysqlPool = null;
+const txStorage = new AsyncLocalStorage();
 
 function ensureDir(dirPath) {
   if (!fs.existsSync(dirPath)) {
@@ -15,6 +17,7 @@ function ensureDir(dirPath) {
 function getSqliteSchema() {
   return `
     PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS exhibitions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22,10 +25,13 @@ function getSqliteSchema() {
       code TEXT NOT NULL UNIQUE,
       venue TEXT NOT NULL,
       city TEXT DEFAULT '',
+      country TEXT DEFAULT '',
+      hall_stall TEXT DEFAULT '',
       start_date TEXT NOT NULL,
       end_date TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
       description TEXT DEFAULT '',
+      archived_at TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -39,6 +45,8 @@ function getSqliteSchema() {
       role TEXT NOT NULL DEFAULT 'salesperson',
       is_active INTEGER NOT NULL DEFAULT 1,
       assigned_exhibition_id INTEGER NULL REFERENCES exhibitions(id) ON DELETE SET NULL,
+      last_login_at TEXT NULL,
+      updated_at TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -77,15 +85,23 @@ function getSqliteSchema() {
       company_name TEXT NOT NULL,
       contact_name TEXT NOT NULL,
       mobile TEXT NOT NULL,
+      whatsapp_number TEXT DEFAULT '',
       email TEXT DEFAULT '',
       designation TEXT DEFAULT '',
       website TEXT DEFAULT '',
       address TEXT DEFAULT '',
+      city TEXT DEFAULT '',
+      state TEXT DEFAULT '',
+      country TEXT DEFAULT '',
+      pincode TEXT DEFAULT '',
       notes TEXT DEFAULT '',
       scan_method TEXT NOT NULL DEFAULT 'manual',
       raw_scan_text TEXT DEFAULT '',
+      field_sources TEXT DEFAULT '',
       whatsapp_consent INTEGER NOT NULL DEFAULT 1,
+      idempotency_key TEXT NULL UNIQUE,
       status TEXT NOT NULL DEFAULT 'new',
+      updated_at TEXT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -97,6 +113,11 @@ function getSqliteSchema() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       enquiry_id INTEGER NOT NULL REFERENCES enquiries(id) ON DELETE CASCADE,
       product_id INTEGER NOT NULL REFERENCES products(id),
+      product_name TEXT DEFAULT '',
+      sku TEXT DEFAULT '',
+      unit_price REAL NOT NULL DEFAULT 0,
+      unit_label TEXT DEFAULT 'Unit',
+      category_name TEXT DEFAULT '',
       quantity INTEGER NOT NULL DEFAULT 1,
       requirement_notes TEXT DEFAULT ''
     );
@@ -124,9 +145,12 @@ function getSqliteSchema() {
       delivery_status TEXT NOT NULL DEFAULT 'queued',
       error_message TEXT DEFAULT '',
       mode TEXT NOT NULL DEFAULT 'sandbox',
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      last_retry_at TEXT NULL,
       sent_at TEXT NOT NULL DEFAULT (datetime('now')),
       delivered_at TEXT NULL,
-      read_at TEXT NULL
+      read_at TEXT NULL,
+      updated_at TEXT NULL
     );
 
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -137,7 +161,84 @@ function getSqliteSchema() {
   `;
 }
 
-async function initDb() {
+async function query(sql, params = []) {
+  if (config.dbClient === 'mysql') {
+    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
+    const [rows] = await conn.execute(sql, params);
+    return rows;
+  }
+  const stmt = sqliteDb.prepare(sql);
+  return stmt.all(...params);
+}
+
+async function get(sql, params = []) {
+  const rows = await query(sql, params);
+  return rows[0] || null;
+}
+
+async function run(sql, params = []) {
+  if (config.dbClient === 'mysql') {
+    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
+    const [result] = await conn.execute(sql, params);
+    return {
+      lastInsertRowid: result.insertId,
+      changes: result.affectedRows,
+    };
+  }
+  const stmt = sqliteDb.prepare(sql);
+  const info = stmt.run(...params);
+  return {
+    lastInsertRowid: Number(info.lastInsertRowid),
+    changes: Number(info.changes),
+  };
+}
+
+async function execRaw(sql) {
+  if (config.dbClient === 'mysql') {
+    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
+    await conn.query(sql);
+    return;
+  }
+  sqliteDb.exec(sql);
+}
+
+async function transaction(fn) {
+  if (config.dbClient === 'mysql') {
+    const existing = txStorage.getStore();
+    if (existing?.mysqlConn) return fn();
+    const conn = await mysqlPool.getConnection();
+    await conn.beginTransaction();
+    try {
+      const result = await txStorage.run({ mysqlConn: conn }, fn);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      await conn.rollback().catch(() => {});
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  // SQLite transaction (serialize nested calls cleanly)
+  const existing = txStorage.getStore();
+  if (existing?.sqliteTx) return fn();
+  sqliteDb.exec('BEGIN IMMEDIATE');
+  try {
+    const result = await txStorage.run({ sqliteTx: true }, fn);
+    sqliteDb.exec('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      sqliteDb.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback if already rolled back
+    }
+    throw err;
+  }
+}
+
+async function initDb(options = {}) {
   if (config.dbClient === 'mysql') {
     const mysql = require('mysql2/promise');
     mysqlPool = mysql.createPool({
@@ -160,37 +261,15 @@ async function initDb() {
     sqliteDb.exec(getSqliteSchema());
   }
 
-  await seedInitialData();
-}
+  const { runMigrations } = require('./migrations');
+  await runMigrations({ query, get, run, execRaw, dbClient: config.dbClient });
 
-async function query(sql, params = []) {
-  if (config.dbClient === 'mysql') {
-    const [rows] = await mysqlPool.execute(sql, params);
-    return rows;
+  const shouldSeed =
+    options.seed === true ||
+    String(process.env.AUTO_SEED || '').toLowerCase() === 'true';
+  if (shouldSeed) {
+    await seedInitialData();
   }
-  const stmt = sqliteDb.prepare(sql);
-  return stmt.all(...params);
-}
-
-async function get(sql, params = []) {
-  const rows = await query(sql, params);
-  return rows[0] || null;
-}
-
-async function run(sql, params = []) {
-  if (config.dbClient === 'mysql') {
-    const [result] = await mysqlPool.execute(sql, params);
-    return {
-      lastInsertRowid: result.insertId,
-      changes: result.affectedRows,
-    };
-  }
-  const stmt = sqliteDb.prepare(sql);
-  const info = stmt.run(...params);
-  return {
-    lastInsertRowid: Number(info.lastInsertRowid),
-    changes: Number(info.changes),
-  };
 }
 
 function generateProductSvg(title, badge, accentColor = '#DC2626') {
@@ -221,7 +300,11 @@ function generateProductSvg(title, badge, accentColor = '#DC2626') {
 
 async function seedInitialData() {
   const existingAdmin = await get('SELECT id FROM users WHERE role = ? LIMIT 1', ['admin']);
-  if (existingAdmin) return;
+  const userCountRow = await get('SELECT COUNT(*) AS cnt FROM users');
+  const enqCountRow = await get('SELECT COUNT(*) AS cnt FROM enquiries');
+  if (existingAdmin || Number(userCountRow?.cnt || 0) > 0 || Number(enqCountRow?.cnt || 0) > 0) {
+    return { seeded: false, reason: 'Database already contains existing records' };
+  }
 
   const productsDir = path.join(__dirname, '..', 'public', 'assets', 'products');
   ensureDir(productsDir);
@@ -251,13 +334,15 @@ async function seedInitialData() {
 
   // 2. Exhibitions
   const ex1 = await run(
-    `INSERT INTO exhibitions (name, code, venue, city, start_date, end_date, status, description)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'IND-TECH Industrial Expo 2026',
       'INDTECH-2026',
-      'Bombay Exhibition Centre, Hall 4, Stall B-18',
+      'Bombay Exhibition Centre',
       'Mumbai',
+      'India',
+      'Hall 4, Stall B-18',
       fmtDate(addDays(today, -2)),
       fmtDate(addDays(today, 3)),
       'active',
@@ -265,13 +350,15 @@ async function seedInitialData() {
     ]
   );
   const ex2 = await run(
-    `INSERT INTO exhibitions (name, code, venue, city, start_date, end_date, status, description)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'Automation & Smart Factory Summit',
       'AUTO-SUMMIT-26',
-      'Pragati Maidan, Pavilion 7, Booth A-09',
+      'Pragati Maidan',
       'New Delhi',
+      'India',
+      'Pavilion 7, Booth A-09',
       fmtDate(addDays(today, -1)),
       fmtDate(addDays(today, 4)),
       'active',
@@ -279,13 +366,15 @@ async function seedInitialData() {
     ]
   );
   const ex3 = await run(
-    `INSERT INTO exhibitions (name, code, venue, city, start_date, end_date, status, description)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'South India Engineering Trade Fair',
       'SIETF-2026',
-      'BIEC Exhibition Grounds, Hall 2',
+      'BIEC Exhibition Grounds',
       'Bengaluru',
+      'India',
+      'Hall 2',
       fmtDate(addDays(today, 14)),
       fmtDate(addDays(today, 18)),
       'upcoming',
@@ -323,7 +412,6 @@ async function seedInitialData() {
       [sp.exId, res.lastInsertRowid]
     );
   }
-  // Also assign Rahul to ex2 so multi-exhibition switching is demonstrated
   await run(
     'INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)',
     [ex2.lastInsertRowid, salesIds[0]]
@@ -447,7 +535,7 @@ async function seedInitialData() {
       'Exhibition Visitor Welcome',
       'exhibition_visitor_welcome',
       'en',
-      `Hello [Customer Name],\n\nThank you for visiting [Company Name] at [Exhibition Name].\n\nWe appreciate your interest in our products ([Products]). Your Enquiry ID is [Enquiry ID]. Our team will contact you shortly.\n\nRegards,\n[Company Name]`,
+      `Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products ({{products}}). Your Enquiry ID is {{enquiry_id}}. Our team will contact you shortly.\n\nRegards,\n{{company_name}}`,
     ]
   );
 
@@ -458,11 +546,11 @@ async function seedInitialData() {
       'Product Catalog Follow-up',
       'exhibition_catalog_followup',
       'en',
-      `Dear [Customer Name],\n\nGreat meeting you at [Exhibition Name]! As discussed with [Salesperson Name], we have noted your enquiry ([Enquiry ID]) for [Products].\n\nOur technical specialist will share pricing & datasheets shortly.\n\nBest regards,\n[Company Name]`,
+      `Dear {{customer_name}},\n\nGreat meeting you at {{exhibition_name}}! As discussed with {{salesperson_name}}, we have noted your enquiry ({{enquiry_id}}) for {{products}}.\n\nOur technical specialist will share pricing & datasheets shortly.\n\nBest regards,\n{{company_name}}`,
     ]
   );
 
-  // 7. Sample Enquiries + Products + WhatsApp Logs
+  // 7. Sample Enquiries + Products (with historical snapshots) + WhatsApp Logs
   const sampleEnquiries = [
     {
       code: 'ENQ-2026-1001',
@@ -590,22 +678,37 @@ async function seedInitialData() {
     const enqRes = await run(
       `INSERT INTO enquiries (
         enquiry_code, exhibition_id, salesperson_id, company_name, contact_name,
-        mobile, email, designation, website, address, notes, scan_method,
+        mobile, whatsapp_number, email, designation, website, address, notes, scan_method,
         whatsapp_consent, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'new', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'new', ?)`,
       [
         e.code, e.exId, e.spId, e.company, e.contact,
-        e.mobile, e.email, e.designation, e.website, e.address, e.notes, e.scan, createdAt,
+        e.mobile, e.mobile, e.email, e.designation, e.website, e.address, e.notes, e.scan, createdAt,
       ]
     );
 
     const productNames = [];
     for (const [prodId, qty, reqNotes] of e.items) {
-      await run(
-        'INSERT INTO enquiry_products (enquiry_id, product_id, quantity, requirement_notes) VALUES (?, ?, ?, ?)',
-        [enqRes.lastInsertRowid, prodId, qty, reqNotes]
+      const pRow = await get(
+        'SELECT p.name, p.sku, p.unit_price, p.unit_label, COALESCE(c.name, \'\') AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?',
+        [prodId]
       );
-      const pRow = await get('SELECT name FROM products WHERE id = ?', [prodId]);
+      await run(
+        `INSERT INTO enquiry_products (
+          enquiry_id, product_id, product_name, sku, unit_price, unit_label, category_name, quantity, requirement_notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          enqRes.lastInsertRowid,
+          prodId,
+          pRow?.name || '',
+          pRow?.sku || '',
+          Number(pRow?.unit_price || 0),
+          pRow?.unit_label || 'Unit',
+          pRow?.category_name || '',
+          qty,
+          reqNotes,
+        ]
+      );
       if (pRow) productNames.push(pRow.name);
     }
 
@@ -646,8 +749,11 @@ async function closeDb() {
 
 module.exports = {
   initDb,
+  seedInitialData,
   closeDb,
   query,
   get,
   run,
+  execRaw,
+  transaction,
 };

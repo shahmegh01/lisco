@@ -1,9 +1,11 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 const config = require('../config');
 const { requireAuth } = require('../middleware/auth');
+const { logActivity } = require('../utils/activity');
 
 const router = express.Router();
 
@@ -31,17 +33,27 @@ function clearAttempts(ip) {
 
 async function getUserExhibitions(user) {
   if (user.role === 'admin') {
-    return db.query('SELECT * FROM exhibitions ORDER BY start_date DESC');
+    return db.query('SELECT * FROM exhibitions WHERE archived_at IS NULL ORDER BY start_date DESC');
   }
-  const assigned = await db.query(
+  // Strictly enforce exhibition-level assignment for salespeople (no unassigned fallback)
+  return db.query(
     `SELECT DISTINCT e.* FROM exhibitions e
      LEFT JOIN exhibition_salespeople es ON es.exhibition_id = e.id
-     WHERE (es.user_id = ? OR e.id = ?) AND e.status IN ('active', 'upcoming')
+     WHERE (es.user_id = ? OR e.id = ?)
+       AND e.archived_at IS NULL
+       AND e.status IN ('active', 'upcoming')
      ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END, e.start_date DESC`,
     [user.id, user.assigned_exhibition_id || 0]
   );
-  if (assigned.length > 0) return assigned;
-  return db.query("SELECT * FROM exhibitions WHERE status = 'active' ORDER BY start_date DESC");
+}
+
+async function isSalespersonAssignedToExhibition(userId, assignedExId, exhibitionId) {
+  if (Number(assignedExId) === Number(exhibitionId)) return true;
+  const row = await db.get(
+    'SELECT 1 AS ok FROM exhibition_salespeople WHERE exhibition_id = ? AND user_id = ? LIMIT 1',
+    [exhibitionId, userId]
+  );
+  return Boolean(row);
 }
 
 router.post('/login', async (req, res) => {
@@ -78,8 +90,27 @@ router.post('/login', async (req, res) => {
     }
     clearAttempts(clientIp);
 
+    const jti = crypto.randomUUID();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+    const nowStr = now.toISOString().slice(0, 19).replace('T', ' ');
+
+    await db.run(
+      `INSERT INTO authentication_sessions (jti, user_id, ip_address, user_agent, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [jti, user.id, clientIp, String(req.headers['user-agent'] || '').slice(0, 250), expiresAt, nowStr]
+    );
+    await db.run('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?', [nowStr, nowStr, user.id]);
+    await logActivity({
+      actorUserId: user.id,
+      entityType: 'user',
+      entityId: user.id,
+      action: 'auth.login',
+      ipAddress: clientIp,
+    });
+
     const token = jwt.sign(
-      { id: user.id, role: user.role, username: user.username },
+      { id: user.id, role: user.role, username: user.username, jti },
       config.jwtSecret,
       { expiresIn: '24h' }
     );
@@ -98,9 +129,27 @@ router.post('/login', async (req, res) => {
         phone: user.phone,
         role: user.role,
         assigned_exhibition_id: user.assigned_exhibition_id,
+        last_login_at: nowStr,
       },
       exhibitions,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/logout', requireAuth, async (req, res) => {
+  try {
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    await db.run('UPDATE authentication_sessions SET revoked_at = ? WHERE jti = ?', [nowStr, req.authJti]);
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'user',
+      entityId: req.user.id,
+      action: 'auth.logout',
+      ipAddress: req.ip || '',
+    });
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -121,3 +170,4 @@ router.get('/me', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.isSalespersonAssignedToExhibition = isSalespersonAssignedToExhibition;

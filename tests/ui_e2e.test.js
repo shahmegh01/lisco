@@ -24,7 +24,7 @@ let browser;
 
 test.before(async () => {
   assert.ok(browserExe, 'Chrome or Edge binary must be installed to run UI E2E tests');
-  await db.initDb();
+  await db.initDb({ seed: true });
   const app = createApp();
   await new Promise((resolve) => {
     server = app.listen(0, () => {
@@ -84,30 +84,44 @@ test('UI L20: Landing Portal renders Red & White UI cleanly on desktop & mobile'
   await context.close();
 });
 
-test('UI L60: Salesperson Mobile PWA full 6-step flow (Login -> QR -> Real OCR -> Product Select -> Submit -> WhatsApp -> My Enquiries)', async () => {
+test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft preservation & multi-viewport responsiveness', async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const errors = attachErrorListeners(page);
 
   await page.goto(`${baseUrl}/app`, { waitUntil: 'networkidle' });
 
-  // Step 1: Demo login Rahul Sharma
-  await page.click('.demo-login-btn[data-user="rahul"]');
+  // Screen 1: Sign in as Rahul Sharma (demo quick buttons removed)
+  assert.equal(await page.locator('.demo-login-btn').count(), 0, 'Demo quick-login buttons must be removed in production hardening');
+  await page.fill('#loginIdentifier', 'rahul');
+  await page.fill('#loginPassword', 'sales123');
+  await page.click('#loginSubmitBtn');
   await page.waitForSelector('#workspaceView:not(.hidden)');
+  await page.waitForSelector('#homeScreenPane:not(.hidden)');
   assert.match(await page.textContent('#salespersonNameBadge'), /Rahul Sharma/);
+  assert.ok(Number(await page.textContent('#homeExhCount')) >= 1);
 
-  // Step 2a: Test Sample vCard QR
+  // Screen 2 (Home) -> Screen 3 (Scan)
+  await page.click('#startNewEnquiryBtn');
+  await page.waitForSelector('#captureScreenPane:not(.hidden)');
+  await page.waitForSelector('#stepScanPane:not(.hidden)');
+
+  // Screen 3a: Test Sample vCard QR -> Screen 4 (Visitor Review)
   await page.click('#demoQrCardBtn');
-  await page.waitForSelector('#step3Pane:not(.hidden)');
+  await page.waitForSelector('#stepReviewPane:not(.hidden)');
   assert.equal(await page.inputValue('#vContactName'), 'Sneha Deshpande');
   assert.equal(await page.inputValue('#vCompanyName'), 'Mechatronix Automation Systems');
   assert.equal(await page.inputValue('#vMobile'), '+919845112299');
+  assert.equal(await page.inputValue('#vCity'), 'Bengaluru');
+  assert.equal(await page.inputValue('#vPincode'), '560100');
+  // Extracted data must show EXTRACTED badge, never silently VERIFIED
+  assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Extracted/i);
 
-  // Step 2b: Rescan -> Test Sample Visiting Card (real Tesseract OCR on rendered canvas image!)
-  await page.click('#backToStep2Btn');
-  await page.waitForSelector('#step2Pane:not(.hidden)');
+  // Screen 3b: Rescan -> Test Sample Visiting Card (real Tesseract OCR)
+  await page.click('#backToScanBtn');
+  await page.waitForSelector('#stepScanPane:not(.hidden)');
   await page.click('#demoOcrCardBtn');
-  await page.waitForSelector('#step3Pane:not(.hidden)', { timeout: 25000 });
+  await page.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 25000 });
 
   const ocrContact = await page.inputValue('#vContactName');
   const ocrCompany = await page.inputValue('#vCompanyName');
@@ -115,42 +129,68 @@ test('UI L60: Salesperson Mobile PWA full 6-step flow (Login -> QR -> Real OCR -
   assert.match(ocrContact, /Rohan/i);
   assert.match(ocrCompany, /VORTEX/i);
   assert.match(ocrEmail, /vortexind\.in/i);
+  assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Extracted/i);
 
-  // Also test XSS payload resilience in company name
+  // Manual edit switches provenance to MANUAL; tapping Verify marks VERIFIED
   await page.fill('#vCompanyName', 'Vortex <img src=x onerror="window.__xss=1"> Ltd');
+  assert.match(await page.textContent('.prov-group[data-prov-for="companyName"]'), /Manual/i);
+  await page.click('.prov-group[data-prov-for="contactName"] .prov-verify-btn');
+  assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Verified/i);
 
-  // Step 4: Product Selection
-  await page.click('#goToStep4Btn');
-  await page.waitForSelector('#step4Pane:not(.hidden)');
+  // Screen 5: Product Selection
+  await page.click('#goToProductsBtn');
+  await page.waitForSelector('#stepProductsPane:not(.hidden)');
   await page.fill('#productSearchInput', 'PLC');
   await page.locator('.toggle-prod-btn').first().click();
   await page.locator('.qty-inc').first().click();
   await page.locator('.req-input').first().fill('Need 24V DC input');
   assert.equal(await page.textContent('#selectedCountBadge'), '1');
 
-  // Step 5: Summary & Submit
-  await page.click('#goToStep5Btn');
-  await page.waitForSelector('#step5Pane:not(.hidden)');
+  // Test Draft Preservation: navigate Back to Visitor Review -> Home -> Resume Draft
+  await page.click('#backToReviewBtn');
+  await page.waitForSelector('#stepReviewPane:not(.hidden)');
+  assert.match(await page.inputValue('#vCompanyName'), /Vortex/);
+  await page.click('.pwa-nav-btn[data-tab="home"]');
+  await page.waitForSelector('#resumeDraftCard:not(.hidden)');
+  await page.click('#resumeDraftBtn');
+  await page.waitForSelector('#stepReviewPane:not(.hidden)');
+  await page.click('#goToProductsBtn');
+  await page.waitForSelector('#stepProductsPane:not(.hidden)');
+  assert.equal(await page.textContent('#selectedCountBadge'), '1');
+
+  // Screen 6: Final Review & Idempotent Submit
+  await page.click('#goToConfirmBtn');
+  await page.waitForSelector('#stepConfirmPane:not(.hidden)');
+  assert.match(await page.textContent('#summaryProvenanceBadge'), /1 Verified/);
   await page.click('#submitEnquiryBtn');
 
-  // Step 6: WhatsApp Confirmation
-  await page.waitForSelector('#step6Pane:not(.hidden)');
+  // Success Confirmation & WhatsApp Status
+  await page.waitForSelector('#stepSuccessPane:not(.hidden)');
   const enqCode = await page.textContent('#createdEnquiryCode');
   assert.match(enqCode, /^ENQ-\d{4}-\d+$/);
   const waMsg = await page.textContent('#waMessagePreview');
   assert.match(waMsg, /Rohan/);
 
-  // My Enquiries Tab
-  await page.click('.nav-btn[data-tab="history"]');
-  await page.waitForSelector('#historyTab:not(.hidden)');
+  // Screen 7: My Enquiries Search + Detail Modal
+  await page.click('#viewMyEnquiriesAfterBtn');
+  await page.waitForSelector('#historyScreenPane:not(.hidden)');
+  await page.fill('#historySearchInput', enqCode);
+  await page.waitForSelector('.inspect-my-enq-btn');
   const historyHtml = await page.textContent('#myEnquiriesList');
   assert.match(historyHtml, new RegExp(enqCode));
+  await page.locator('.inspect-my-enq-btn').first().click();
+  await page.waitForSelector('#spDetailModalBackdrop.open');
+  assert.match(await page.textContent('#spDetailModalTitle'), new RegExp(enqCode));
+  await page.click('#spDetailModalClose');
 
-  // Verify no XSS executed and no mobile horizontal overflow
+  // Verify no XSS executed and zero horizontal overflow across Android (360px), iPhone (390px), Tablet (768px)
   const xssFlag = await page.evaluate(() => window.__xss);
   assert.equal(xssFlag, undefined);
-  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  assert.equal(mobileOverflow, false, 'Salesperson PWA should not overflow 390px viewport');
+  for (const [w, h] of [[360, 740], [390, 844], [768, 1024]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(overflow, false, `Salesperson PWA should not overflow ${w}x${h} viewport`);
+  }
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -164,6 +204,8 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   await page.goto(`${baseUrl}/admin`, { waitUntil: 'networkidle' });
 
   // Login as Admin
+  await page.fill('#adminUsername', 'admin');
+  await page.fill('#adminPassword', 'admin123');
   await page.click('#adminLoginBtn');
   await page.waitForSelector('#adminWorkspace:not(.hidden)');
 
@@ -172,23 +214,30 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.ok(totalEnq >= 8);
   assert.ok(await page.isVisible('#qaAddSalespersonBtn'));
   assert.ok(await page.isVisible('#autoSyncToggleBtn'));
+  assert.ok(await page.isVisible('#kpiCardWaFailed'));
 
-  // Verify Red Sidebar background
-  const sidebarBg = await page.locator('#adminSidebar').evaluate((el) => getComputedStyle(el).backgroundImage);
-  assert.match(sidebarBg, /220, 38, 38|185, 28, 28/);
+  // Verify dark enterprise sidebar (#0F172A -> rgb(15, 23, 42)) and crisp neutral canvas
+  const sidebarBg = await page.locator('#adminSidebar').evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(sidebarBg, 'rgb(15, 23, 42)');
 
-  // 2. Enquiries Management (Quick Chips + Instant Search + Inspect Modal + Status Update)
+  // 2. Enquiries Management (Quick Chips + Instant Search + Slide-Over Drawer + Follow-up/Note + Status Update)
   await page.click('.side-link[data-view="enquiries"]');
   await page.waitForSelector('#view-enquiries:not(.hidden)');
   await page.fill('#enqFilterSearch', 'Vortex');
   await page.waitForTimeout(350);
   await page.locator('.view-enq-btn').first().click();
-  await page.waitForSelector('#modalBackdrop.open');
-  // Verify XSS payload did NOT execute on Admin Inspect modal
+  await page.waitForSelector('#drawerBackdrop.open');
+  // Verify XSS payload did NOT execute on Admin Drawer
   assert.equal(await page.evaluate(() => window.__xss), undefined);
+  // Add a follow-up inside CRM tab of drawer
+  await page.click('.drawer-tab[data-dtab="crm"]');
+  await page.fill('#fuNotes', 'E2E automated follow-up');
+  await page.click('#addFollowupForm button[type="submit"]');
+  await page.waitForFunction(() => /E2E automated follow-up/.test(document.querySelector('#drawerBody')?.textContent || ''));
+  await page.click('.drawer-tab[data-dtab="overview"]');
   await page.selectOption('#detailStatusSelect', 'qualified');
   await page.click('#saveEnqStatusBtn');
-  await page.waitForSelector('#modalBackdrop', { state: 'hidden' });
+  await page.waitForSelector('#drawerBackdrop', { state: 'hidden' });
 
   // Test Quick Filter Chip "Qualified"
   await page.click('#enqQuickChips .filter-chip[data-chip="qualified"]');
@@ -228,7 +277,7 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   await page.waitForSelector('#view-whatsapp:not(.hidden)');
   await page.click('#openNewTemplateBtn');
   await page.waitForSelector('#tplForm');
-  await page.click('.var-chip[data-var="[Enquiry ID]"]');
+  await page.click('.var-chip[data-var="{{enquiry_id}}"]');
   const livePreview = await page.textContent('#tplLivePreview');
   assert.match(livePreview, /ENQ-2026-1099/, 'Live WhatsApp preview should render variables dynamically');
   await page.keyboard.press('Escape');
@@ -249,7 +298,7 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   await page.setViewportSize({ width: 390, height: 844 });
   await page.click('#mobileMenuBtn');
   assert.ok(await page.locator('#adminSidebar.open').isVisible());
-  await page.click('#sidebarOverlay');
+  await page.click('#sidebarOverlay', { position: { x: 340, y: 300 } });
   assert.equal(await page.locator('#adminSidebar').evaluate((el) => el.classList.contains('open')), false);
 
   assert.deepEqual(errors, []);

@@ -1,30 +1,77 @@
 (() => {
-  const STORAGE_KEY = 'leadpro_sales_token';
+  const TOKEN_KEY = 'leadpro_sales_token';
+  const DRAFT_PREFIX = 'leadpro_sales_draft_v2_';
+
+  const TRACKED_FIELDS = [
+    { id: 'vContactName', key: 'contactName', label: 'Contact Name', required: true },
+    { id: 'vCompanyName', key: 'companyName', label: 'Company Name', required: true },
+    { id: 'vMobile', key: 'mobile', label: 'Mobile Number', required: true },
+    { id: 'vWhatsappNumber', key: 'whatsappNumber', label: 'WhatsApp Number' },
+    { id: 'vEmail', key: 'email', label: 'Email' },
+    { id: 'vDesignation', key: 'designation', label: 'Designation' },
+    { id: 'vWebsite', key: 'website', label: 'Website' },
+    { id: 'vAddress', key: 'address', label: 'Address' },
+    { id: 'vCity', key: 'city', label: 'City' },
+    { id: 'vState', key: 'state', label: 'State' },
+    { id: 'vCountry', key: 'country', label: 'Country' },
+    { id: 'vPincode', key: 'pincode', label: 'Pincode' },
+  ];
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  function readStoredToken() {
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+  }
+
+  function saveStoredToken(token, remember) {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    if (!token) return;
+    if (remember) localStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.setItem(TOKEN_KEY, token);
+  }
 
   const state = {
-    token: localStorage.getItem(STORAGE_KEY) || '',
+    token: readStoredToken(),
     user: null,
+    companyName: '',
     exhibitions: [],
     categories: [],
     products: [],
     selectedCategory: '',
     searchQuery: '',
     selectedProducts: new Map(), // productId -> { product, quantity, requirement_notes }
-    scanMode: 'ocr', // 'ocr' | 'qr' | 'manual'
+    scanMode: 'ocr',
     scanMethodUsed: 'manual',
     rawScanText: '',
-    currentStep: 2,
+    fieldSources: {}, // fieldKey -> 'extracted' | 'manual' | 'verified'
+    activeTab: 'home',
+    currentCaptureStep: 3, // 3: Scan, 4: Review, 5: Products, 6: Confirm, 7: Success
     cameraStream: null,
     qrLoopTimer: null,
     myEnquiries: [],
+    historyTodayOnly: false,
+    pendingIdempotencyKey: '',
+    isSubmitting: false,
   };
 
-  // Register Service Worker for PWA
+  const $ = (id) => document.getElementById(id);
+
+  // Hydrate crisp SVG icons into static placeholders
+  document.querySelectorAll('.icon-slot[data-icon]').forEach((el) => {
+    if (typeof window.LeadProIcon === 'function') {
+      el.innerHTML = window.LeadProIcon(el.dataset.icon);
+    }
+  });
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
-  const $ = (id) => document.getElementById(id);
+  function generateIdempotencyKey() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
 
   function showToast(message, isError = false) {
     const container = $('toastContainer');
@@ -46,18 +93,249 @@
     const resp = await fetch(path, { ...options, headers });
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 401 && state.token && !path.includes('/api/auth/login')) {
+      saveStoredToken('', true);
       state.token = '';
-      localStorage.removeItem(STORAGE_KEY);
       showLogin();
       throw new Error(data.error || 'Session expired. Please sign in again.');
     }
     if (!resp.ok) {
-      throw new Error(data.error || `Request failed (${resp.status})`);
+      const err = new Error(data.error || `Request failed (${resp.status})`);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
     }
     return data;
   }
 
-  // Auth & Initialization
+  // Draft persistence across tabs, navigation & page reload
+  function draftKey() {
+    return `${DRAFT_PREFIX}${state.user?.id || 'anon'}`;
+  }
+
+  function readFormVisitorValues() {
+    const out = {
+      notes: $('vNotes').value || '',
+      sameAsMobile: $('vSameAsMobile').checked,
+      whatsappConsent: $('vWhatsappConsent').checked,
+    };
+    TRACKED_FIELDS.forEach((f) => {
+      out[f.key] = $(f.id).value || '';
+    });
+    return out;
+  }
+
+  function writeFormVisitorValues(values = {}) {
+    TRACKED_FIELDS.forEach((f) => {
+      if (values[f.key] !== undefined) {
+        $(f.id).value = values[f.key] || '';
+      }
+    });
+    if (values.notes !== undefined) $('vNotes').value = values.notes || '';
+    if (values.sameAsMobile !== undefined) $('vSameAsMobile').checked = Boolean(values.sameAsMobile);
+    if (values.whatsappConsent !== undefined) $('vWhatsappConsent').checked = Boolean(values.whatsappConsent);
+    if ($('vSameAsMobile').checked) {
+      $('vWhatsappNumber').value = $('vMobile').value;
+    }
+  }
+
+  function hasNonEmptyDraftData() {
+    const vals = readFormVisitorValues();
+    const anyField = TRACKED_FIELDS.some((f) => String(vals[f.key] || '').trim().length > 0);
+    return anyField || Boolean((vals.notes || '').trim()) || state.selectedProducts.size > 0;
+  }
+
+  function saveDraft() {
+    if (!state.user) return;
+    if (!hasNonEmptyDraftData() && state.currentCaptureStep === 3) {
+      sessionStorage.removeItem(draftKey());
+      updateDraftBanner();
+      return;
+    }
+    const payload = {
+      exhibitionId: $('activeExhibitionSelect').value || '',
+      currentCaptureStep: state.currentCaptureStep === 7 ? 3 : state.currentCaptureStep,
+      scanMethodUsed: state.scanMethodUsed,
+      rawScanText: state.rawScanText,
+      fieldSources: state.fieldSources,
+      visitor: readFormVisitorValues(),
+      products: Array.from(state.selectedProducts.values()).map((item) => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+        requirement_notes: item.requirement_notes,
+      })),
+    };
+    sessionStorage.setItem(draftKey(), JSON.stringify(payload));
+    updateDraftBanner();
+  }
+
+  function restoreDraftIfPresent() {
+    if (!state.user) return false;
+    const raw = sessionStorage.getItem(draftKey());
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.exhibitionId && Array.from($('activeExhibitionSelect').options).some((o) => o.value === String(parsed.exhibitionId))) {
+        $('activeExhibitionSelect').value = String(parsed.exhibitionId);
+      }
+      state.scanMethodUsed = parsed.scanMethodUsed || 'manual';
+      state.rawScanText = parsed.rawScanText || '';
+      state.fieldSources = parsed.fieldSources || {};
+      writeFormVisitorValues(parsed.visitor || {});
+      state.selectedProducts.clear();
+      (parsed.products || []).forEach((item) => {
+        const prod = state.products.find((p) => Number(p.id) === Number(item.productId));
+        if (prod) {
+          state.selectedProducts.set(prod.id, {
+            product: prod,
+            quantity: Math.max(1, Number(item.quantity) || 1),
+            requirement_notes: item.requirement_notes || '',
+          });
+        }
+      });
+      if (parsed.currentCaptureStep >= 3 && parsed.currentCaptureStep <= 6) {
+        state.currentCaptureStep = parsed.currentCaptureStep;
+      }
+      renderAllProvenanceBadges();
+      renderProductList();
+      updateDraftBanner();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clearDraft() {
+    if (state.user) sessionStorage.removeItem(draftKey());
+    TRACKED_FIELDS.forEach((f) => {
+      $(f.id).value = '';
+    });
+    $('vNotes').value = '';
+    $('vSameAsMobile').checked = true;
+    $('vWhatsappConsent').checked = true;
+    $('previewImage').classList.add('hidden');
+    $('cameraPlaceholder').classList.remove('hidden');
+    $('scanStatusBox').classList.add('hidden');
+    $('rawScanSummaryBox').classList.add('hidden');
+    $('reviewValidationAlert').classList.add('hidden');
+    $('manualQrTextInput').value = '';
+    state.selectedProducts.clear();
+    state.scanMethodUsed = 'manual';
+    state.rawScanText = '';
+    state.fieldSources = {};
+    state.pendingIdempotencyKey = '';
+    state.currentCaptureStep = 3;
+    renderAllProvenanceBadges();
+    renderProductList();
+    updateDraftBanner();
+  }
+
+  function updateDraftBanner() {
+    const card = $('resumeDraftCard');
+    if (!card) return;
+    if (!hasNonEmptyDraftData()) {
+      card.classList.add('hidden');
+      return;
+    }
+    const vals = readFormVisitorValues();
+    const label = [vals.contactName, vals.companyName].filter(Boolean).join(' • ') || 'Draft in progress';
+    $('resumeDraftSummary').textContent = `${label} (${state.selectedProducts.size} product${state.selectedProducts.size === 1 ? '' : 's'})`;
+    card.classList.remove('hidden');
+  }
+
+  // Provenance rendering (Extracted / Manual / Verified / Missing)
+  function renderFieldProvenance(fieldKey, inputEl) {
+    const wrap = document.querySelector(`.prov-group[data-prov-for="${fieldKey}"]`);
+    if (!wrap) return;
+    const val = (inputEl?.value || '').trim();
+    const status = state.fieldSources[fieldKey];
+
+    if (!val) {
+      wrap.innerHTML = '<span class="prov-badge missing">Missing</span>';
+      return;
+    }
+
+    const badgeStatus = status === 'verified' ? 'verified' : (status === 'extracted' ? 'extracted' : 'manual');
+    const badgeLabel = badgeStatus === 'verified' ? 'Verified' : (badgeStatus === 'extracted' ? 'Extracted' : 'Manual');
+    const verifyBtnLabel = badgeStatus === 'verified' ? 'Verified' : 'Verify';
+
+    wrap.innerHTML = `
+      <span class="prov-badge ${badgeStatus}">${badgeLabel}</span>
+      <button type="button" class="prov-verify-btn ${badgeStatus === 'verified' ? 'is-verified' : ''}" data-verify-field="${fieldKey}" title="Mark field as human-verified">
+        ${verifyBtnLabel}
+      </button>
+    `;
+
+    wrap.querySelector('.prov-verify-btn').addEventListener('click', () => {
+      if (state.fieldSources[fieldKey] === 'verified') {
+        state.fieldSources[fieldKey] = 'manual';
+      } else {
+        state.fieldSources[fieldKey] = 'verified';
+      }
+      renderFieldProvenance(fieldKey, inputEl);
+      saveDraft();
+    });
+  }
+
+  function renderAllProvenanceBadges() {
+    TRACKED_FIELDS.forEach((f) => {
+      renderFieldProvenance(f.key, $(f.id));
+    });
+  }
+
+  TRACKED_FIELDS.forEach((f) => {
+    const el = $(f.id);
+    el.addEventListener('input', () => {
+      const val = el.value.trim();
+      if (val) {
+        // User edit turns Extracted or blank into Manual (requires explicit Verify)
+        state.fieldSources[f.key] = 'manual';
+      } else {
+        delete state.fieldSources[f.key];
+      }
+      if (f.key === 'mobile' && $('vSameAsMobile').checked) {
+        $('vWhatsappNumber').value = el.value;
+        if (val) state.fieldSources.whatsappNumber = state.fieldSources.mobile;
+        else delete state.fieldSources.whatsappNumber;
+        renderFieldProvenance('whatsappNumber', $('vWhatsappNumber'));
+      }
+      if (f.key === 'whatsappNumber' && el.value.trim() !== $('vMobile').value.trim()) {
+        $('vSameAsMobile').checked = false;
+      }
+      renderFieldProvenance(f.key, el);
+      saveDraft();
+    });
+  });
+
+  $('vSameAsMobile').addEventListener('change', (e) => {
+    if (e.target.checked) {
+      $('vWhatsappNumber').value = $('vMobile').value;
+      if ($('vWhatsappNumber').value.trim()) {
+        state.fieldSources.whatsappNumber = state.fieldSources.mobile || 'manual';
+      } else {
+        delete state.fieldSources.whatsappNumber;
+      }
+      renderFieldProvenance('whatsappNumber', $('vWhatsappNumber'));
+    }
+    saveDraft();
+  });
+
+  $('vNotes').addEventListener('input', saveDraft);
+  $('vWhatsappConsent').addEventListener('change', saveDraft);
+
+  $('markAllVerifiedBtn').addEventListener('click', () => {
+    let count = 0;
+    TRACKED_FIELDS.forEach((f) => {
+      if ($(f.id).value.trim()) {
+        state.fieldSources[f.key] = 'verified';
+        count += 1;
+      }
+    });
+    renderAllProvenanceBadges();
+    saveDraft();
+    showToast(count ? `Marked ${count} populated fields as verified` : 'No populated fields to verify');
+  });
+
+  // Auth & Initialization (Screen 1)
   async function bootstrap() {
     if (!state.token) {
       showLogin();
@@ -65,16 +343,17 @@
     }
     try {
       const data = await api('/api/auth/me');
-      onAuthenticated(data);
+      await onAuthenticated(data);
     } catch {
+      saveStoredToken('', true);
       state.token = '';
-      localStorage.removeItem(STORAGE_KEY);
       showLogin();
     }
   }
 
   function showLogin() {
     stopCamera();
+    state.user = null;
     $('loginView').classList.remove('hidden');
     $('workspaceView').classList.add('hidden');
     $('bottomNav').classList.add('hidden');
@@ -82,41 +361,128 @@
     $('headerSub').textContent = 'Salesperson Mobile Portal';
   }
 
+  $('togglePasswordBtn').addEventListener('click', () => {
+    const input = $('loginPassword');
+    const isPwd = input.type === 'password';
+    input.type = isPwd ? 'text' : 'password';
+    $('togglePasswordBtn').textContent = isPwd ? 'Hide' : 'Show';
+  });
+
   async function onAuthenticated(data) {
     state.user = data.user;
+    state.companyName = data.companyName || 'LeadPro';
     state.exhibitions = data.exhibitions || [];
+
     $('loginView').classList.add('hidden');
+    $('loginErrorBox').classList.add('hidden');
     $('workspaceView').classList.remove('hidden');
     $('bottomNav').classList.remove('hidden');
     $('logoutBtn').classList.remove('hidden');
-    $('headerSub').textContent = `${data.companyName || 'Exhibition'} • Stall App`;
-    $('salespersonNameBadge').textContent = data.user.name;
 
-    const select = $('activeExhibitionSelect');
-    select.innerHTML = '';
+    $('headerSub').textContent = `${state.companyName} • Stall App`;
+    $('salespersonNameBadge').textContent = state.user.name;
+    $('homeSalespersonMeta').textContent = `${state.user.email || state.user.username} • Role: Salesperson`;
+
+    populateExhibitionSelectors();
+    await Promise.all([loadCatalog(), loadMyEnquiries()]);
+    restoreDraftIfPresent();
+    renderAllProvenanceBadges();
+    switchTab('home');
+  }
+
+  function populateExhibitionSelectors() {
+    const activeSel = $('activeExhibitionSelect');
+    const filterSel = $('historyExhibitionFilter');
+    activeSel.innerHTML = '';
+    filterSel.innerHTML = '<option value="">All Assigned Exhibitions</option>';
+
     if (state.exhibitions.length === 0) {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.textContent = 'No Active Exhibition';
-      select.appendChild(opt);
+      opt.textContent = 'No Assigned Exhibitions';
+      activeSel.appendChild(opt);
     } else {
       state.exhibitions.forEach((ex) => {
         const opt = document.createElement('option');
         opt.value = ex.id;
-        opt.textContent = `${ex.name} (${ex.city || ex.code})`;
-        if (ex.id === data.user.assigned_exhibition_id) opt.selected = true;
-        select.appendChild(opt);
+        opt.textContent = `${ex.name} (${ex.city || ex.code}) [${String(ex.status || 'active').toUpperCase()}]`;
+        if (ex.id === state.user.assigned_exhibition_id) opt.selected = true;
+        activeSel.appendChild(opt);
+
+        const fOpt = document.createElement('option');
+        fOpt.value = ex.id;
+        fOpt.textContent = `${ex.name} (${ex.code})`;
+        filterSel.appendChild(fOpt);
       });
     }
 
-    await Promise.all([loadCatalog(), loadMyEnquiries()]);
-    goToStep(2);
+    $('homeExhCount').textContent = state.exhibitions.length;
+    updateExhibitionWarning();
+    renderAssignedExhibitionsList();
+  }
+
+  function getSelectedExhibition() {
+    const id = Number($('activeExhibitionSelect').value);
+    return state.exhibitions.find((e) => Number(e.id) === id) || null;
+  }
+
+  function updateExhibitionWarning() {
+    const ex = getSelectedExhibition();
+    const warn = $('exhibitionStatusWarning');
+    if (!ex) {
+      warn.textContent = 'No exhibition assigned. Contact your administrator to assign an active event.';
+      warn.classList.remove('hidden');
+      return;
+    }
+    if (ex.status !== 'active') {
+      warn.textContent = `Selected exhibition "${ex.name}" has status "${ex.status.toUpperCase()}". Enquiry submission requires an ACTIVE exhibition.`;
+      warn.classList.remove('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
+  }
+
+  $('activeExhibitionSelect').addEventListener('change', () => {
+    updateExhibitionWarning();
+    saveDraft();
+  });
+
+  function renderAssignedExhibitionsList() {
+    const wrap = $('assignedExhibitionsList');
+    if (state.exhibitions.length === 0) {
+      wrap.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No exhibitions assigned to your account.</div>';
+      return;
+    }
+    wrap.innerHTML = state.exhibitions
+      .map((ex) => {
+        const badgeCls = ex.status === 'active' ? 'badge-green' : (ex.status === 'upcoming' ? 'badge-blue' : 'badge-gray');
+        const loc = [ex.hall_stall, ex.venue, ex.city].filter(Boolean).join(' • ');
+        return `
+          <div style="padding:8px 0; border-bottom:1px solid var(--border-subtle); display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <div style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(ex.name)}</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(loc || ex.code)} &bull; ${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</div>
+            </div>
+            <span class="badge ${badgeCls}">${escapeHtml(ex.status)}</span>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const identifier = $('loginIdentifier').value.trim();
     const password = $('loginPassword').value;
+    const errBox = $('loginErrorBox');
+    errBox.classList.add('hidden');
+
+    if (!identifier || !password) {
+      errBox.textContent = 'Please enter both username/email and password.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
     const btn = $('loginSubmitBtn');
     btn.disabled = true;
     btn.textContent = 'Signing in...';
@@ -126,10 +492,12 @@
         body: JSON.stringify({ identifier, password }),
       });
       state.token = data.token;
-      localStorage.setItem(STORAGE_KEY, data.token);
+      saveStoredToken(data.token, $('rememberSessionCheck').checked);
       await onAuthenticated(data);
-      showToast(`Welcome, ${data.user.name}!`);
+      showToast(`Signed in as ${data.user.name}`);
     } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
@@ -137,77 +505,122 @@
     }
   });
 
-  document.querySelectorAll('.demo-login-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      $('loginIdentifier').value = btn.dataset.user;
-      $('loginPassword').value = 'sales123';
-      $('loginForm').dispatchEvent(new Event('submit'));
-    });
-  });
-
-  $('logoutBtn').addEventListener('click', () => {
+  $('logoutBtn').addEventListener('click', async () => {
+    try {
+      if (state.token) await api('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Proceed cleanly
+    }
+    saveStoredToken('', true);
     state.token = '';
-    localStorage.removeItem(STORAGE_KEY);
     showLogin();
-    showToast('Logged out successfully');
+    showToast('Signed out');
   });
 
-  // Stepper Navigation
+  // Top-level Navigation Tabs (Home / New Enquiry / My Enquiries)
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll('.pwa-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+    $('homeScreenPane').classList.toggle('hidden', tabName !== 'home');
+    $('captureScreenPane').classList.toggle('hidden', tabName !== 'capture');
+    $('historyScreenPane').classList.toggle('hidden', tabName !== 'history');
+
+    if (tabName !== 'capture') {
+      stopCamera();
+    }
+    if (tabName === 'home') {
+      updateDraftBanner();
+    }
+    if (tabName === 'capture') {
+      goToStep(state.currentCaptureStep || 3);
+    }
+    if (tabName === 'history') {
+      renderMyEnquiriesList();
+      if (!inFlightMyEnquiries) loadMyEnquiries();
+    }
+    window.scrollTo(0, 0);
+  }
+
+  document.querySelectorAll('.pwa-nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  $('startNewEnquiryBtn').addEventListener('click', () => {
+    const ex = getSelectedExhibition();
+    if (!ex || ex.status !== 'active') {
+      showToast('Please select an active assigned exhibition first', true);
+      return;
+    }
+    state.currentCaptureStep = 3;
+    switchTab('capture');
+  });
+
+  $('resumeDraftBtn').addEventListener('click', () => switchTab('capture'));
+  $('discardDraftBtn').addEventListener('click', () => {
+    clearDraft();
+    showToast('Draft discarded');
+  });
+  $('backToHomeBtn').addEventListener('click', () => switchTab('home'));
+  $('homeViewAllBtn').addEventListener('click', () => switchTab('history'));
+
+  // Capture Flow Step Navigation (3: Scan, 4: Review, 5: Products, 6: Confirm, 7: Success)
   function goToStep(stepNum) {
-    state.currentStep = stepNum;
-    [2, 3, 4, 5, 6].forEach((n) => {
-      const pane = $(`step${n}Pane`);
-      if (pane) pane.classList.toggle('hidden', n !== stepNum);
+    state.currentCaptureStep = stepNum;
+    const panes = [
+      [3, 'stepScanPane'],
+      [4, 'stepReviewPane'],
+      [5, 'stepProductsPane'],
+      [6, 'stepConfirmPane'],
+      [7, 'stepSuccessPane'],
+    ];
+    panes.forEach(([num, id]) => {
+      $(id).classList.toggle('hidden', num !== stepNum);
     });
 
-    if (stepNum !== 2) {
+    if (stepNum !== 3) {
       stopCamera();
     }
 
-    document.querySelectorAll('.step-pill').forEach((pill) => {
-      const s = Number(pill.dataset.step);
-      pill.classList.remove('active', 'done');
-      if (s === stepNum) pill.classList.add('active');
-      else if (s < stepNum) pill.classList.add('done');
+    const stepperBar = document.querySelector('.pwa-stepper');
+    if (stepperBar) {
+      stepperBar.classList.toggle('hidden', stepNum === 7);
+    }
+
+    document.querySelectorAll('.pwa-step-btn').forEach((btn) => {
+      const s = Number(btn.dataset.step);
+      btn.classList.remove('active', 'done');
+      if (s === stepNum) btn.classList.add('active');
+      else if (s < stepNum) btn.classList.add('done');
     });
 
-    if (stepNum === 3) {
+    if (stepNum === 4) {
       $('scanMethodBadge').textContent = state.scanMethodUsed.toUpperCase();
+      renderAllProvenanceBadges();
     }
-    if (stepNum === 5) {
+    if (stepNum === 6) {
       renderSummary();
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (stepNum !== 7) saveDraft();
+    window.scrollTo(0, 0);
   }
 
-  document.querySelectorAll('.step-pill').forEach((pill) => {
-    pill.addEventListener('click', () => {
-      const target = Number(pill.dataset.step);
-      if (state.currentStep === 6) return;
-      if (target <= state.currentStep) goToStep(target);
-    });
-  });
-
-  // Bottom Navigation Tabs
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  document.querySelectorAll('.pwa-step-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const tab = btn.dataset.tab;
-      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      $('captureTab').classList.toggle('hidden', tab !== 'capture');
-      $('historyTab').classList.toggle('hidden', tab !== 'history');
-      if (tab === 'history') loadMyEnquiries();
+      const target = Number(btn.dataset.step);
+      if (state.currentCaptureStep === 7) return;
+      if (target <= state.currentCaptureStep) goToStep(target);
     });
   });
 
-  // Step 2: Camera, QR & OCR Scanning
-  document.querySelectorAll('.scan-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.scan-tab').forEach((t) => t.classList.toggle('active', t === tab));
-      state.scanMode = tab.dataset.mode;
+  // SCREEN 3: Scanning & Extraction
+  document.querySelectorAll('.scan-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.scan-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      state.scanMode = btn.dataset.mode;
       if (state.scanMode === 'manual') {
         stopCamera();
         state.scanMethodUsed = 'manual';
-        goToStep(3);
+        goToStep(4);
       } else if (state.cameraStream) {
         if (state.scanMode === 'qr') {
           setScanStatus('Point camera at visitor QR code...');
@@ -217,16 +630,28 @@
             cancelAnimationFrame(state.qrLoopTimer);
             state.qrLoopTimer = null;
           }
-          setScanStatus('Align visiting card inside the frame and tap <strong>Capture &amp; Read Card</strong>.');
+          setScanStatus('Frame business card clearly and tap Capture &amp; Extract.');
         }
       }
     });
   });
 
-  function setScanStatus(msg, isError = false) {
+  function setScanStatus(msg, tone = 'info') {
     const box = $('scanStatusBox');
     box.classList.remove('hidden');
-    box.style.color = isError ? '#991B1B' : '#1F2937';
+    if (tone === 'error') {
+      box.style.background = 'var(--status-danger-bg)';
+      box.style.color = 'var(--status-danger-text)';
+      box.style.borderColor = 'var(--status-danger-border)';
+    } else if (tone === 'warning') {
+      box.style.background = 'var(--status-warning-bg)';
+      box.style.color = 'var(--status-warning-text)';
+      box.style.borderColor = 'var(--status-warning-border)';
+    } else {
+      box.style.background = 'var(--bg-surface)';
+      box.style.color = 'var(--text-secondary)';
+      box.style.borderColor = 'var(--border-subtle)';
+    }
     box.innerHTML = msg;
   }
 
@@ -253,6 +678,9 @@
       return;
     }
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Browser camera API unavailable');
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
       });
@@ -270,11 +698,11 @@
         setScanStatus('Point camera at visitor QR code...');
         startQrScanLoop();
       } else {
-        setScanStatus('Align visiting card inside the frame and tap <strong>Capture &amp; Read Card</strong>.');
+        setScanStatus('Frame business card clearly and tap <strong>Capture &amp; Extract</strong>.');
       }
-    } catch (err) {
-      showToast('Camera unavailable — please upload a card image or use Demo Cards.', true);
-      setScanStatus('Camera access unavailable on this device/browser. Use <strong>Upload Image</strong> or <strong>Demo Test Cards</strong> below.', true);
+    } catch {
+      showToast('Camera unavailable — upload an image or use Manual/Sample cards', true);
+      setScanStatus('Camera access unavailable or denied. Use <strong>Upload Image</strong> or enter QR/Card text manually below.', 'warning');
     }
   });
 
@@ -327,6 +755,12 @@
   $('cardFileInput').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('Image file exceeds 8 MB maximum limit', true);
+      setScanStatus('Selected image exceeds 8 MB. Please choose a smaller photo.', 'error');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       $('previewImage').src = reader.result;
@@ -366,24 +800,20 @@
         if (decoded && decoded.data) return decoded.data;
       }
       return null;
+    } catch {
+      return null;
     } finally {
       URL.revokeObjectURL(imgUrl);
     }
   }
 
   async function runImageExtraction(blobOrFile) {
-    setScanStatus('Analyzing business card image (checking QR &amp; running OCR)...');
-
+    setScanStatus('Scanning image for QR codes and running OCR text extraction...');
     try {
-      // First check if image contains a QR code
       const qrText = await tryQrOnImage(blobOrFile);
       if (qrText) {
         await handleDecodedText(qrText, 'qr');
         return;
-      }
-
-      if (state.scanMode === 'qr') {
-        setScanStatus('No QR code detected in this image. Switching to OCR text extraction...');
       }
 
       const formData = new FormData();
@@ -395,12 +825,22 @@
 
       state.scanMethodUsed = 'ocr';
       state.rawScanText = result.rawText || '';
-      applyExtractedFields(result.fields || {}, 'ocr', result.rawText || '');
-      setScanStatus('<strong>OCR Extraction Complete!</strong> Moving to visitor review form...');
-      showToast('Business card details extracted via OCR');
-      setTimeout(() => goToStep(3), 450);
+      applyExtractedFields(result.fields || {}, 'ocr', result.rawText || '', {
+        confidence: result.confidence,
+        lowConfidence: result.lowConfidence,
+        fieldSources: result.fieldSources,
+      });
+
+      const confNote = result.confidence ? ` (Confidence: ${Math.round(result.confidence)}%)` : '';
+      if (result.lowConfidence) {
+        setScanStatus(`<strong>Low-confidence OCR extraction${confNote}.</strong> Please verify all fields carefully.`, 'warning');
+      } else {
+        setScanStatus(`<strong>OCR Extraction Complete${confNote}.</strong> Review & verify extracted details.`);
+      }
+      showToast('Business card fields extracted (unverified)');
+      goToStep(4);
     } catch (err) {
-      setScanStatus(`Could not extract text automatically: ${err.message}`, true);
+      setScanStatus(`Extraction failed: ${escapeHtml(err.message)}`, 'error');
       showToast(err.message, true);
     }
   }
@@ -408,7 +848,7 @@
   async function handleDecodedText(rawText, method) {
     state.scanMethodUsed = method;
     state.rawScanText = rawText;
-    setScanStatus(`<strong>${method.toUpperCase()} detected!</strong> Extracting &amp; auto-crawling details...`);
+    setScanStatus(`Parsing ${method.toUpperCase()} payload...`);
     try {
       const result = await api('/api/scan/parse-text', {
         method: 'POST',
@@ -416,52 +856,68 @@
       });
       applyExtractedFields(result.fields || {}, method, rawText, result);
       if (result.crawled) {
-        setScanStatus(`<strong>QR Link Auto-Crawled!</strong> Extracted contact details from URL.`);
-        showToast('QR link crawled and details auto-filled!');
+        setScanStatus(`<strong>QR URL Crawled (${escapeHtml(result.sourceType)}).</strong> Review extracted company details.`);
+        showToast('Public company details fetched (unverified)');
       } else if (result.crawlWarning) {
-        setScanStatus(escapeHtml(result.crawlWarning), true);
-        showToast('QR scanned — please verify or fill remaining fields');
+        setScanStatus(escapeHtml(result.crawlWarning), 'warning');
+        showToast('QR scanned — verify or enter remaining fields');
       } else {
-        setScanStatus(`<strong>${method.toUpperCase()} Scan Complete!</strong> Extracted contact details.`);
-        showToast('Visitor details auto-filled!');
+        setScanStatus(`<strong>${escapeHtml((result.qrFormat || method).toUpperCase())} parsed.</strong> Please review and verify.`);
+        showToast('Visitor fields extracted (unverified)');
       }
-      setTimeout(() => goToStep(3), 350);
+      goToStep(4);
     } catch (err) {
+      setScanStatus(`Parse error: ${escapeHtml(err.message)}`, 'error');
       showToast(err.message, true);
     }
   }
 
   function applyExtractedFields(fields, method, rawText = '', meta = {}) {
-    const map = [
-      ['vContactName', 'tagContactName', fields.contactName],
-      ['vCompanyName', 'tagCompanyName', fields.companyName],
-      ['vMobile', 'tagMobile', fields.mobile],
-      ['vEmail', 'tagEmail', fields.email],
-      ['vDesignation', 'tagDesignation', fields.designation],
-      ['vWebsite', 'tagWebsite', fields.website],
-      ['vAddress', 'tagAddress', fields.address],
-    ];
-    map.forEach(([inputId, tagId, val]) => {
-      $(inputId).value = val || '';
+    const incomingMap = {
+      contactName: fields.contactName || '',
+      companyName: fields.companyName || '',
+      mobile: fields.mobile || '',
+      whatsappNumber: fields.whatsappNumber || fields.mobile || '',
+      email: fields.email || '',
+      designation: fields.designation || '',
+      website: fields.website || '',
+      address: fields.address || '',
+      city: fields.city || '',
+      state: fields.state || '',
+      country: fields.country || '',
+      pincode: fields.pincode || '',
+    };
+
+    TRACKED_FIELDS.forEach((f) => {
+      const val = incomingMap[f.key] || '';
+      $(f.id).value = val;
       if (val) {
-        $(tagId).classList.remove('hidden');
+        // Extracted data is explicitly tagged 'extracted', never silently 'verified'
+        state.fieldSources[f.key] = 'extracted';
       } else {
-        $(tagId).classList.add('hidden');
+        delete state.fieldSources[f.key];
       }
     });
+
+    $('vSameAsMobile').checked = !incomingMap.whatsappNumber || incomingMap.whatsappNumber === incomingMap.mobile;
+
     if (rawText) {
       $('rawScanSummaryBox').classList.remove('hidden');
       $('rawScanSummaryTitle').textContent = meta.crawled
-        ? `Auto-Crawled QR Link (${meta.sourceType || 'url'})`
-        : (meta.crawlWarning ? 'QR Link Notice' : `${method.toUpperCase()} Raw Scanned Data`);
+        ? `Extracted from URL (${meta.sourceType || 'url'})`
+        : (meta.lowConfidence
+          ? `Low-Confidence OCR Output (${Math.round(meta.confidence || 0)}%)`
+          : `${(meta.qrFormat || method).toUpperCase()} Extracted Data`);
       $('rawScanSummaryText').textContent = meta.crawlWarning ? `${meta.crawlWarning}\nRaw: ${rawText}` : rawText;
     } else {
       $('rawScanSummaryBox').classList.add('hidden');
     }
+
     state.scanMethodUsed = method;
+    renderAllProvenanceBadges();
+    saveDraft();
   }
 
-  // Demo Cards for instant testing without physical visiting card
   $('demoOcrCardBtn').addEventListener('click', async () => {
     const canvas = document.createElement('canvas');
     canvas.width = 960;
@@ -469,29 +925,27 @@
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#DC2626';
+    ctx.fillStyle = '#B91C1C';
     ctx.fillRect(0, 0, 28, canvas.height);
-    ctx.fillStyle = '#111827';
-    ctx.font = 'bold 42px Arial';
-    ctx.fillText('VORTEX PRECISION INDUSTRIES PVT LTD', 64, 95);
-    ctx.fillStyle = '#DC2626';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = 'bold 40px Arial';
+    ctx.fillText('VORTEX PRECISION INDUSTRIES PVT LTD', 60, 95);
+    ctx.fillStyle = '#B91C1C';
     ctx.font = 'bold 34px Arial';
-    ctx.fillText('Rohan Kulkarni', 64, 185);
-    ctx.fillStyle = '#374151';
+    ctx.fillText('Rohan Kulkarni', 60, 185);
+    ctx.fillStyle = '#334155';
     ctx.font = '26px Arial';
-    ctx.fillText('Head of Procurement', 64, 230);
-    ctx.fillStyle = '#111827';
+    ctx.fillText('Head of Procurement', 60, 230);
+    ctx.fillStyle = '#0F172A';
     ctx.font = '26px Arial';
-    ctx.fillText('Mobile: +91 9820554321', 64, 305);
-    ctx.fillText('Email: rohan.kulkarni@vortexind.in', 64, 350);
-    ctx.fillText('Web: www.vortexind.in', 64, 395);
-    ctx.fillText('Plot 44, Chakan MIDC Phase 2, Pune 410501', 64, 450);
+    ctx.fillText('Mobile: +91 9820554321', 60, 305);
+    ctx.fillText('Email: rohan.kulkarni@vortexind.in', 60, 350);
+    ctx.fillText('Web: www.vortexind.in', 60, 395);
+    ctx.fillText('Plot 44, Chakan MIDC Phase 2, Pune 410501', 60, 450);
 
-    const dataUrl = canvas.toDataURL('image/png');
-    $('previewImage').src = dataUrl;
+    $('previewImage').src = canvas.toDataURL('image/png');
     $('previewImage').classList.remove('hidden');
     $('cameraPlaceholder').classList.add('hidden');
-
     canvas.toBlob(async (blob) => {
       if (blob) await runImageExtraction(blob);
     }, 'image/png');
@@ -507,7 +961,7 @@
       'TEL;TYPE=CELL:+919845112299',
       'EMAIL:sneha@mechatronix.co.in',
       'URL:https://mechatronix.co.in',
-      'ADR:;;Unit 12, Electronic City Phase 1;Bengaluru;KA;560100;India',
+      'ADR:;;Unit 12, Electronic City Phase 1;Bengaluru;Karnataka;560100;India',
       'END:VCARD',
     ].join('\n');
     await handleDecodedText(sampleVCard, 'qr');
@@ -516,7 +970,7 @@
   $('parseManualQrBtn').addEventListener('click', async () => {
     const raw = $('manualQrTextInput').value.trim();
     if (!raw) {
-      showToast('Paste a QR URL or card text first', true);
+      showToast('Paste a QR payload, vCard, phone, email, or URL first', true);
       return;
     }
     await handleDecodedText(raw, 'qr');
@@ -530,61 +984,90 @@
     }
     const btn = $('fetchWebsiteBtn');
     btn.disabled = true;
-    btn.textContent = '...';
+    btn.textContent = 'Fetching...';
     try {
       const res = await api('/api/scan/parse-text', {
         method: 'POST',
         body: JSON.stringify({ rawText: rawUrl, mode: 'qr' }),
       });
       const f = res.fields || {};
-      const fillIfEmpty = (inputId, tagId, val) => {
-        if (val && !$(inputId).value.trim()) {
-          $(inputId).value = val;
-          $(tagId).classList.remove('hidden');
+      const mapPairs = [
+        ['vCompanyName', 'companyName', f.companyName],
+        ['vContactName', 'contactName', f.contactName],
+        ['vMobile', 'mobile', f.mobile],
+        ['vEmail', 'email', f.email],
+        ['vDesignation', 'designation', f.designation],
+        ['vAddress', 'address', f.address],
+        ['vCity', 'city', f.city],
+        ['vState', 'state', f.state],
+        ['vCountry', 'country', f.country],
+        ['vPincode', 'pincode', f.pincode],
+      ];
+      mapPairs.forEach(([id, key, val]) => {
+        if (val && !$(id).value.trim()) {
+          $(id).value = val;
+          state.fieldSources[key] = 'extracted';
         }
-      };
-      fillIfEmpty('vCompanyName', 'tagCompanyName', f.companyName);
-      fillIfEmpty('vContactName', 'tagContactName', f.contactName);
-      fillIfEmpty('vMobile', 'tagMobile', f.mobile);
-      fillIfEmpty('vEmail', 'tagEmail', f.email);
-      fillIfEmpty('vDesignation', 'tagDesignation', f.designation);
-      fillIfEmpty('vAddress', 'tagAddress', f.address);
+      });
+      if ($('vSameAsMobile').checked && $('vMobile').value.trim() && !$('vWhatsappNumber').value.trim()) {
+        $('vWhatsappNumber').value = $('vMobile').value.trim();
+        state.fieldSources.whatsappNumber = state.fieldSources.mobile || 'extracted';
+      }
       if (f.website) {
         $('vWebsite').value = f.website;
-        $('tagWebsite').classList.remove('hidden');
+        state.fieldSources.website = state.fieldSources.website || 'extracted';
       }
-      if (res.crawled) showToast('Website details fetched!');
+      renderAllProvenanceBadges();
+      saveDraft();
+      if (res.crawled) showToast('Public company details fetched (marked Extracted)');
       else if (res.crawlWarning) showToast(res.crawlWarning, true);
       else showToast('Parsed available details from URL');
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Fetch';
+      btn.textContent = 'Fetch Info';
     }
   });
 
-  $('goToStep3Btn').addEventListener('click', () => goToStep(3));
-  $('backToStep2Btn').addEventListener('click', () => goToStep(2));
+  $('goToVisitorReviewBtn').addEventListener('click', () => goToStep(4));
+  $('backToScanBtn').addEventListener('click', () => goToStep(3));
 
-  $('goToStep4Btn').addEventListener('click', () => {
+  $('goToProductsBtn').addEventListener('click', () => {
+    const errBox = $('reviewValidationAlert');
+    errBox.classList.add('hidden');
+    const errs = [];
+
     const name = $('vContactName').value.trim();
     const company = $('vCompanyName').value.trim();
     const mobile = $('vMobile').value.trim();
-    if (!name || !company || !mobile) {
-      showToast('Please enter Contact Name, Company Name, and Mobile Number', true);
+    const waNum = ($('vWhatsappNumber').value.trim() || mobile);
+    const email = $('vEmail').value.trim();
+
+    if (!name) errs.push('Contact Person Name is required.');
+    if (!company) errs.push('Company Name is required.');
+    const mDigits = mobile.replace(/\D/g, '');
+    if (mDigits.length < 7 || mDigits.length > 15) errs.push('Mobile Number must contain 7-15 digits.');
+    const wDigits = waNum.replace(/\D/g, '');
+    if (wDigits.length < 7 || wDigits.length > 15) errs.push('WhatsApp Number must contain 7-15 digits.');
+    if (email && !EMAIL_RE.test(email)) errs.push('Email format is invalid.');
+
+    if (errs.length > 0) {
+      errBox.textContent = errs.join(' ');
+      errBox.classList.remove('hidden');
+      showToast(errs[0], true);
       return;
     }
-    goToStep(4);
+    goToStep(5);
   });
 
-  $('backToStep3Btn').addEventListener('click', () => goToStep(3));
-  $('backToStep4Btn').addEventListener('click', () => goToStep(4));
+  $('backToReviewBtn').addEventListener('click', () => goToStep(4));
+  $('backToProductsBtn').addEventListener('click', () => goToStep(5));
 
-  // Step 4: Catalog & Product Selection
+  // SCREEN 5: Active Product Catalogue & Selection
   async function loadCatalog() {
     const [catData, prodData] = await Promise.all([
-      api('/api/categories'),
+      api('/api/categories?activeOnly=true'),
       api('/api/products?activeOnly=true'),
     ]);
     state.categories = catData.categories || [];
@@ -599,7 +1082,7 @@
 
     const allPill = document.createElement('button');
     allPill.type = 'button';
-    allPill.className = `cat-pill ${state.selectedCategory === '' ? 'active' : ''}`;
+    allPill.className = `pwa-cat-pill ${state.selectedCategory === '' ? 'active' : ''}`;
     allPill.textContent = 'All Products';
     allPill.onclick = () => {
       state.selectedCategory = '';
@@ -611,7 +1094,7 @@
     state.categories.forEach((c) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `cat-pill ${String(state.selectedCategory) === String(c.id) ? 'active' : ''}`;
+      btn.className = `pwa-cat-pill ${String(state.selectedCategory) === String(c.id) ? 'active' : ''}`;
       btn.textContent = c.name;
       btn.onclick = () => {
         state.selectedCategory = String(c.id);
@@ -641,8 +1124,8 @@
     });
 
     if (filtered.length === 0) {
-      container.innerHTML = '<div class="card"><div class="card-body" style="text-align:center; color:var(--gray-500);">No matching products found.</div></div>';
-      updateSelectedCount();
+      container.innerHTML = '<div class="card"><div class="card-body" style="text-align:center; color:var(--text-muted); font-size:13px;">No matching active products found.</div></div>';
+      updateSelectedSummary();
       return;
     }
 
@@ -650,29 +1133,31 @@
     filtered.forEach((p) => {
       const sel = state.selectedProducts.get(p.id);
       const card = document.createElement('div');
-      card.className = `product-item ${sel ? 'selected' : ''}`;
+      card.className = `pwa-prod-card ${sel ? 'selected' : ''}`;
+      const priceText = Number(p.unit_price || 0) > 0
+        ? `₹${Number(p.unit_price).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}`
+        : escapeHtml(p.unit_label || 'Unit');
 
-      const imgSrc = safeImgUrl(p.image_url);
       card.innerHTML = `
-        <img src="${imgSrc}" class="product-thumb" alt="${escapeHtml(p.name)}" />
+        <img src="${safeImgUrl(p.image_url)}" class="pwa-prod-thumb" alt="${escapeHtml(p.name)}" />
         <div style="flex:1; min-width:0;">
           <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
             <div>
-              <div style="font-weight:700; font-size:14px;">${escapeHtml(p.name)}</div>
-              <div style="font-size:11.5px; color:var(--gray-500);">${escapeHtml(p.category_name || 'General')} &bull; SKU: ${escapeHtml(p.sku)}</div>
+              <div style="font-weight:700; font-size:13.5px; color:var(--text-primary);">${escapeHtml(p.name)}</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(p.category_name || 'General')} &bull; SKU: ${escapeHtml(p.sku)} &bull; ${priceText}</div>
             </div>
-            <button type="button" class="btn btn-sm ${sel ? 'btn-primary' : 'btn-outline'} toggle-prod-btn">
-              ${sel ? '✓ Selected' : '+ Select'}
+            <button type="button" class="btn btn-sm ${sel ? 'btn-primary' : 'btn-secondary'} toggle-prod-btn">
+              ${sel ? 'Selected' : 'Select'}
             </button>
           </div>
-          <div style="font-size:12px; color:var(--gray-600); margin-top:4px;">${escapeHtml(p.description || '')}</div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">${escapeHtml(p.description || '')}</div>
           ${sel ? `
-            <div class="qty-row">
-              <span style="font-size:12px; font-weight:700;">Qty:</span>
-              <button type="button" class="qty-btn qty-dec">-</button>
-              <input type="number" min="1" value="${sel.quantity}" class="form-control qty-input" style="width:64px; padding:4px 8px; text-align:center;" />
-              <button type="button" class="qty-btn qty-inc">+</button>
-              <input type="text" placeholder="Specific requirement..." value="${escapeHtml(sel.requirement_notes)}" class="form-control req-input" style="flex:1; min-width:140px; padding:5px 8px; font-size:12px;" />
+            <div style="display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
+              <span style="font-size:11.5px; font-weight:600; color:var(--text-secondary);">Qty:</span>
+              <button type="button" class="btn btn-secondary btn-sm qty-dec" style="min-width:28px;">-</button>
+              <input type="number" min="1" value="${sel.quantity}" class="form-control qty-input" style="width:62px; padding:4px 6px; text-align:center;" />
+              <button type="button" class="btn btn-secondary btn-sm qty-inc" style="min-width:28px;">+</button>
+              <input type="text" placeholder="Requirement note..." value="${escapeHtml(sel.requirement_notes)}" class="form-control req-input" style="flex:1; min-width:130px; padding:5px 8px; font-size:12px;" />
             </div>
           ` : ''}
         </div>
@@ -685,179 +1170,392 @@
           state.selectedProducts.set(p.id, { product: p, quantity: 1, requirement_notes: '' });
         }
         renderProductList();
+        saveDraft();
       });
 
       if (sel) {
         card.querySelector('.qty-dec').addEventListener('click', () => {
           sel.quantity = Math.max(1, sel.quantity - 1);
           renderProductList();
+          saveDraft();
         });
         card.querySelector('.qty-inc').addEventListener('click', () => {
           sel.quantity += 1;
           renderProductList();
+          saveDraft();
         });
         card.querySelector('.qty-input').addEventListener('change', (e) => {
-          sel.quantity = Math.max(1, Number(e.target.value) || 1);
+          sel.quantity = Math.max(1, Math.floor(Number(e.target.value) || 1));
+          e.target.value = sel.quantity;
+          updateSelectedSummary();
+          saveDraft();
         });
         card.querySelector('.req-input').addEventListener('input', (e) => {
           sel.requirement_notes = e.target.value;
+          saveDraft();
         });
       }
 
       container.appendChild(card);
     });
 
-    updateSelectedCount();
+    updateSelectedSummary();
   }
 
-  function updateSelectedCount() {
-    $('selectedCountBadge').textContent = state.selectedProducts.size;
+  function updateSelectedSummary() {
+    const items = Array.from(state.selectedProducts.values());
+    $('selectedCountBadge').textContent = items.length;
+    const totalQty = items.reduce((sum, i) => sum + Number(i.quantity || 1), 0);
+    if (items.length === 0) {
+      $('selectedProductsSummary').innerHTML = '<span style="color:var(--text-muted);">No products selected yet</span>';
+    } else {
+      $('selectedProductsSummary').innerHTML = `
+        <span><strong>${items.length}</strong> product${items.length === 1 ? '' : 's'} selected</span>
+        <span class="badge badge-gray">${totalQty} total unit${totalQty === 1 ? '' : 's'}</span>
+      `;
+    }
   }
 
-  $('goToStep5Btn').addEventListener('click', () => {
+  $('goToConfirmBtn').addEventListener('click', () => {
     if (state.selectedProducts.size === 0) {
-      showToast('Please select at least one product of interest', true);
+      showToast('Select at least one active product to continue', true);
       return;
     }
-    goToStep(5);
+    goToStep(6);
   });
 
-  // Step 5: Summary & Submit
+  // SCREEN 6: Final Review & Idempotent Submission
   function renderSummary() {
-    const exSelect = $('activeExhibitionSelect');
-    const exText = exSelect.options[exSelect.selectedIndex]?.textContent || 'Exhibition';
+    const ex = getSelectedExhibition();
+    const waNum = $('vWhatsappNumber').value.trim() || $('vMobile').value.trim();
+    const locParts = [
+      $('vAddress').value.trim(),
+      $('vCity').value.trim(),
+      $('vState').value.trim(),
+      $('vCountry').value.trim(),
+      $('vPincode').value.trim(),
+    ].filter(Boolean);
+
+    let verifiedCount = 0;
+    let extractedCount = 0;
+    let manualCount = 0;
+    TRACKED_FIELDS.forEach((f) => {
+      if (!$(f.id).value.trim()) return;
+      const src = state.fieldSources[f.key] || 'manual';
+      if (src === 'verified') verifiedCount += 1;
+      else if (src === 'extracted') extractedCount += 1;
+      else manualCount += 1;
+    });
+
+    $('summaryProvenanceBadge').textContent = `${verifiedCount} Verified • ${extractedCount} Extracted • ${manualCount} Manual`;
+
     $('summaryVisitorBox').innerHTML = `
-      <div><strong>${escapeHtml($('vContactName').value)}</strong> ${$('vDesignation').value ? `(${escapeHtml($('vDesignation').value)})` : ''}</div>
-      <div style="color:var(--red-700); font-weight:700;">${escapeHtml($('vCompanyName').value)}</div>
-      <div style="margin-top:6px;">📱 ${escapeHtml($('vMobile').value)} ${$('vEmail').value ? ` &bull; ✉️ ${escapeHtml($('vEmail').value)}` : ''}</div>
-      ${$('vAddress').value ? `<div style="color:var(--gray-600); font-size:12.5px; margin-top:4px;">📍 ${escapeHtml($('vAddress').value)}</div>` : ''}
-      ${$('vNotes').value ? `<div style="color:var(--gray-600); font-size:12.5px; margin-top:4px;">📝 ${escapeHtml($('vNotes').value)}</div>` : ''}
-      <div style="margin-top:8px; font-size:12px; color:var(--gray-500);">Exhibition: <strong>${escapeHtml(exText)}</strong> &bull; WhatsApp Consent: <strong>${$('vWhatsappConsent').checked ? 'Yes' : 'No'}</strong></div>
+      <div><strong>${escapeHtml($('vContactName').value.trim())}</strong>${$('vDesignation').value.trim() ? ` &bull; ${escapeHtml($('vDesignation').value.trim())}` : ''}</div>
+      <div style="font-weight:700; color:var(--brand-600); margin-top:2px;">${escapeHtml($('vCompanyName').value.trim())}</div>
+      <div style="margin-top:6px;">Mobile: <strong>${escapeHtml($('vMobile').value.trim())}</strong></div>
+      <div>WhatsApp: <strong>${escapeHtml(waNum)}</strong></div>
+      ${$('vEmail').value.trim() ? `<div>Email: ${escapeHtml($('vEmail').value.trim())}</div>` : ''}
+      ${$('vWebsite').value.trim() ? `<div>Website: ${escapeHtml($('vWebsite').value.trim())}</div>` : ''}
+      ${locParts.length ? `<div style="margin-top:4px; color:var(--text-secondary);">Address: ${escapeHtml(locParts.join(', '))}</div>` : ''}
+      ${$('vNotes').value.trim() ? `<div style="margin-top:4px; color:var(--text-muted);">Notes: ${escapeHtml($('vNotes').value.trim())}</div>` : ''}
     `;
 
     const prodItems = Array.from(state.selectedProducts.values());
     $('summaryProductsBox').innerHTML = prodItems
       .map((item) => `
-        <div style="padding:6px 0; border-bottom:1px solid var(--gray-100); display:flex; justify-content:space-between; gap:10px;">
+        <div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; gap:10px;">
           <div>
             <strong>${escapeHtml(item.product.name)}</strong>
-            ${item.requirement_notes ? `<div style="font-size:12px; color:var(--gray-600);">Note: ${escapeHtml(item.requirement_notes)}</div>` : ''}
+            <div style="font-size:11.5px; color:var(--text-muted);">SKU: ${escapeHtml(item.product.sku)}</div>
+            ${item.requirement_notes ? `<div style="font-size:12px; color:var(--text-secondary);">Note: ${escapeHtml(item.requirement_notes)}</div>` : ''}
           </div>
-          <span class="badge badge-soft-red">Qty: ${item.quantity}</span>
+          <span class="badge badge-gray">Qty: ${item.quantity}</span>
         </div>
       `)
       .join('');
+
+    $('summaryMetaBox').innerHTML = `
+      <div>Exhibition: <strong>${escapeHtml(ex ? `${ex.name} (${ex.code})` : 'None selected')}</strong></div>
+      <div>Salesperson: <strong>${escapeHtml(state.user?.name || '')}</strong></div>
+      <div>Capture Source: <strong>${escapeHtml(state.scanMethodUsed.toUpperCase())}</strong></div>
+      <div>WhatsApp Recipient: <strong>${escapeHtml(waNum)}</strong> &bull; Consent: <strong>${$('vWhatsappConsent').checked ? 'Granted' : 'Declined'}</strong></div>
+    `;
   }
 
   $('submitEnquiryBtn').addEventListener('click', async () => {
+    if (state.isSubmitting) return;
     const btn = $('submitEnquiryBtn');
+    state.isSubmitting = true;
     btn.disabled = true;
-    btn.textContent = 'Submitting & Sending WhatsApp...';
+    btn.textContent = 'Submitting...';
+
+    if (!state.pendingIdempotencyKey) {
+      state.pendingIdempotencyKey = generateIdempotencyKey();
+    }
+
+    const buildPayload = (confirmDuplicate = false) => ({
+      exhibition_id: Number($('activeExhibitionSelect').value) || null,
+      company_name: $('vCompanyName').value.trim(),
+      contact_name: $('vContactName').value.trim(),
+      mobile: $('vMobile').value.trim(),
+      whatsapp_number: ($('vWhatsappNumber').value.trim() || $('vMobile').value.trim()),
+      email: $('vEmail').value.trim(),
+      designation: $('vDesignation').value.trim(),
+      website: $('vWebsite').value.trim(),
+      address: $('vAddress').value.trim(),
+      city: $('vCity').value.trim(),
+      state: $('vState').value.trim(),
+      country: $('vCountry').value.trim(),
+      pincode: $('vPincode').value.trim(),
+      notes: $('vNotes').value.trim(),
+      scan_method: state.scanMethodUsed,
+      raw_scan_text: state.rawScanText,
+      field_sources: state.fieldSources,
+      whatsapp_consent: $('vWhatsappConsent').checked,
+      idempotency_key: state.pendingIdempotencyKey,
+      confirm_duplicate: confirmDuplicate,
+      products: Array.from(state.selectedProducts.values()).map((item) => ({
+        product_id: item.product.id,
+        quantity: item.quantity,
+        requirement_notes: item.requirement_notes,
+      })),
+    });
 
     try {
-      const payload = {
-        exhibition_id: Number($('activeExhibitionSelect').value) || null,
-        company_name: $('vCompanyName').value.trim(),
-        contact_name: $('vContactName').value.trim(),
-        mobile: $('vMobile').value.trim(),
-        email: $('vEmail').value.trim(),
-        designation: $('vDesignation').value.trim(),
-        website: $('vWebsite').value.trim(),
-        address: $('vAddress').value.trim(),
-        notes: $('vNotes').value.trim(),
-        scan_method: state.scanMethodUsed,
-        raw_scan_text: state.rawScanText,
-        whatsapp_consent: $('vWhatsappConsent').checked,
-        products: Array.from(state.selectedProducts.values()).map((item) => ({
-          product_id: item.product.id,
-          quantity: item.quantity,
-          requirement_notes: item.requirement_notes,
-        })),
-      };
+      let res;
+      try {
+        res = await api('/api/enquiries', {
+          method: 'POST',
+          body: JSON.stringify(buildPayload(false)),
+        });
+      } catch (err) {
+        if (err.status === 409 && err.data?.requiresConfirmation) {
+          const ok = window.confirm(`${err.message}\n\nRegister as a new separate enquiry anyway?`);
+          if (!ok) return;
+          state.pendingIdempotencyKey = generateIdempotencyKey();
+          res = await api('/api/enquiries', {
+            method: 'POST',
+            body: JSON.stringify(buildPayload(true)),
+          });
+        } else {
+          throw err;
+        }
+      }
 
-      const res = await api('/api/enquiries', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-
+      clearDraft();
       $('createdEnquiryCode').textContent = res.enquiry.enquiry_code;
+      $('createdEnquiryMeta').textContent = `Exhibition: ${res.enquiry.exhibition_name} • Captured by ${res.enquiry.salesperson_name}`;
+
+      const badge = $('waStatusBadge');
       if (res.whatsapp && !res.whatsapp.skipped) {
-        $('waStatusBadge').textContent = `${res.whatsapp.deliveryStatus.toUpperCase()} (${res.whatsapp.mode.toUpperCase()})`;
-        $('waMessagePreview').textContent = res.whatsapp.messageBody;
-        $('waMetaInfo').textContent = `Recipient: ${payload.mobile} • Template: ${res.whatsapp.templateName} • Msg ID: ${res.whatsapp.providerMessageId}`;
+        const st = String(res.whatsapp.deliveryStatus || 'queued').toUpperCase();
+        const mode = String(res.whatsapp.mode || 'sandbox').toUpperCase();
+        badge.textContent = `${st} (${mode})`;
+        badge.className = `badge ${st === 'FAILED' ? 'badge-soft-red' : (st === 'QUEUED' ? 'badge-amber' : 'badge-green')}`;
+        $('waMessagePreview').textContent = res.whatsapp.messageBody || '';
+        const errPart = res.whatsapp.errorMessage ? ` • Note: ${res.whatsapp.errorMessage}` : '';
+        $('waMetaInfo').textContent = `Recipient: ${res.enquiry.whatsapp_number || res.enquiry.mobile} • Template: ${res.whatsapp.templateName}${errPart}`;
       } else {
-        $('waStatusBadge').textContent = 'SKIPPED';
-        $('waMessagePreview').textContent = res.whatsapp?.reason || 'WhatsApp notification skipped.';
+        badge.textContent = 'SKIPPED';
+        badge.className = 'badge badge-gray';
+        $('waMessagePreview').textContent = res.whatsapp?.reason || 'WhatsApp dispatch skipped (consent not granted or auto-send disabled).';
         $('waMetaInfo').textContent = '';
       }
 
-      goToStep(6);
-      showToast(`Enquiry ${res.enquiry.enquiry_code} saved!`);
-      loadMyEnquiries();
+      await loadMyEnquiries();
+      goToStep(7);
+      showToast(`Enquiry ${res.enquiry.enquiry_code} saved`);
     } catch (err) {
       showToast(err.message, true);
     } finally {
+      state.isSubmitting = false;
       btn.disabled = false;
       btn.textContent = 'Submit Enquiry';
     }
   });
 
   $('newEnquiryBtn').addEventListener('click', () => {
-    ['vContactName', 'vCompanyName', 'vMobile', 'vEmail', 'vDesignation', 'vWebsite', 'vAddress', 'vNotes'].forEach((id) => {
-      $(id).value = '';
-    });
-    ['tagContactName', 'tagCompanyName', 'tagMobile', 'tagEmail', 'tagDesignation', 'tagWebsite', 'tagAddress'].forEach((id) => {
-      $(id).classList.add('hidden');
-    });
-    $('vWhatsappConsent').checked = true;
-    $('previewImage').classList.add('hidden');
-    $('cameraPlaceholder').classList.remove('hidden');
-    $('scanStatusBox').classList.add('hidden');
-    $('rawScanSummaryBox').classList.add('hidden');
-    $('manualQrTextInput').value = '';
-    state.selectedProducts.clear();
-    state.scanMethodUsed = 'manual';
-    state.rawScanText = '';
-    renderProductList();
-    goToStep(2);
+    clearDraft();
+    goToStep(3);
   });
 
-  // My Enquiries History
+  $('viewMyEnquiriesAfterBtn').addEventListener('click', () => {
+    clearDraft();
+    switchTab('history');
+  });
+
+  // SCREEN 7: My Enquiries (Search, Filters, Isolation & Detail Inspection)
+  let inFlightMyEnquiries = null;
   async function loadMyEnquiries() {
-    try {
-      const data = await api('/api/enquiries');
-      state.myEnquiries = data.enquiries || [];
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const todayCnt = state.myEnquiries.filter((e) => (e.created_at || '').startsWith(todayStr)).length;
-      $('todayCountBadge').textContent = `${todayCnt} Today`;
-
-      const list = $('myEnquiriesList');
-      if (state.myEnquiries.length === 0) {
-        list.innerHTML = '<div class="card"><div class="card-body" style="text-align:center; color:var(--gray-500);">No enquiries captured yet. Start by scanning a visitor card!</div></div>';
-        return;
+    if (inFlightMyEnquiries) return inFlightMyEnquiries;
+    inFlightMyEnquiries = (async () => {
+      try {
+        const data = await api('/api/enquiries?limit=100');
+        state.myEnquiries = data.enquiries || [];
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayCnt = state.myEnquiries.filter((e) => (e.created_at || '').startsWith(todayStr)).length;
+        $('todayCountBadge').textContent = `${todayCnt} Today`;
+        $('homeTodayCount').textContent = todayCnt;
+        $('homeTotalCount').textContent = state.myEnquiries.length;
+        renderHomeRecentList();
+        renderMyEnquiriesList();
+      } catch {
+        // Silent background refresh
+      } finally {
+        inFlightMyEnquiries = null;
       }
+    })();
+    return inFlightMyEnquiries;
+  }
 
-      list.innerHTML = state.myEnquiries
-        .map((e) => `
-          <div class="card" style="margin-bottom:10px;">
-            <div class="card-body" style="padding:14px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-                <span class="badge badge-red">${escapeHtml(e.enquiry_code)}</span>
-                <span class="badge badge-soft-red">WA: ${escapeHtml((e.whatsapp?.delivery_status || 'none').toUpperCase())}</span>
-              </div>
-              <div style="font-weight:700; font-size:15px;">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
-              <div style="font-size:12.5px; color:var(--gray-600); margin:3px 0;">📱 ${escapeHtml(e.mobile)} &bull; ${escapeHtml(e.exhibition_name)}</div>
-              <div style="font-size:12px; color:var(--gray-700); margin-top:6px;">
-                <strong>Products:</strong> ${(e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ')}
-              </div>
+  function renderHomeRecentList() {
+    const wrap = $('homeRecentList');
+    const recent = state.myEnquiries.slice(0, 3);
+    if (recent.length === 0) {
+      wrap.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No enquiries captured yet.</div>';
+      return;
+    }
+    wrap.innerHTML = recent
+      .map((e) => `
+        <div style="padding:8px 0; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; gap:8px; align-items:center;">
+          <div style="min-width:0;">
+            <div style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
+            <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.created_at || '')}</div>
+          </div>
+          <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">${escapeHtml((e.whatsapp?.delivery_status || 'none').toUpperCase())}</span>
+        </div>
+      `)
+      .join('');
+  }
+
+  function waBadgeClass(status) {
+    const s = String(status || '').toLowerCase();
+    if (s === 'delivered' || s === 'read' || s === 'sent') return 'badge-green';
+    if (s === 'failed') return 'badge-soft-red';
+    if (s === 'queued') return 'badge-amber';
+    return 'badge-gray';
+  }
+
+  function renderMyEnquiriesList() {
+    const q = $('historySearchInput').value.trim().toLowerCase();
+    const exId = $('historyExhibitionFilter').value;
+    const waStatus = $('historyWaFilter').value;
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const filtered = state.myEnquiries.filter((e) => {
+      if (exId && String(e.exhibition_id) !== String(exId)) return false;
+      if (waStatus && String(e.whatsapp?.delivery_status || '').toLowerCase() !== waStatus) return false;
+      if (state.historyTodayOnly && !(e.created_at || '').startsWith(todayStr)) return false;
+      if (q) {
+        const hay = `${e.enquiry_code} ${e.company_name} ${e.contact_name} ${e.mobile} ${e.email}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    $('historyCountLabel').textContent = `${filtered.length} of ${state.myEnquiries.length} enquiries`;
+    const list = $('myEnquiriesList');
+
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="card"><div class="card-body" style="text-align:center; color:var(--text-muted); font-size:13px;">No matching enquiries found.</div></div>';
+      return;
+    }
+
+    list.innerHTML = '';
+    filtered.forEach((e) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.marginBottom = '10px';
+      const waSt = (e.whatsapp?.delivery_status || 'none').toUpperCase();
+      card.innerHTML = `
+        <div class="card-body" style="padding:13px 14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+            <span class="badge badge-red">${escapeHtml(e.enquiry_code)}</span>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span>
+              <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">WA: ${escapeHtml(waSt)}</span>
             </div>
           </div>
-        `)
-        .join('');
-    } catch {
-      // Ignore silent refresh error
+          <div style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
+          <div style="font-size:12px; color:var(--text-muted); margin:3px 0;">${escapeHtml(e.mobile)} &bull; ${escapeHtml(e.exhibition_name)} &bull; ${escapeHtml(e.created_at || '')}</div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
+            <strong>Products:</strong> ${(e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ')}
+          </div>
+          <div style="margin-top:8px; display:flex; justify-content:flex-end;">
+            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}">Inspect Details</button>
+          </div>
+        </div>
+      `;
+      list.appendChild(card);
+    });
+  }
+
+  $('myEnquiriesList').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('.inspect-my-enq-btn');
+    if (btn && btn.dataset.enqId) {
+      openMyEnquiryDetail(Number(btn.dataset.enqId));
+    }
+  });
+
+  async function openMyEnquiryDetail(id) {
+    const backdrop = $('spDetailModalBackdrop');
+    const body = $('spDetailModalBody');
+    body.innerHTML = '<div class="skeleton-line"></div><div class="skeleton-line" style="width:70%;"></div>';
+    backdrop.classList.add('open');
+    try {
+      const { enquiry: en } = await api(`/api/enquiries/${id}`);
+      $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
+      const loc = [en.address, en.city, en.state, en.country, en.pincode].filter(Boolean).join(', ');
+      body.innerHTML = `
+        <div style="margin-bottom:12px;">
+          <div style="font-size:15px; font-weight:700;">${escapeHtml(en.contact_name)}</div>
+          <div style="font-size:13.5px; color:var(--brand-600); font-weight:600;">${escapeHtml(en.company_name)}</div>
+          <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(en.designation || '')}</div>
+        </div>
+        <div style="font-size:13px; display:grid; gap:4px; margin-bottom:12px;">
+          <div>Mobile: <strong>${escapeHtml(en.mobile)}</strong></div>
+          <div>WhatsApp: <strong>${escapeHtml(en.whatsapp_number || en.mobile)}</strong></div>
+          ${en.email ? `<div>Email: ${escapeHtml(en.email)}</div>` : ''}
+          ${en.website ? `<div>Website: ${escapeHtml(en.website)}</div>` : ''}
+          ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
+          ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
+        </div>
+        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Products</div>
+        <div style="margin-bottom:12px;">
+          ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
+        </div>
+        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
+        <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
+      `;
+    } catch (err) {
+      body.innerHTML = `<div style="color:var(--status-danger-text); font-size:13px;">${escapeHtml(err.message)}</div>`;
     }
   }
+
+  $('spDetailModalClose').addEventListener('click', () => $('spDetailModalBackdrop').classList.remove('open'));
+  $('spDetailModalBackdrop').addEventListener('click', (e) => {
+    if (e.target === $('spDetailModalBackdrop')) $('spDetailModalBackdrop').classList.remove('open');
+  });
+
+  $('historySearchInput').addEventListener('input', renderMyEnquiriesList);
+  ['historyExhibitionFilter', 'historyWaFilter'].forEach((id) => {
+    $(id).addEventListener('change', renderMyEnquiriesList);
+  });
+
+  $('historyTodayChip').addEventListener('click', () => {
+    state.historyTodayOnly = !state.historyTodayOnly;
+    $('historyTodayChip').classList.toggle('active', state.historyTodayOnly);
+    renderMyEnquiriesList();
+  });
+
+  $('historyClearFiltersBtn').addEventListener('click', () => {
+    $('historySearchInput').value = '';
+    $('historyExhibitionFilter').value = '';
+    $('historyWaFilter').value = '';
+    state.historyTodayOnly = false;
+    $('historyTodayChip').classList.remove('active');
+    renderMyEnquiriesList();
+  });
 
   $('refreshHistoryBtn').addEventListener('click', loadMyEnquiries);
 

@@ -77,6 +77,10 @@ function parseVCard(text) {
     designation: '',
     website: '',
     address: '',
+    city: '',
+    state: '',
+    country: '',
+    pincode: '',
   };
 
   // Unfold folded lines (RFC 2426 / 6350)
@@ -110,11 +114,67 @@ function parseVCard(text) {
     } else if (key === 'URL' && !result.website) {
       result.website = normalizeUrl(val);
     } else if (key === 'ADR' && !result.address) {
-      const parts = rawVal.split(';').map((p) => unescapeVCard(p)).filter(Boolean);
+      const adrCols = rawVal.split(';').map((p) => unescapeVCard(p));
+      if (adrCols[3] && !result.city) result.city = adrCols[3];
+      if (adrCols[4] && !result.state) result.state = adrCols[4];
+      if (adrCols[5] && !result.pincode) result.pincode = adrCols[5];
+      if (adrCols[6] && !result.country) result.country = adrCols[6];
+      const parts = adrCols.filter(Boolean);
       if (parts.length) result.address = parts.join(', ');
     }
   }
+  return extractAddressParts(result);
+}
+
+const KNOWN_CITIES = [
+  'Mumbai', 'Pune', 'Bengaluru', 'Bangalore', 'Chennai', 'Hyderabad',
+  'Ahmedabad', 'Surat', 'Kolkata', 'New Delhi', 'Delhi', 'Noida',
+  'Gurugram', 'Gurgaon', 'Vadodara', 'Rajkot', 'Coimbatore', 'Nashik',
+  'Faridabad', 'Indore', 'Jaipur', 'Nagpur', 'Thane', 'Navi Mumbai',
+  'San Jose', 'New York', 'London', 'Dubai', 'Singapore',
+];
+
+const KNOWN_STATES = [
+  'Maharashtra', 'Gujarat', 'Karnataka', 'Tamil Nadu', 'Telangana',
+  'Haryana', 'Uttar Pradesh', 'Rajasthan', 'West Bengal', 'Kerala',
+  'Madhya Pradesh', 'Punjab', 'Andhra Pradesh',
+];
+
+const KNOWN_COUNTRIES = ['India', 'United States', 'USA', 'UAE', 'United Arab Emirates', 'United Kingdom', 'UK', 'Germany', 'Singapore'];
+
+function extractAddressParts(result) {
+  const addr = String(result.address || '').trim();
+  if (!addr) return result;
+  if (!result.pincode) {
+    const pinMatch = addr.match(/\b([1-9]\d{5})\b/) || addr.match(/\b(\d{5}(?:-\d{4})?)\b/);
+    if (pinMatch) result.pincode = pinMatch[1];
+  }
+  if (!result.city) {
+    const cityHit = KNOWN_CITIES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(addr));
+    if (cityHit) result.city = cityHit;
+  }
+  if (!result.state) {
+    const stateHit = KNOWN_STATES.find((s) => new RegExp(`\\b${s}\\b`, 'i').test(addr));
+    if (stateHit) result.state = stateHit;
+  }
+  if (!result.country) {
+    const countryHit = KNOWN_COUNTRIES.find((c) => new RegExp(`\\b${c}\\b`, 'i').test(addr));
+    if (countryHit) result.country = countryHit;
+  }
   return result;
+}
+
+function detectQrFormat(rawText) {
+  const t = String(rawText || '').trim();
+  if (!t) return 'empty';
+  if (/BEGIN:VCARD/i.test(t)) return 'vcard';
+  if (/^MECARD:/i.test(t)) return 'mecard';
+  if (t.startsWith('{') && t.endsWith('}')) return 'json';
+  if (/^mailto:/i.test(t) || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(t)) return 'email';
+  if (/^tel:/i.test(t) || (/^[\d\s+()-]{7,20}$/.test(t) && cleanPhone(t))) return 'phone';
+  if (/(?:wa\.me\/|whatsapp\.com\/send)/i.test(t)) return 'whatsapp_url';
+  if (isSingleUrl(t)) return 'url';
+  return 'text';
 }
 
 function parseMeCard(text) {
@@ -126,6 +186,10 @@ function parseMeCard(text) {
     designation: '',
     website: '',
     address: '',
+    city: '',
+    state: '',
+    country: '',
+    pincode: '',
   };
   const body = text.replace(/^MECARD:/i, '');
   const tokens = body.split(';');
@@ -143,7 +207,7 @@ function parseMeCard(text) {
     else if ((key === 'ADR' || key === 'A') && !result.address) result.address = val.replace(/,/g, ', ');
     else if ((key === 'TITLE' || key === 'NOTE') && !result.designation) result.designation = val;
   }
-  return result;
+  return extractAddressParts(result);
 }
 
 function isSingleUrl(text) {
@@ -168,6 +232,10 @@ function parseRawText(rawText) {
     designation: '',
     website: '',
     address: '',
+    city: '',
+    state: '',
+    country: '',
+    pincode: '',
   };
 
   if (!rawText || typeof rawText !== 'string') return result;
@@ -178,7 +246,7 @@ function parseRawText(rawText) {
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const obj = JSON.parse(trimmed);
-      return {
+      return extractAddressParts({
         companyName: obj.companyName || obj.company || obj.org || obj.organization || '',
         contactName: obj.contactName || obj.name || obj.fullName || '',
         mobile: cleanPhone(obj.mobile || obj.phone || obj.tel || obj.whatsapp || ''),
@@ -186,7 +254,11 @@ function parseRawText(rawText) {
         designation: obj.designation || obj.title || obj.role || obj.jobTitle || '',
         website: normalizeUrl(obj.website || obj.url || ''),
         address: obj.address || obj.location || '',
-      };
+        city: obj.city || '',
+        state: obj.state || '',
+        country: obj.country || '',
+        pincode: obj.pincode || obj.postalCode || obj.zip || '',
+      });
     } catch {
       // Fall through
     }
@@ -200,6 +272,18 @@ function parseRawText(rawText) {
   // Check MECARD
   if (/^MECARD:/i.test(trimmed)) {
     return parseMeCard(trimmed);
+  }
+
+  // Check pure phone QR (e.g. tel:+919820012345)
+  if (/^tel:/i.test(trimmed) || (/^[\d\s+()-]{7,20}$/.test(trimmed) && cleanPhone(trimmed))) {
+    result.mobile = cleanPhone(trimmed);
+    return result;
+  }
+
+  // Check pure email QR (e.g. mailto:visitor@company.com)
+  if (/^mailto:/i.test(trimmed) || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(trimmed)) {
+    result.email = trimmed.replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase();
+    return result;
   }
 
   // Check single URL (e.g. wa.me or website QR)
@@ -360,11 +444,13 @@ function parseRawText(rawText) {
     }
   }
 
-  return result;
+  return extractAddressParts(result);
 }
 
 module.exports = {
   parseRawText,
+  extractAddressParts,
+  detectQrFormat,
   cleanPhone,
   isSingleUrl,
   normalizeUrl,

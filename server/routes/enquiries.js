@@ -1,19 +1,57 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const ExcelJS = require('exceljs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { isSalespersonAssignedToExhibition } = require('./auth');
 const { dispatchEnquiryWhatsApp } = require('../utils/whatsapp');
+const { logActivity } = require('../utils/activity');
 
 const router = express.Router();
+const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const SORT_ALLOWLIST = {
+  created_at: 'en.created_at',
+  enquiry_code: 'en.enquiry_code',
+  company_name: 'en.company_name',
+  contact_name: 'en.contact_name',
+  status: 'en.status',
+};
+
+function safeExcelCell(val) {
+  const s = String(val ?? '');
+  if (/^[=@\t\r]/.test(s)) {
+    return `'${s}`;
+  }
+  return s;
+}
+
+function csvCell(val) {
+  const safe = safeExcelCell(val);
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+function normalizePhoneDigits(phone) {
+  return String(phone || '').replace(/\D/g, '').slice(-10);
+}
 
 async function buildEnquiryFilter(queryParams, user) {
-  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, search, status } = queryParams;
+  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, search, status, whatsappStatus, scanMethod } = queryParams;
   let where = ' WHERE 1=1';
   const params = [];
 
   if (user.role !== 'admin') {
     where += ' AND en.salesperson_id = ?';
     params.push(user.id);
+    where += ` AND (
+      en.exhibition_id = ? OR EXISTS (
+        SELECT 1 FROM exhibition_salespeople es WHERE es.exhibition_id = en.exhibition_id AND es.user_id = ?
+      )
+    )`;
+    params.push(user.assigned_exhibition_id || 0, user.id);
   } else if (salespersonId) {
     where += ' AND en.salesperson_id = ?';
     params.push(Number(salespersonId));
@@ -44,6 +82,19 @@ async function buildEnquiryFilter(queryParams, user) {
     params.push(status);
   }
 
+  if (scanMethod && ['qr', 'ocr', 'manual'].includes(scanMethod)) {
+    where += ' AND en.scan_method = ?';
+    params.push(scanMethod);
+  }
+
+  if (whatsappStatus) {
+    where += ` AND COALESCE(
+      (SELECT delivery_status FROM whatsapp_logs wl WHERE wl.enquiry_id = en.id ORDER BY wl.id DESC LIMIT 1),
+      'none'
+    ) = ?`;
+    params.push(whatsappStatus);
+  }
+
   if (search && search.trim()) {
     const q = `%${search.trim().toLowerCase()}%`;
     where += ` AND (
@@ -60,27 +111,103 @@ async function buildEnquiryFilter(queryParams, user) {
 }
 
 async function hydrateEnquiries(rows) {
+  if (!rows || rows.length === 0) return rows;
+  const ids = rows.map((r) => r.id);
+  const placeholders = ids.map(() => '?').join(',');
+
+  const productRows = await db.query(
+    `SELECT ep.enquiry_id, ep.product_id, ep.quantity, ep.requirement_notes,
+            COALESCE(NULLIF(ep.product_name, ''), p.name) AS product_name,
+            COALESCE(NULLIF(ep.sku, ''), p.sku) AS sku,
+            CASE WHEN ep.unit_price > 0 THEN ep.unit_price ELSE COALESCE(p.unit_price, 0) END AS unit_price,
+            COALESCE(NULLIF(ep.unit_label, ''), p.unit_label, 'Unit') AS unit_label,
+            COALESCE(NULLIF(ep.category_name, ''), c.name, '') AS category_name,
+            p.image_url
+     FROM enquiry_products ep
+     LEFT JOIN products p ON p.id = ep.product_id
+     LEFT JOIN categories c ON c.id = p.category_id
+     WHERE ep.enquiry_id IN (${placeholders})`,
+    ids
+  );
+
+  const waRows = await db.query(
+    `SELECT wl.*
+     FROM whatsapp_logs wl
+     WHERE wl.enquiry_id IN (${placeholders})
+     ORDER BY wl.id DESC`,
+    ids
+  );
+
+  const followupCounts = await db.query(
+    `SELECT enquiry_id, COUNT(*) AS cnt FROM enquiry_followups WHERE enquiry_id IN (${placeholders}) GROUP BY enquiry_id`,
+    ids
+  );
+  const noteCounts = await db.query(
+    `SELECT enquiry_id, COUNT(*) AS cnt FROM enquiry_notes WHERE enquiry_id IN (${placeholders}) GROUP BY enquiry_id`,
+    ids
+  );
+
+  const productsByEnq = new Map();
+  for (const pr of productRows) {
+    if (!productsByEnq.has(pr.enquiry_id)) productsByEnq.set(pr.enquiry_id, []);
+    productsByEnq.get(pr.enquiry_id).push(pr);
+  }
+
+  const latestWaByEnq = new Map();
+  for (const w of waRows) {
+    if (!latestWaByEnq.has(w.enquiry_id)) latestWaByEnq.set(w.enquiry_id, w);
+  }
+
+  const fuMap = new Map(followupCounts.map((f) => [f.enquiry_id, Number(f.cnt)]));
+  const noteMap = new Map(noteCounts.map((n) => [n.enquiry_id, Number(n.cnt)]));
+
   for (const row of rows) {
-    row.products = await db.query(
-      `SELECT ep.product_id, ep.quantity, ep.requirement_notes, p.name AS product_name, p.sku, p.image_url, c.name AS category_name
-       FROM enquiry_products ep
-       JOIN products p ON p.id = ep.product_id
-       LEFT JOIN categories c ON c.id = p.category_id
-       WHERE ep.enquiry_id = ?`,
-      [row.id]
-    );
-    row.whatsapp = await db.get(
-      `SELECT id, delivery_status, mode, sent_at, delivered_at, message_body, provider_message_id
-       FROM whatsapp_logs WHERE enquiry_id = ? ORDER BY id DESC LIMIT 1`,
-      [row.id]
-    );
+    row.products = productsByEnq.get(row.id) || [];
+    row.whatsapp = latestWaByEnq.get(row.id) || null;
+    row.followup_count = fuMap.get(row.id) || 0;
+    row.note_count = noteMap.get(row.id) || 0;
   }
   return rows;
+}
+
+async function authorizeEnquiryAccess(enquiryId, user) {
+  const row = await db.get(
+    `SELECT en.*, u.name AS salesperson_name, u.email AS salesperson_email, u.phone AS salesperson_phone,
+            ex.name AS exhibition_name, ex.code AS exhibition_code, ex.venue AS exhibition_venue
+     FROM enquiries en
+     JOIN users u ON u.id = en.salesperson_id
+     JOIN exhibitions ex ON ex.id = en.exhibition_id
+     WHERE en.id = ?`,
+    [enquiryId]
+  );
+  if (!row) return { error: 'Enquiry not found', status: 404 };
+
+  if (user.role !== 'admin') {
+    const assigned = await isSalespersonAssignedToExhibition(user.id, user.assigned_exhibition_id, row.exhibition_id);
+    if (row.salesperson_id !== user.id || !assigned) {
+      return { error: 'Access denied', status: 403 };
+    }
+  }
+  return { row };
 }
 
 router.get('/', requireAuth, async (req, res) => {
   try {
     const { where, params } = await buildEnquiryFilter(req.query, req.user);
+    const sortCol = SORT_ALLOWLIST[req.query.sortBy] || 'en.created_at';
+    const sortDir = String(req.query.sortDir || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
+
+    const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
+    const requestedLimit = Number.parseInt(req.query.limit || '100', 10) || 100;
+    const limit = Math.min(100, Math.max(1, requestedLimit));
+    const offset = (page - 1) * limit;
+
+    const totalRow = await db.get(
+      `SELECT COUNT(*) AS cnt FROM enquiries en ${where}`,
+      params
+    );
+    const total = Number(totalRow?.cnt || 0);
+
     const rows = await db.query(
       `SELECT en.*, u.name AS salesperson_name, u.username AS salesperson_username,
               ex.name AS exhibition_name, ex.code AS exhibition_code, ex.venue AS exhibition_venue
@@ -88,11 +215,21 @@ router.get('/', requireAuth, async (req, res) => {
        JOIN users u ON u.id = en.salesperson_id
        JOIN exhibitions ex ON ex.id = en.exhibition_id
        ${where}
-       ORDER BY en.created_at DESC, en.id DESC`,
-      params
+       ORDER BY ${sortCol} ${sortDir}, en.id ${sortDir}
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
     );
     await hydrateEnquiries(rows);
-    res.json({ enquiries: rows });
+
+    res.json({
+      enquiries: rows,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -136,27 +273,13 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       { header: 'Notes', key: 'notes', width: 32 },
     ];
 
-    // Style header row in Brand Red & White
     const headerRow = sheet.getRow(1);
     headerRow.height = 26;
     headerRow.eachCell((cell) => {
-      cell.fill = {
-        type: 'pattern',
-        pattern: 'solid',
-        fgColor: { argb: 'FFDC2626' },
-      };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB91C1C' } };
       cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
-
-function safeExcelCell(val) {
-  const s = String(val ?? '');
-  // Guard against spreadsheet formula injection (=, @, or leading tab/CR)
-  if (/^[=@\t\r]/.test(s)) {
-    return `'${s}`;
-  }
-  return s;
-}
 
     for (const r of rows) {
       const prodList = (r.products || [])
@@ -194,30 +317,316 @@ function safeExcelCell(val) {
   }
 });
 
+router.get('/export/csv', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { where, params } = await buildEnquiryFilter(req.query, req.user);
+    const rows = await db.query(
+      `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
+       FROM enquiries en
+       JOIN users u ON u.id = en.salesperson_id
+       JOIN exhibitions ex ON ex.id = en.exhibition_id
+       ${where}
+       ORDER BY en.created_at DESC, en.id DESC`,
+      params
+    );
+    await hydrateEnquiries(rows);
+
+    const headers = [
+      'Enquiry ID', 'Date & Time', 'Exhibition', 'Salesperson', 'Company Name',
+      'Contact Person', 'Designation', 'Mobile', 'WhatsApp Number', 'Email',
+      'Website', 'Address', 'City', 'State', 'Country', 'Pincode',
+      'Selected Products', 'Scan Method', 'WhatsApp Status', 'Lead Status', 'Notes',
+    ];
+    const lines = [headers.map(csvCell).join(',')];
+
+    for (const r of rows) {
+      const prodList = (r.products || [])
+        .map((p) => `${p.product_name} (Qty: ${p.quantity})`)
+        .join('; ');
+      lines.push([
+        r.enquiry_code, r.created_at, r.exhibition_name, r.salesperson_name, r.company_name,
+        r.contact_name, r.designation || '', r.mobile, r.whatsapp_number || r.mobile, r.email || '',
+        r.website || '', r.address || '', r.city || '', r.state || '', r.country || '', r.pincode || '',
+        prodList, (r.scan_method || 'manual').toUpperCase(),
+        r.whatsapp ? r.whatsapp.delivery_status.toUpperCase() : 'NOT SENT',
+        (r.status || 'new').toUpperCase(), r.notes || '',
+      ].map(csvCell).join(','));
+    }
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(lines.join('\r\n'));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get('/:id', requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid enquiry ID' });
     }
-    const row = await db.get(
-      `SELECT en.*, u.name AS salesperson_name, u.email AS salesperson_email, u.phone AS salesperson_phone,
-              ex.name AS exhibition_name, ex.code AS exhibition_code, ex.venue AS exhibition_venue
-       FROM enquiries en
-       JOIN users u ON u.id = en.salesperson_id
-       JOIN exhibitions ex ON ex.id = en.exhibition_id
-       WHERE en.id = ?`,
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const row = access.row;
+    await hydrateEnquiries([row]);
+
+    row.followups = await db.query(
+      `SELECT f.*, u.name AS user_name
+       FROM enquiry_followups f
+       LEFT JOIN users u ON u.id = f.user_id
+       WHERE f.enquiry_id = ?
+       ORDER BY f.created_at DESC, f.id DESC`,
       [id]
     );
-    if (!row) return res.status(404).json({ error: 'Enquiry not found' });
-    if (req.user.role !== 'admin' && row.salesperson_id !== req.user.id) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
+    row.notes_list = await db.query(
+      `SELECT n.*, u.name AS user_name
+       FROM enquiry_notes n
+       LEFT JOIN users u ON u.id = n.user_id
+       WHERE n.enquiry_id = ?
+       ORDER BY n.created_at DESC, n.id DESC`,
+      [id]
+    );
+    row.edit_history = await db.query(
+      `SELECT a.id, a.action, a.details_json, a.created_at, u.name AS actor_name
+       FROM activity_logs a
+       LEFT JOIN users u ON u.id = a.actor_user_id
+       WHERE a.entity_type = 'enquiry' AND a.entity_id = ?
+       ORDER BY a.created_at DESC, a.id DESC`,
+      [id]
+    );
 
-    await hydrateEnquiries([row]);
+    const phoneTail = normalizePhoneDigits(row.mobile);
+    const sameExh = await db.query(
+      'SELECT id, enquiry_code, contact_name, company_name, mobile, email FROM enquiries WHERE exhibition_id = ? AND id != ?',
+      [row.exhibition_id, id]
+    );
+    row.duplicates = sameExh.filter((c) => {
+      const sameP = phoneTail && phoneTail.length >= 7 && normalizePhoneDigits(c.mobile) === phoneTail;
+      const sameE = row.email && c.email && c.email.toLowerCase() === row.email.toLowerCase();
+      return sameP || sameE;
+    });
+
     res.json({ enquiry: row });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/:id', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid enquiry ID' });
+    }
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+    const existing = access.row;
+
+    const editable = [
+      'company_name', 'contact_name', 'mobile', 'whatsapp_number', 'email',
+      'designation', 'website', 'address', 'city', 'state', 'country', 'pincode', 'notes',
+    ];
+    const updates = {};
+    const changedFields = {};
+
+    for (const field of editable) {
+      if (req.body[field] !== undefined) {
+        const val = String(req.body[field] ?? '').trim();
+        if (['company_name', 'contact_name', 'mobile'].includes(field) && !val) {
+          return res.status(400).json({ error: `${field} cannot be empty` });
+        }
+        if (field === 'email' && val && !EMAIL_FORMAT_RE.test(val)) {
+          return res.status(400).json({ error: 'Invalid email format' });
+        }
+        if ((field === 'mobile' || field === 'whatsapp_number') && val) {
+          const d = val.replace(/\D/g, '');
+          if (d.length < 7 || d.length > 15) {
+            return res.status(400).json({ error: `Invalid ${field} (7-15 digits required)` });
+          }
+        }
+        updates[field] = val;
+        if (val !== String(existing[field] || '')) {
+          changedFields[field] = { from: existing[field] || '', to: val };
+        }
+      }
+    }
+
+    if (req.user.role === 'admin' && req.body.status !== undefined) {
+      if (!['new', 'contacted', 'qualified', 'closed'].includes(req.body.status)) {
+        return res.status(400).json({ error: 'Invalid status' });
+      }
+      updates.status = req.body.status;
+      if (req.body.status !== existing.status) {
+        changedFields.status = { from: existing.status, to: req.body.status };
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.json({ enquiry: existing });
+    }
+
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const setClauses = Object.keys(updates).map((k) => `${k} = ?`).concat('updated_at = ?');
+    const values = [...Object.values(updates), nowStr, id];
+
+    await db.run(`UPDATE enquiries SET ${setClauses.join(', ')} WHERE id = ?`, values);
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'enquiry',
+      entityId: id,
+      action: 'enquiry.update',
+      details: changedFields,
+      ipAddress: req.ip || '',
+    });
+
+    const refreshed = await authorizeEnquiryAccess(id, req.user);
+    await hydrateEnquiries([refreshed.row]);
+    res.json({ enquiry: refreshed.row });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Follow-ups
+router.get('/:id/followups', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const followups = await db.query(
+      `SELECT f.*, u.name AS user_name
+       FROM enquiry_followups f
+       LEFT JOIN users u ON u.id = f.user_id
+       WHERE f.enquiry_id = ?
+       ORDER BY f.created_at DESC, f.id DESC`,
+      [id]
+    );
+    res.json({ followups });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/:id/followups', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const { followup_type, scheduled_at, outcome, notes, status } = req.body || {};
+    const validTypes = ['call', 'email', 'whatsapp', 'meeting', 'demo'];
+    const validStatuses = ['pending', 'completed', 'cancelled'];
+    const fType = validTypes.includes(followup_type) ? followup_type : 'call';
+    const fStatus = validStatuses.includes(status) ? status : 'pending';
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+    const ins = await db.run(
+      `INSERT INTO enquiry_followups (enquiry_id, user_id, followup_type, scheduled_at, outcome, notes, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.user.id, fType, scheduled_at || null, (outcome || '').trim(), (notes || '').trim(), fStatus, nowStr]
+    );
+
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'enquiry',
+      entityId: id,
+      action: 'enquiry.followup_added',
+      details: { followup_type: fType, status: fStatus },
+      ipAddress: req.ip || '',
+    });
+
+    const created = await db.get(
+      'SELECT f.*, u.name AS user_name FROM enquiry_followups f LEFT JOIN users u ON u.id = f.user_id WHERE f.id = ?',
+      [ins.lastInsertRowid]
+    );
+    res.status(201).json({ followup: created });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.patch('/:id/followups/:fid', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const fid = Number(req.params.fid);
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const existing = await db.get('SELECT * FROM enquiry_followups WHERE id = ? AND enquiry_id = ?', [fid, id]);
+    if (!existing) return res.status(404).json({ error: 'Follow-up not found' });
+
+    const { status, outcome, notes } = req.body || {};
+    const nextStatus = status && ['pending', 'completed', 'cancelled'].includes(status) ? status : existing.status;
+    await db.run(
+      'UPDATE enquiry_followups SET status = ?, outcome = ?, notes = ? WHERE id = ?',
+      [nextStatus, (outcome ?? existing.outcome).trim(), (notes ?? existing.notes).trim(), fid]
+    );
+    const updated = await db.get(
+      'SELECT f.*, u.name AS user_name FROM enquiry_followups f LEFT JOIN users u ON u.id = f.user_id WHERE f.id = ?',
+      [fid]
+    );
+    res.json({ followup: updated });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Internal Notes
+router.get('/:id/notes', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const notes = await db.query(
+      `SELECT n.*, u.name AS user_name
+       FROM enquiry_notes n
+       LEFT JOIN users u ON u.id = n.user_id
+       WHERE n.enquiry_id = ?
+       ORDER BY n.created_at DESC, n.id DESC`,
+      [id]
+    );
+    res.json({ notes });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/:id/notes', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const { note } = req.body || {};
+    if (!note || !String(note).trim()) {
+      return res.status(400).json({ error: 'Note text is required' });
+    }
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const ins = await db.run(
+      'INSERT INTO enquiry_notes (enquiry_id, user_id, note, created_at) VALUES (?, ?, ?, ?)',
+      [id, req.user.id, String(note).trim(), nowStr]
+    );
+
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'enquiry',
+      entityId: id,
+      action: 'enquiry.note_added',
+      ipAddress: req.ip || '',
+    });
+
+    const created = await db.get(
+      'SELECT n.*, u.name AS user_name FROM enquiry_notes n LEFT JOIN users u ON u.id = n.user_id WHERE n.id = ?',
+      [ins.lastInsertRowid]
+    );
+    res.status(201).json({ note: created });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 
@@ -228,16 +637,47 @@ router.post('/', requireAuth, async (req, res) => {
       company_name,
       contact_name,
       mobile,
+      whatsapp_number,
       email,
       designation,
       website,
       address,
+      city,
+      state: addrState,
+      country,
+      pincode,
       notes,
       scan_method,
       raw_scan_text,
+      field_sources,
       whatsapp_consent,
+      idempotency_key,
+      confirm_duplicate,
       products,
     } = req.body || {};
+
+    const cleanIdemKey = idempotency_key && String(idempotency_key).trim()
+      ? String(idempotency_key).trim().slice(0, 120)
+      : null;
+
+    if (cleanIdemKey) {
+      const existingIdem = await db.get(
+        `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
+         FROM enquiries en
+         JOIN users u ON u.id = en.salesperson_id
+         JOIN exhibitions ex ON ex.id = en.exhibition_id
+         WHERE en.idempotency_key = ? LIMIT 1`,
+        [cleanIdemKey]
+      );
+      if (existingIdem) {
+        await hydrateEnquiries([existingIdem]);
+        return res.status(200).json({
+          enquiry: existingIdem,
+          whatsapp: existingIdem.whatsapp || { skipped: true, reason: 'Already processed' },
+          idempotentReplay: true,
+        });
+      }
+    }
 
     if (!contact_name || !contact_name.trim() || !company_name || !company_name.trim() || !mobile || !mobile.trim()) {
       return res.status(400).json({ error: 'Contact name, company name, and mobile number are required' });
@@ -245,6 +685,15 @@ router.post('/', requireAuth, async (req, res) => {
     const mobileDigits = mobile.replace(/\D/g, '');
     if (mobileDigits.length < 7 || mobileDigits.length > 15) {
       return res.status(400).json({ error: 'Please provide a valid mobile number (7-15 digits)' });
+    }
+    const waPhone = (whatsapp_number && String(whatsapp_number).trim()) ? String(whatsapp_number).trim() : mobile.trim();
+    const waDigits = waPhone.replace(/\D/g, '');
+    if (waDigits.length < 7 || waDigits.length > 15) {
+      return res.status(400).json({ error: 'Please provide a valid WhatsApp number (7-15 digits)' });
+    }
+    const cleanEmail = (email || '').trim();
+    if (cleanEmail && !EMAIL_FORMAT_RE.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please provide a valid email address' });
     }
     if (!Array.isArray(products) || products.length === 0) {
       return res.status(400).json({ error: 'Please select at least one product of interest' });
@@ -257,78 +706,151 @@ router.post('/', requireAuth, async (req, res) => {
       if (!Number.isInteger(prodId) || prodId <= 0 || !Number.isFinite(qty) || qty < 1 || qty > 100000) {
         return res.status(400).json({ error: 'Invalid product ID or quantity (must be >= 1)' });
       }
-      const prodRow = await db.get('SELECT id, name, is_active FROM products WHERE id = ?', [prodId]);
+      const prodRow = await db.get(
+        `SELECT p.id, p.name, p.sku, p.unit_price, p.unit_label, p.is_active, COALESCE(c.name, '') AS category_name
+         FROM products p LEFT JOIN categories c ON c.id = p.category_id
+         WHERE p.id = ?`,
+        [prodId]
+      );
       if (!prodRow || !prodRow.is_active) {
         return res.status(400).json({ error: `Product ID ${prodId} is not available in active catalog` });
       }
       validatedItems.push({
         productId: prodId,
         name: prodRow.name,
+        sku: prodRow.sku,
+        unitPrice: Number(prodRow.unit_price || 0),
+        unitLabel: prodRow.unit_label || 'Unit',
+        categoryName: prodRow.category_name || '',
         quantity: Math.floor(qty),
         requirementNotes: String(item?.requirement_notes || item?.notes || '').trim(),
       });
     }
 
-    let targetExhibitionId = exhibition_id ? Number(exhibition_id) : req.user.assigned_exhibition_id;
-    if (!targetExhibitionId) {
-      const activeEx = await db.get("SELECT id FROM exhibitions WHERE status = 'active' ORDER BY id ASC LIMIT 1");
-      targetExhibitionId = activeEx ? activeEx.id : null;
+    const targetExhibitionId = exhibition_id ? Number(exhibition_id) : req.user.assigned_exhibition_id;
+    if (!targetExhibitionId || !Number.isInteger(targetExhibitionId)) {
+      return res.status(400).json({ error: 'An assigned exhibition is required to submit an enquiry' });
     }
-    if (!targetExhibitionId) {
-      return res.status(400).json({ error: 'No active exhibition found for this enquiry' });
-    }
-
     const exRow = await db.get('SELECT * FROM exhibitions WHERE id = ?', [targetExhibitionId]);
-    if (!exRow) return res.status(400).json({ error: 'Selected exhibition not found' });
+    if (!exRow || exRow.archived_at) {
+      return res.status(404).json({ error: 'Selected exhibition not found' });
+    }
+    if (req.user.role !== 'admin') {
+      const assigned = await isSalespersonAssignedToExhibition(req.user.id, req.user.assigned_exhibition_id, targetExhibitionId);
+      if (!assigned) {
+        return res.status(403).json({ error: 'You are not assigned to this exhibition' });
+      }
+    }
+    if (exRow.status !== 'active') {
+      return res.status(400).json({ error: `Cannot register enquiry: exhibition status is '${exRow.status}'` });
+    }
 
-    const year = new Date().getFullYear();
-    const countRow = await db.get('SELECT MAX(id) AS maxId FROM enquiries');
-    const nextSeq = (countRow && countRow.maxId ? Number(countRow.maxId) : 0) + 1001;
-    const enquiryCode = `ENQ-${year}-${nextSeq}`;
+    if (!confirm_duplicate) {
+      const phoneTail = normalizePhoneDigits(mobile);
+      const existingCandidates = await db.query(
+        'SELECT id, enquiry_code, company_name, contact_name, mobile, email, created_at FROM enquiries WHERE exhibition_id = ?',
+        [targetExhibitionId]
+      );
+      const duplicate = existingCandidates.find((c) => {
+        const samePhone = phoneTail && phoneTail.length >= 7 && normalizePhoneDigits(c.mobile) === phoneTail;
+        const sameEmail = cleanEmail && c.email && c.email.toLowerCase() === cleanEmail.toLowerCase();
+        return samePhone || sameEmail;
+      });
+      if (duplicate) {
+        return res.status(409).json({
+          error: `A visitor with matching phone/email is already registered at this exhibition (${duplicate.enquiry_code})`,
+          requiresConfirmation: true,
+          duplicate,
+        });
+      }
+    }
+
     const consent = whatsapp_consent === false || whatsapp_consent === 0 ? 0 : 1;
     const createdAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const year = new Date().getFullYear();
 
-    const insertRes = await db.run(
-      `INSERT INTO enquiries (
-        enquiry_code, exhibition_id, salesperson_id, company_name, contact_name,
-        mobile, email, designation, website, address, notes, scan_method,
-        raw_scan_text, whatsapp_consent, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
-      [
-        enquiryCode,
-        targetExhibitionId,
-        req.user.id,
-        company_name.trim(),
-        contact_name.trim(),
-        mobile.trim(),
-        (email || '').trim(),
-        (designation || '').trim(),
-        (website || '').trim(),
-        (address || '').trim(),
-        (notes || '').trim(),
-        ['qr', 'ocr', 'manual'].includes(scan_method) ? scan_method : 'manual',
-        (raw_scan_text || '').trim(),
-        consent,
-        createdAt,
-      ]
-    );
-
-    const enquiryId = insertRes.lastInsertRowid;
-    const productNames = [];
-
-    for (const item of validatedItems) {
-      await db.run(
-        'INSERT INTO enquiry_products (enquiry_id, product_id, quantity, requirement_notes) VALUES (?, ?, ?, ?)',
-        [enquiryId, item.productId, item.quantity, item.requirementNotes]
+    const { enquiryId, enquiryCode, productNames } = await db.transaction(async () => {
+      const tempCode = `TMP-${crypto.randomUUID()}`;
+      const insertRes = await db.run(
+        `INSERT INTO enquiries (
+          enquiry_code, exhibition_id, salesperson_id, company_name, contact_name,
+          mobile, whatsapp_number, email, designation, website, address, city, state, country, pincode,
+          notes, scan_method, raw_scan_text, field_sources, whatsapp_consent, idempotency_key, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
+        [
+          tempCode,
+          targetExhibitionId,
+          req.user.id,
+          company_name.trim(),
+          contact_name.trim(),
+          mobile.trim(),
+          waPhone,
+          cleanEmail,
+          (designation || '').trim(),
+          (website || '').trim(),
+          (address || '').trim(),
+          (city || '').trim(),
+          (addrState || '').trim(),
+          (country || '').trim(),
+          (pincode || '').trim(),
+          (notes || '').trim(),
+          ['qr', 'ocr', 'manual'].includes(scan_method) ? scan_method : 'manual',
+          (raw_scan_text || '').trim(),
+          field_sources ? (typeof field_sources === 'string' ? field_sources : JSON.stringify(field_sources)) : '',
+          consent,
+          cleanIdemKey,
+          createdAt,
+        ]
       );
-      productNames.push(item.name);
-    }
+
+      const newId = insertRes.lastInsertRowid;
+      const finalCode = `ENQ-${year}-${1000 + newId}`;
+      await db.run('UPDATE enquiries SET enquiry_code = ? WHERE id = ?', [finalCode, newId]);
+
+      const names = [];
+      for (const item of validatedItems) {
+        await db.run(
+          `INSERT INTO enquiry_products (
+            enquiry_id, product_id, product_name, sku, unit_price, unit_label, category_name, quantity, requirement_notes
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            newId,
+            item.productId,
+            item.name,
+            item.sku,
+            item.unitPrice,
+            item.unitLabel,
+            item.categoryName,
+            item.quantity,
+            item.requirementNotes,
+          ]
+        );
+        names.push(item.name);
+      }
+
+      await db.run(
+        `INSERT INTO customer_consents (enquiry_id, phone, consent_granted, consent_source, captured_by, captured_at)
+         VALUES (?, ?, ?, 'stall_form', ?, ?)`,
+        [newId, waPhone, consent, req.user.id, createdAt]
+      );
+
+      return { enquiryId: newId, enquiryCode: finalCode, productNames: names };
+    });
+
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'enquiry',
+      entityId: enquiryId,
+      action: 'enquiry.create',
+      details: { enquiry_code: enquiryCode, exhibition_id: targetExhibitionId },
+      ipAddress: req.ip || '',
+    });
 
     const waResult = await dispatchEnquiryWhatsApp({
       enquiryId,
       enquiryCode,
       customerName: contact_name.trim(),
-      recipientPhone: mobile.trim(),
+      recipientPhone: waPhone,
       exhibitionName: exRow.name,
       salespersonName: req.user.name,
       productsText: productNames.join(', ') || 'our products',
@@ -357,11 +879,23 @@ router.post('/', requireAuth, async (req, res) => {
 router.patch('/:id/status', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid enquiry ID' });
+    }
     const { status } = req.body || {};
     if (!['new', 'contacted', 'qualified', 'closed'].includes(status)) {
       return res.status(400).json({ error: 'Invalid status' });
     }
-    await db.run('UPDATE enquiries SET status = ? WHERE id = ?', [status, id]);
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    await db.run('UPDATE enquiries SET status = ?, updated_at = ? WHERE id = ?', [status, nowStr, id]);
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'enquiry',
+      entityId: id,
+      action: 'enquiry.status_change',
+      details: { status },
+      ipAddress: req.ip || '',
+    });
     res.json({ id, status });
   } catch (err) {
     res.status(400).json({ error: err.message });

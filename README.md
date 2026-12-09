@@ -1,41 +1,147 @@
-# Digital Exhibition Lead Management System (LeadPro)
+# LeadPro — Digital Exhibition Lead Management System
 
-A complete Red & White exhibition enquiry management platform featuring an **Admin Web Dashboard**, **Salesperson Mobile PWA**, **Android WebView App scaffold**, **QR & OCR Business Card Scanner**, **Excel (.xlsx) Export**, **MySQL/SQLite Database**, and **WhatsApp Business API Automation**.
+An enterprise exhibition and trade-fair enquiry capture platform built with **Node.js + Express**, **SQLite / MySQL 8.0+**, a **dark-slate enterprise Admin CRM Dashboard**, and a **7-screen mobile-first Salesperson PWA** featuring QR/OCR business card extraction, URL card crawling, WhatsApp Business API integration, CRM follow-ups, and Excel/CSV exports.
 
-## Quick Start
+---
 
-```bash
-npm install
-npm start
+## Key Capabilities
+
+### 1. Salesperson Mobile PWA (`/app`)
+- **7-Screen Mobile Workflow:** Login (`sessionStorage` or persistent token) -> Home (today/total metrics, active exhibition selector scoped to assigned events, draft resume) -> Capture (`Camera OCR`, `QR Scan`, `Manual`) -> Visitor Review with **Extracted / Manual / Verified / Missing** field provenance -> Active Product Catalogue Selection (multi-select, quantities, requirement notes) -> Final Idempotent Review (`idempotency_key`, duplicate detection `409`) & WhatsApp Delivery Confirmation -> Filterable **My Enquiries** & Detail Modal.
+- **QR & Business Card Scanning:** Supports `vCard`, `MECARD`, JSON, `tel:`, `mailto:`, WhatsApp links, and printed visiting card OCR via `tesseract.js` + `jsQR`.
+- **Safe Public URL Auto-Crawl:** Extracts structured contact details from digital card URLs using a Python 3 standard-library crawler (`server/utils/py_crawler.py`) with Node fetch & optional Chromium fallback, protected by strict private-IP/SSRF checks.
+- **Draft Preservation:** Active visitor & product drafts persist in browser `sessionStorage` across navigation and offline submit retries without false success states.
+
+### 2. Admin Enterprise CRM (`/admin`)
+- **Dashboard & Analytics:** Unified SQL-backed KPIs (`Total`, `Today`, `Active Salespeople`, `Active Exhibitions`, `WhatsApp Sent`, `WhatsApp Failed`), capture source breakdown (`QR` / `OCR` / `Manual`), exhibition/date filters, clickable drill-downs, and multi-sheet `.xlsx` export.
+- **Enquiry Management:** Server-side search, sorting, pagination (max `limit=100`), status chips, CSV/Excel exports with formula-injection neutralization, and a **Slide-Over Detail Drawer** (`Overview & Edit Visitor Details`, `Follow-ups & Notes`, `Audit History` tabs).
+- **Salespeople, Exhibitions & Catalogue:** Role-based user management, exhibition-level isolation, invalid-date & archive protection (`archived_at`), product/category activation, image uploads (`JPG`/`PNG`/`WEBP`/`GIF`), and historical enquiry price/product snapshots.
+- **WhatsApp Center:** Approved template management (`{{customer_name}}`, `{{enquiry_id}}`, etc.) with live preview, paginated delivery logs, manual retry guard (`409` on already-sent), Meta Cloud API `v20.0` transport, and HMAC-SHA256 raw-body webhook receiver (`/api/whatsapp/webhook`).
+
+---
+
+## Project Structure
+
+```text
+├── android/                  # Kotlin Android WebView wrapper source scaffold
+├── database/
+│   └── schema.sql            # MySQL 8.0+ base schema
+├── public/
+│   ├── assets/               # App icons & SVG catalog graphics
+│   ├── css/theme.css         # Shared enterprise design system tokens & responsive styles
+│   ├── js/                   # admin.js, app.js, icons.js (monochrome SVG icons)
+│   ├── admin.html            # Admin CRM Dashboard
+│   ├── app.html              # 7-Screen Salesperson Mobile PWA
+│   ├── index.html            # Landing Portal
+│   ├── manifest.json         # PWA manifest
+│   └── sw.js                 # Network-first shell asset caching worker
+├── server/
+│   ├── middleware/auth.js    # JWT + session table revocation + active user check
+│   ├── migrations/           # Additive migrations (001, 002) & rollback SQL scripts
+│   ├── routes/               # auth, scan, exhibitions, salespeople, catalog, enquiries, whatsapp, reports
+│   ├── utils/                # cardParser, urlCrawler, py_crawler.py, whatsapp, activity
+│   ├── config.js             # Environment & security configuration
+│   ├── db.js                 # SQLite (node:sqlite) & MySQL (mysql2) dual adapter
+│   ├── index.js              # Express app, trust proxy, rawBody capture, /api/health
+│   └── seed.js               # Explicit CLI database seeder (npm run seed)
+├── tests/                    # Automated API, security, CRM, OCR, accessibility & Playwright E2E suites
+├── .env.example              # Environment template (copy to .env locally; .env is gitignored)
+├── API_DOCUMENTATION.md      # REST endpoint reference
+├── QA_TEST_CASES.md          # Verification matrix across Modules A–O
+└── PROJECT_COMPLETION_REPORT.md
 ```
 
-Then open:
-- **Portal:** `http://localhost:3000/`
-- **Salesperson Mobile PWA:** `http://localhost:3000/app`
-- **Admin Web Dashboard:** `http://localhost:3000/admin`
+---
 
-### Demo Credentials
-- **Admin:** username `admin` / password `admin123`
-- **Salespeople:** username `rahul` (or `priya`, `arjun`, `neha`) / password `sales123`
+## Quick Start (Local Development)
 
-## Architecture & Components
-1. **Backend API (`server/`)**: Node.js + Express + JWT authentication (`bcryptjs` + `jsonwebtoken`), Multer image uploads, ExcelJS `.xlsx` export, Tesseract.js OCR endpoint, and Meta WhatsApp Cloud API / Sandbox gateway.
-2. **Database (`server/db.js` & `database/schema.sql`)**:
-   - Runs zero-config out of the box using Node's built-in SQLite (`data/exhibition.db`).
-   - Supports **MySQL 8.0+** by running `database/schema.sql` and setting `DB_CLIENT=mysql` plus MySQL credentials in `.env`.
-3. **Salesperson Mobile Web / PWA (`public/app.html`, `public/js/app.js`)**:
-   - Step 1: Salesperson login & exhibition selection
-   - Step 2: Live camera QR scanning (`jsQR`) & OCR visiting card scanning (`Tesseract.js`) + demo card testers
-   - Step 3: Review & edit extracted visitor details + WhatsApp consent
-   - Step 4: Search/filter product catalog, select multiple products, set quantities & requirement notes
-   - Step 5 & 6: Submit enquiry (`ENQ-YYYY-XXXX`), update dashboard, and trigger automatic WhatsApp acknowledgement
-4. **Admin Web Dashboard (`public/admin.html`, `public/js/admin.js`)**:
-   - Live KPIs, product-wise & salesperson-wise statistics
-   - Salesperson CRUD, active/inactive toggle, exhibition assignments
-   - Exhibition management
-   - Product & category CRUD with product image uploads
-   - Enquiry filtering (salesperson, product, exhibition, date range, search) & `.xlsx` Excel export
-   - WhatsApp template editor, sent message logs, delivery status tracking, and gateway settings
-   - Salesperson, product, exhibition, daily, and monthly analytics reports
-5. **Android App (`android/`)**:
-   - Kotlin WebView/PWA wrapper with `CAMERA` permission and file chooser support. Update `appUrl` in `MainActivity.kt` to your deployed domain and build in Android Studio.
+### Prerequisites
+- **Node.js `>= 22`** (includes built-in `node:sqlite` & `node:test`; tested on Node `v26.13.0`)
+- **Python 3.11+** *(optional — enables `server/utils/py_crawler.py`; falls back cleanly to Node fetch if absent)*
+- **Google Chrome / Microsoft Edge** *(optional — required for headless Playwright E2E tests `npm run test:ui`)*
+
+### Setup & Run
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+   *(For minimal production servers without browser tests, use `npm ci --omit=optional`.)*
+
+2. Create your environment file from `.env.example`:
+   ```bash
+   cp .env.example .env
+   ```
+   On Windows PowerShell:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. *(Optional, local/demo only)* Populate sample exhibitions, catalog products, and demo accounts (normal startup with `AUTO_SEED=false` leaves a blank database untouched and never overwrites existing records):
+   ```bash
+   npm run seed
+   ```
+
+4. Start the server:
+   ```bash
+   npm start
+   ```
+   Open in browser:
+   - **Portal:** `http://localhost:3000/`
+   - **Admin CRM:** `http://localhost:3000/admin`
+   - **Salesperson PWA:** `http://localhost:3000/app`
+   - **Health / Readiness:** `http://localhost:3000/api/health`
+
+*(When seeded with `npm run seed`, demo credentials in `server/db.js` are Admin `admin` / `admin123` and Salespeople `rahul`, `priya`, `arjun`, `neha` / `sales123`. Change or avoid seeding demo accounts in production.)*
+
+---
+
+## Testing & Verification
+
+Run the complete test suite (`node --test` across 8 suites):
+
+```bash
+npm test
+```
+
+Individual test commands:
+```bash
+npm run test:api   # Backend API, security, migrations, CRM, seeding, OCR/QR, hardening tests
+npm run test:ui    # Headless Chromium E2E tests (Portal, 7-Screen PWA, Admin CRM)
+```
+
+- **Latest Verified Local Suite:** `42 / 42` passing (`0` failed, `0` skipped) against SQLite + sandbox WhatsApp + headless Chromium.
+- See [QA_TEST_CASES.md](QA_TEST_CASES.md) and [PROJECT_COMPLETION_REPORT.md](PROJECT_COMPLETION_REPORT.md) for measured OCR corpus accuracy, concurrency timings, and explicitly unverified target-environment items.
+
+---
+
+## Environment Variables & Production Notes
+
+| Variable | Description | Default / Production Guidance |
+| --- | --- | --- |
+| `NODE_ENV` | Runtime environment | Set `production` (enforces `JWT_SECRET >= 32` chars) |
+| `PORT` | HTTP listening port | `3000` (run behind HTTPS Nginx/Caddy reverse proxy) |
+| `JWT_SECRET` | JWT signing key | **Required** random secret (`>= 64` chars in production) |
+| `TRUST_PROXY` | Express proxy IP trust | `loopback` (use `1` or trusted CIDR if proxy isn't loopback) |
+| `AUTO_SEED` | Seed demo data on startup | `false` (keep `false` in production) |
+| `DB_CLIENT` | Database driver | `sqlite` or `mysql` |
+| `SQLITE_PATH` | SQLite database path | `./data/exhibition.db` |
+| `MYSQL_*` | MySQL 8.0+ connection fields | Required when `DB_CLIENT=mysql` |
+| `WHATSAPP_MODE` | Messaging transport | `sandbox` (local queue) or `cloud` (Meta Graph API) |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta Cloud phone ID | Required for `cloud` mode |
+| `WHATSAPP_ACCESS_TOKEN` | Meta Cloud System User token | Required for `cloud` mode (server-side only) |
+| `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Webhook challenge secret | Required for Meta webhook setup |
+| `WHATSAPP_APP_SECRET` | Meta App Secret | Strongly recommended for `X-Hub-Signature-256` verification |
+
+### Before Deploying to Production
+1. **TLS / HTTPS Required for Mobile Camera:** Browsers block live embedded camera access (`getUserMedia`) on non-localhost HTTP URLs. Serve `/app` and `/admin` over HTTPS via Caddy or Nginx.
+2. **MySQL / Live Cloud WhatsApp / Android APK Status:** Live runtime execution on **MySQL 8.0+**, end-to-end **Meta WhatsApp Cloud API** delivery to handsets, and **Android APK** packaging (`android/`) remain unverified until configured and tested in their target environments.
+3. **GitHub Safety:** `.gitignore` already excludes `.env`, `node_modules/`, `data/`, `*.db`, `public/uploads/`, and `eng.traineddata` so local secrets and test databases are not committed.
+
+---
+
+## Documentation
+- [API Documentation](API_DOCUMENTATION.md)
+- [QA Test Cases (Modules A–O)](QA_TEST_CASES.md)
+- [Project Completion Report](PROJECT_COMPLETION_REPORT.md)
+- [Functional Gaps Analysis](FUNCTIONAL_GAPS.md)
+- [Testing Strategy](TESTING_STRATEGY.md)

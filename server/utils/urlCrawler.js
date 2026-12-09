@@ -3,7 +3,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const dns = require('node:dns').promises;
 const net = require('node:net');
-const { parseRawText, cleanPhone, normalizeUrl } = require('./cardParser');
+const { parseRawText, extractAddressParts, cleanPhone, normalizeUrl } = require('./cardParser');
 
 const PY_CRAWLER_PATH = path.join(__dirname, 'py_crawler.py');
 
@@ -317,6 +317,7 @@ function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
     merged.contactName = '';
   }
 
+  extractAddressParts(merged);
   return {
     fields: merged,
     visibleTextLength: visibleText.length,
@@ -458,6 +459,7 @@ async function crawlQrUrl(rawUrl, options = {}) {
             if (String(err.message).includes('CAPTCHA')) throw err;
           }
         }
+        extractAddressParts(pyRes.fields);
         return pyRes;
       }
     } catch (err) {
@@ -622,6 +624,7 @@ async function crawlQrUrl(rawUrl, options = {}) {
     }
   }
 
+  extractAddressParts(htmlResult.fields);
   return {
     crawled: true,
     sourceType: usedBrowser ? 'rendered_html_url' : 'html_url',

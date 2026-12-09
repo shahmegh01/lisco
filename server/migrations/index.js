@@ -1,0 +1,30 @@
+const migration001 = require('./001_p0_enterprise_integrity');
+const migration002 = require('./002_p1_crm_and_followups');
+
+const MIGRATIONS = [migration001, migration002];
+
+async function runMigrations(ctx) {
+  const isMysql = ctx.dbClient === 'mysql';
+  const dtNow = isMysql ? 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP' : "TEXT NOT NULL DEFAULT (datetime('now'))";
+
+  await ctx.execRaw(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version VARCHAR(32) PRIMARY KEY,
+      name VARCHAR(120) NOT NULL,
+      applied_at ${dtNow}
+    );
+  `);
+
+  for (const m of MIGRATIONS) {
+    const applied = await ctx.get('SELECT version FROM schema_migrations WHERE version = ?', [m.version]);
+    if (!applied) {
+      await m.up(ctx);
+      await ctx.run('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [m.version, m.name]);
+    }
+  }
+}
+
+module.exports = {
+  runMigrations,
+  MIGRATIONS,
+};

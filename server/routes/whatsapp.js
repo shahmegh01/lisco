@@ -1,8 +1,67 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const db = require('../db');
+const config = require('../config');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { retryWhatsAppLog, processWebhookStatusUpdate } = require('../utils/whatsapp');
+const { logActivity } = require('../utils/activity');
 
 const router = express.Router();
+
+// Public Meta Cloud API Webhook Verification
+router.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && config.whatsapp.webhookVerifyToken && token === config.whatsapp.webhookVerifyToken) {
+    return res.status(200).send(String(challenge || ''));
+  }
+  return res.status(403).json({ error: 'Webhook verification failed' });
+});
+
+// Public Meta Cloud API Delivery Webhook Receiver
+router.post('/webhook', async (req, res) => {
+  try {
+    if (config.whatsapp.appSecret) {
+      const sig = String(req.headers['x-hub-signature-256'] || '');
+      const rawPayload = Buffer.isBuffer(req.rawBody)
+        ? req.rawBody
+        : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+      const expected = 'sha256=' + crypto
+        .createHmac('sha256', config.whatsapp.appSecret)
+        .update(rawPayload)
+        .digest('hex');
+      const sigBuf = Buffer.from(sig, 'utf8');
+      const expBuf = Buffer.from(expected, 'utf8');
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return res.status(401).json({ error: 'Invalid webhook signature' });
+      }
+    }
+
+    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+    let processed = 0;
+    for (const entry of entries) {
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const change of changes) {
+        const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
+        for (const st of statuses) {
+          const errMsg = Array.isArray(st?.errors) && st.errors[0] ? (st.errors[0].title || st.errors[0].message || '') : '';
+          const resUpd = await processWebhookStatusUpdate({
+            providerMessageId: st.id,
+            status: st.status,
+            errorMessage: errMsg,
+          });
+          if (resUpd.updated) processed += 1;
+        }
+      }
+    }
+
+    res.status(200).json({ received: true, processed });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
 
 // Templates
 router.get('/templates', requireAuth, requireAdmin, async (req, res) => {
@@ -20,6 +79,7 @@ router.post('/templates', requireAuth, requireAdmin, async (req, res) => {
     if (!name || !body) {
       return res.status(400).json({ error: 'Template name and body are required' });
     }
+    const statusVal = ['approved', 'pending', 'rejected'].includes(approval_status) ? approval_status : 'approved';
     if (is_default) {
       await db.run('UPDATE whatsapp_templates SET is_default = 0');
     }
@@ -32,12 +92,19 @@ router.post('/templates', requireAuth, requireAdmin, async (req, res) => {
         metaCode,
         (language_code || 'en').trim(),
         body.trim(),
-        approval_status || 'approved',
+        statusVal,
         is_default ? 1 : 0,
         is_active === false ? 0 : 1,
       ]
     );
     const created = await db.get('SELECT * FROM whatsapp_templates WHERE id = ?', [resIns.lastInsertRowid]);
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'whatsapp_template',
+      entityId: created.id,
+      action: 'whatsapp_template.create',
+      ipAddress: req.ip || '',
+    });
     res.status(201).json({ template: created });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -54,6 +121,9 @@ router.put('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
     if (is_default) {
       await db.run('UPDATE whatsapp_templates SET is_default = 0');
     }
+    const nextApproval = approval_status && ['approved', 'pending', 'rejected'].includes(approval_status)
+      ? approval_status
+      : existing.approval_status;
 
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     await db.run(
@@ -65,7 +135,7 @@ router.put('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
         (meta_template_name ?? existing.meta_template_name).trim(),
         (language_code ?? existing.language_code).trim(),
         (body ?? existing.body).trim(),
-        approval_status ?? existing.approval_status,
+        nextApproval,
         is_default === undefined ? existing.is_default : (is_default ? 1 : 0),
         is_active === undefined ? existing.is_active : (is_active ? 1 : 0),
         nowStr,
@@ -95,61 +165,96 @@ router.delete('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Logs
+// Logs & Retry (Admin-only paginated logs)
 router.get('/logs', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { status } = req.query;
-    let sql = `
-      SELECT wl.*, en.enquiry_code, en.company_name, wt.name AS template_name, ex.name AS exhibition_name
-      FROM whatsapp_logs wl
-      JOIN enquiries en ON en.id = wl.enquiry_id
-      JOIN exhibitions ex ON ex.id = en.exhibition_id
-      LEFT JOIN whatsapp_templates wt ON wt.id = wl.template_id
-      WHERE 1=1
-    `;
+    const page = Math.max(1, Number.parseInt(req.query.page || '1', 10) || 1);
+    const requestedLimit = Number.parseInt(req.query.limit || '50', 10) || 50;
+    const limit = Math.min(100, Math.max(1, requestedLimit));
+    const offset = (page - 1) * limit;
+
+    let where = 'WHERE 1=1';
     const params = [];
     if (status) {
-      sql += ' AND wl.delivery_status = ?';
+      where += ' AND wl.delivery_status = ?';
       params.push(status);
     }
-    sql += ' ORDER BY wl.sent_at DESC, wl.id DESC';
-    const logs = await db.query(sql, params);
-    res.json({ logs });
+
+    const countRow = await db.get(
+      `SELECT COUNT(*) AS cnt
+       FROM whatsapp_logs wl
+       ${where}`,
+      params
+    );
+    const total = Number(countRow?.cnt || 0);
+
+    const logs = await db.query(
+      `SELECT wl.*, en.enquiry_code, en.company_name, wt.name AS template_name, ex.name AS exhibition_name
+       FROM whatsapp_logs wl
+       JOIN enquiries en ON en.id = wl.enquiry_id
+       JOIN exhibitions ex ON ex.id = en.exhibition_id
+       LEFT JOIN whatsapp_templates wt ON wt.id = wl.template_id
+       ${where}
+       ORDER BY wl.sent_at DESC, wl.id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      logs,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-router.post('/logs/:id/status', requireAuth, requireAdmin, async (req, res) => {
+router.post('/logs/:id/retry', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { status } = req.body || {};
-    if (!['queued', 'sent', 'delivered', 'read', 'failed'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid delivery status' });
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid log ID' });
     }
-    const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    await db.run(
-      `UPDATE whatsapp_logs
-       SET delivery_status = ?,
-           delivered_at = CASE WHEN ? IN ('delivered', 'read') AND delivered_at IS NULL THEN ? ELSE delivered_at END,
-           read_at = CASE WHEN ? = 'read' THEN ? ELSE read_at END
-       WHERE id = ?`,
-      [status, status, ts, status, ts, id]
-    );
-    const updated = await db.get('SELECT * FROM whatsapp_logs WHERE id = ?', [id]);
-    res.json({ log: updated });
+    const result = await retryWhatsAppLog(id);
+    if (result.error) {
+      return res.status(result.status).json({ error: result.error });
+    }
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'whatsapp_log',
+      entityId: id,
+      action: 'whatsapp_log.retry',
+      details: { status: result.log.delivery_status },
+      ipAddress: req.ip || '',
+    });
+    res.json({ log: result.log });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(500).json({ error: err.message });
   }
 });
 
-// Settings
+// Settings & Provider Connection Status
 router.get('/settings', requireAuth, requireAdmin, async (req, res) => {
   try {
     const rows = await db.query('SELECT setting_key, setting_value FROM app_settings');
     const settings = {};
     for (const r of rows) settings[r.setting_key] = r.setting_value;
-    res.json({ settings });
+    const phoneId = settings.whatsapp_phone_number_id || config.whatsapp.phoneNumberId;
+    const hasToken = Boolean(config.whatsapp.accessToken);
+    res.json({
+      settings,
+      providerStatus: {
+        configuredMode: settings.whatsapp_mode || config.whatsapp.mode,
+        cloudCredentialsReady: Boolean(phoneId && hasToken),
+        hasAccessToken: hasToken,
+      },
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

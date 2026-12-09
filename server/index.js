@@ -16,6 +16,7 @@ function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -24,7 +25,12 @@ function createApp() {
     next();
   });
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({
+    limit: '10mb',
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
+  }));
   app.use(express.urlencoded({ extended: true }));
 
   // Serve vendor libraries locally so QR & OCR work reliably without external CDN blocks
@@ -38,13 +44,23 @@ function createApp() {
     res.sendFile(path.join(__dirname, '..', 'public', 'assets', 'icon-192.svg'));
   });
 
-  app.get('/api/health', (req, res) => {
-    res.json({
-      status: 'ok',
-      dbClient: config.dbClient,
-      whatsappMode: config.whatsapp.mode,
-      timestamp: new Date().toISOString(),
-    });
+  app.get('/api/health', async (req, res) => {
+    try {
+      await db.get('SELECT 1 AS ok');
+      return res.status(200).json({
+        status: 'ok',
+        database: 'connected',
+        dbClient: config.dbClient,
+        whatsappMode: config.whatsapp.mode,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      return res.status(503).json({
+        status: 'unhealthy',
+        database: 'unavailable',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   app.use('/api/auth', authRoutes);

@@ -3,6 +3,13 @@ const config = require('../config');
 
 function renderTemplate(body, vars) {
   const replacements = {
+    '{{customer_name}}': vars.customerName || 'Valued Visitor',
+    '{{company_name}}': vars.companyName || config.companyName,
+    '{{exhibition_name}}': vars.exhibitionName || 'our Exhibition',
+    '{{enquiry_id}}': vars.enquiryCode || '',
+    '{{salesperson_name}}': vars.salespersonName || 'our team',
+    '{{products}}': vars.productsText || 'our products',
+    // Backward compatibility for existing bracketed templates
     '[Customer Name]': vars.customerName || 'Valued Visitor',
     '[Company Name]': vars.companyName || config.companyName,
     '[Exhibition Name]': vars.exhibitionName || 'our Exhibition',
@@ -21,7 +28,6 @@ function renderTemplate(body, vars) {
 function normalizePhoneForWhatsApp(phone) {
   let digits = String(phone || '').replace(/\D/g, '');
   if (digits.length === 10) {
-    // Default India country code if 10 digits without country code
     digits = `91${digits}`;
   }
   return digits;
@@ -30,6 +36,49 @@ function normalizePhoneForWhatsApp(phone) {
 async function getSetting(key, fallback = '') {
   const row = await db.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', [key]);
   return row ? row.setting_value : fallback;
+}
+
+async function sendViaMetaCloud({ phoneNumberId, accessToken, toPhone, template, customerName, companyName, exhibitionName }) {
+  const endpoint = `https://graph.facebook.com/${config.whatsapp.apiVersion}/${phoneNumberId}/messages`;
+  const payload = {
+    messaging_product: 'whatsapp',
+    to: toPhone,
+    type: 'template',
+    template: {
+      name: template ? template.meta_template_name : 'exhibition_visitor_welcome',
+      language: { code: template ? template.language_code : 'en' },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: customerName },
+            { type: 'text', text: companyName },
+            { type: 'text', text: exhibitionName },
+          ],
+        },
+      ],
+    },
+  };
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const errMsg = json?.error?.message || `WhatsApp API HTTP ${resp.status}`;
+    return { ok: false, errorMessage: errMsg, providerMessageId: '' };
+  }
+  return {
+    ok: true,
+    errorMessage: '',
+    providerMessageId: json?.messages?.[0]?.id || '',
+  };
 }
 
 async function dispatchEnquiryWhatsApp({
@@ -69,7 +118,7 @@ async function dispatchEnquiryWhatsApp({
   const accessToken = config.whatsapp.accessToken;
 
   const fallbackBody =
-    'Hello [Customer Name],\n\nThank you for visiting [Company Name] at [Exhibition Name].\n\nWe appreciate your interest in our products. Our team will contact you shortly.\n\nRegards,\n[Company Name]';
+    'Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products. Our team will contact you shortly.\n\nRegards,\n{{company_name}}';
 
   const renderedBody = renderTemplate(template ? template.body : fallbackBody, {
     customerName,
@@ -81,66 +130,57 @@ async function dispatchEnquiryWhatsApp({
   });
 
   const cleanPhone = normalizePhoneForWhatsApp(recipientPhone);
-  const effectiveMode = modeSetting === 'cloud' && phoneNumberId && accessToken ? 'cloud' : 'sandbox';
   const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const configuredMode = modeSetting === 'cloud' ? 'cloud' : 'sandbox';
 
   let deliveryStatus = 'queued';
   let providerMessageId = '';
   let errorMessage = '';
 
-  if (effectiveMode === 'cloud') {
-    try {
-      const endpoint = `https://graph.facebook.com/${config.whatsapp.apiVersion}/${phoneNumberId}/messages`;
-      const payload = {
-        messaging_product: 'whatsapp',
-        to: cleanPhone,
-        type: 'template',
-        template: {
-          name: template ? template.meta_template_name : 'exhibition_visitor_welcome',
-          language: { code: template ? template.language_code : 'en' },
-          components: [
-            {
-              type: 'body',
-              parameters: [
-                { type: 'text', text: customerName },
-                { type: 'text', text: companyName },
-                { type: 'text', text: exhibitionName },
-              ],
-            },
-          ],
-        },
-      };
-
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-      const json = await resp.json();
-      if (!resp.ok) {
-        deliveryStatus = 'failed';
-        errorMessage = json?.error?.message || `HTTP ${resp.status}`;
-      } else {
-        deliveryStatus = 'sent';
-        providerMessageId = json?.messages?.[0]?.id || `wamid.${Date.now()}`;
-      }
-    } catch (err) {
+  if (template && template.approval_status !== 'approved') {
+    deliveryStatus = 'failed';
+    errorMessage = `Template "${template.name}" is "${template.approval_status}" and cannot be sent`;
+  } else if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+    deliveryStatus = 'failed';
+    errorMessage = 'Invalid recipient WhatsApp phone number';
+  } else if (configuredMode === 'cloud') {
+    if (!phoneNumberId || !accessToken) {
       deliveryStatus = 'failed';
-      errorMessage = err.message;
+      errorMessage = 'WhatsApp Cloud API credentials (phoneNumberId / accessToken) are not configured';
+    } else {
+      try {
+        const sendRes = await sendViaMetaCloud({
+          phoneNumberId,
+          accessToken,
+          toPhone: cleanPhone,
+          template,
+          customerName,
+          companyName,
+          exhibitionName,
+        });
+        if (sendRes.ok) {
+          deliveryStatus = 'sent';
+          providerMessageId = sendRes.providerMessageId;
+        } else {
+          deliveryStatus = 'failed';
+          errorMessage = sendRes.errorMessage;
+        }
+      } catch (err) {
+        deliveryStatus = 'failed';
+        errorMessage = err.message || 'WhatsApp Cloud API request failed';
+      }
     }
   } else {
-    deliveryStatus = 'sent';
-    providerMessageId = `wamid.SANDBOX.${Date.now().toString(36).toUpperCase()}`;
+    // Sandbox mode: record truthfully as queued (not fake delivered) until Cloud API is connected
+    deliveryStatus = 'queued';
+    errorMessage = 'Queued in local sandbox mode (Cloud API not active)';
   }
 
   const logRes = await db.run(
     `INSERT INTO whatsapp_logs (
       enquiry_id, template_id, recipient_phone, recipient_name, message_body,
-      provider_message_id, delivery_status, error_message, mode, sent_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      provider_message_id, delivery_status, error_message, mode, sent_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       enquiryId,
       template ? template.id : null,
@@ -150,40 +190,140 @@ async function dispatchEnquiryWhatsApp({
       providerMessageId,
       deliveryStatus,
       errorMessage,
-      effectiveMode,
+      configuredMode,
+      nowStr,
       nowStr,
     ]
   );
 
-  const logId = logRes.lastInsertRowid;
-
-  // Simulate realistic WhatsApp Cloud API delivery webhook callbacks in sandbox mode
-  if (effectiveMode === 'sandbox' && deliveryStatus === 'sent') {
-    setTimeout(async () => {
-      try {
-        const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
-        await db.run(
-          "UPDATE whatsapp_logs SET delivery_status = 'delivered', delivered_at = ? WHERE id = ? AND delivery_status = 'sent'",
-          [ts, logId]
-        );
-      } catch {
-        // Ignore background update error if DB closed
-      }
-    }, 2500);
-  }
-
   return {
     skipped: false,
-    logId,
-    mode: effectiveMode,
+    logId: logRes.lastInsertRowid,
+    mode: configuredMode,
     deliveryStatus,
+    errorMessage,
     providerMessageId,
     messageBody: renderedBody,
     templateName: template ? template.name : 'Default',
   };
 }
 
+async function retryWhatsAppLog(logId) {
+  const log = await db.get(
+    `SELECT wl.*, en.enquiry_code, en.whatsapp_consent, ex.name AS exhibition_name
+     FROM whatsapp_logs wl
+     JOIN enquiries en ON en.id = wl.enquiry_id
+     JOIN exhibitions ex ON ex.id = en.exhibition_id
+     WHERE wl.id = ?`,
+    [logId]
+  );
+  if (!log) {
+    return { status: 404, error: 'WhatsApp log not found' };
+  }
+  if (['sent', 'delivered', 'read'].includes(log.delivery_status)) {
+    return { status: 409, error: 'Message already sent/delivered; duplicate retry blocked' };
+  }
+  if (!log.whatsapp_consent) {
+    return { status: 400, error: 'Cannot retry: customer consent was not granted' };
+  }
+
+  const template = log.template_id
+    ? await db.get('SELECT * FROM whatsapp_templates WHERE id = ?', [log.template_id])
+    : null;
+  if (template && template.approval_status !== 'approved') {
+    return { status: 400, error: `Cannot retry: template approval_status is '${template.approval_status}'` };
+  }
+
+  const companyName = await getSetting('company_name', config.companyName);
+  const modeSetting = await getSetting('whatsapp_mode', config.whatsapp.mode);
+  const phoneNumberId = (await getSetting('whatsapp_phone_number_id', '')) || config.whatsapp.phoneNumberId;
+  const accessToken = config.whatsapp.accessToken;
+  const configuredMode = modeSetting === 'cloud' ? 'cloud' : 'sandbox';
+  const cleanPhone = normalizePhoneForWhatsApp(log.recipient_phone);
+  const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+  let nextStatus = log.delivery_status;
+  let nextProviderId = log.provider_message_id || '';
+  let nextError = '';
+
+  if (configuredMode === 'cloud') {
+    if (!phoneNumberId || !accessToken) {
+      nextStatus = 'failed';
+      nextError = 'WhatsApp Cloud API credentials (phoneNumberId / accessToken) are not configured';
+    } else {
+      try {
+        const sendRes = await sendViaMetaCloud({
+          phoneNumberId,
+          accessToken,
+          toPhone: cleanPhone,
+          template,
+          customerName: log.recipient_name,
+          companyName,
+          exhibitionName: log.exhibition_name,
+        });
+        if (sendRes.ok) {
+          nextStatus = 'sent';
+          nextProviderId = sendRes.providerMessageId;
+        } else {
+          nextStatus = 'failed';
+          nextError = sendRes.errorMessage;
+        }
+      } catch (err) {
+        nextStatus = 'failed';
+        nextError = err.message || 'WhatsApp Cloud API request failed';
+      }
+    }
+  } else {
+    nextStatus = 'queued';
+    nextError = 'Queued in local sandbox mode (Cloud API not active)';
+  }
+
+  await db.run(
+    `UPDATE whatsapp_logs
+     SET delivery_status = ?, error_message = ?, provider_message_id = ?, mode = ?,
+         retry_count = retry_count + 1, last_retry_at = ?, updated_at = ?
+     WHERE id = ?`,
+    [nextStatus, nextError, nextProviderId, configuredMode, nowStr, nowStr, log.id]
+  );
+
+  const updated = await db.get('SELECT * FROM whatsapp_logs WHERE id = ?', [log.id]);
+  return { status: 200, log: updated };
+}
+
+const STATUS_RANK = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 1 };
+
+async function processWebhookStatusUpdate({ providerMessageId, status, errorMessage = '' }) {
+  if (!providerMessageId || !['sent', 'delivered', 'read', 'failed'].includes(status)) {
+    return { updated: false };
+  }
+  const existing = await db.get('SELECT * FROM whatsapp_logs WHERE provider_message_id = ? LIMIT 1', [providerMessageId]);
+  if (!existing) {
+    return { updated: false };
+  }
+  // Idempotent monotonic status guard (never regress read -> delivered)
+  const currentRank = STATUS_RANK[existing.delivery_status] ?? 0;
+  const nextRank = STATUS_RANK[status] ?? 0;
+  if (existing.delivery_status === status || (status !== 'failed' && nextRank < currentRank)) {
+    return { updated: false, duplicate: true };
+  }
+
+  const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  await db.run(
+    `UPDATE whatsapp_logs
+     SET delivery_status = ?,
+         error_message = CASE WHEN ? = 'failed' THEN ? ELSE error_message END,
+         delivered_at = CASE WHEN ? IN ('delivered', 'read') AND delivered_at IS NULL THEN ? ELSE delivered_at END,
+         read_at = CASE WHEN ? = 'read' AND read_at IS NULL THEN ? ELSE read_at END,
+         updated_at = ?
+     WHERE id = ?`,
+    [status, status, errorMessage, status, ts, status, ts, ts, existing.id]
+  );
+  return { updated: true, logId: existing.id };
+}
+
 module.exports = {
   renderTemplate,
   dispatchEnquiryWhatsApp,
+  retryWhatsAppLog,
+  processWebhookStatusUpdate,
 };

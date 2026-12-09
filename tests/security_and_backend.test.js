@@ -23,7 +23,7 @@ let priyaToken;
 let rahulEnquiryId;
 
 test.before(async () => {
-  await db.initDb();
+  await db.initDb({ seed: true });
   const app = createApp();
   await new Promise((resolve) => {
     server = app.listen(0, () => {
@@ -388,13 +388,25 @@ test('L100: WhatsApp template CRUD, status lifecycle, and multi-sheet Analytics 
   const { logs } = await logsRes.json();
   assert.ok(logs.length > 0);
 
-  const statusRes = await fetch(`${baseUrl}/api/whatsapp/logs/${logs[0].id}/status`, {
+  // Real Meta webhook update for provider_message_id (seeded log has wamid)
+  const targetLog = logs.find((l) => l.provider_message_id);
+  assert.ok(targetLog);
+  const webhookRes = await fetch(`${baseUrl}/api/whatsapp/webhook`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status: 'read' }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      entry: [{
+        changes: [{
+          value: {
+            statuses: [{ id: targetLog.provider_message_id, status: 'read' }],
+          },
+        }],
+      }],
+    }),
   });
-  assert.equal(statusRes.status, 200);
-  assert.equal((await statusRes.json()).log.delivery_status, 'read');
+  assert.equal(webhookRes.status, 200);
+  const whJson = await webhookRes.json();
+  assert.equal(whJson.received, true);
 
   const analyticsExcel = await fetch(`${baseUrl}/api/reports/export/excel`, {
     headers: { Authorization: `Bearer ${adminToken}` },

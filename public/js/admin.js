@@ -10,11 +10,20 @@
     categories: [],
     products: [],
     enquiries: [],
+    enqPage: 1,
+    enqLimit: 15,
+    enqTotalPages: 1,
+    enqSortBy: 'created_at',
+    enqSortDir: 'DESC',
+    enqQuickChip: 'all',
     templates: [],
     waLogs: [],
+    waPage: 1,
+    waLimit: 25,
+    waTotalPages: 1,
     liveSync: true,
     liveTimer: null,
-    enqQuickChip: 'all',
+    lastFocusedEl: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -42,6 +51,15 @@
     setTimeout(() => el.remove(), 3500);
   }
 
+  function injectSidebarIcons() {
+    if (typeof window.LeadProIcon !== 'function') return;
+    document.querySelectorAll('.side-link-left[data-icon]').forEach((el) => {
+      const iconName = el.dataset.icon;
+      const label = el.textContent.trim();
+      el.innerHTML = `${window.LeadProIcon(iconName, 'icon')}<span>${escapeHtml(label)}</span>`;
+    });
+  }
+
   async function api(path, options = {}) {
     const headers = options.headers ? { ...options.headers } : {};
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
@@ -61,7 +79,7 @@
     return data;
   }
 
-  async function downloadExcel(url, filename) {
+  async function downloadFile(url, filename) {
     try {
       const resp = await fetch(url, {
         headers: { Authorization: `Bearer ${state.token}` },
@@ -76,35 +94,65 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(objUrl);
-      showToast('Excel file downloaded');
+      showToast(`${filename} downloaded`);
     } catch (err) {
       showToast(err.message, true);
     }
   }
 
+  // Accessible Modal & Slide-over Drawer
   function openModal(title, htmlContent) {
+    state.lastFocusedEl = document.activeElement;
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = htmlContent;
     $('modalBackdrop').classList.add('open');
+    $('modalCloseBtn').focus();
   }
 
   function closeModal() {
     $('modalBackdrop').classList.remove('open');
     $('modalBody').innerHTML = '';
+    if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
+      state.lastFocusedEl.focus();
+    }
+  }
+
+  function openDrawer(title, subtitle, htmlContent) {
+    state.lastFocusedEl = document.activeElement;
+    $('drawerTitle').textContent = title;
+    $('drawerSubtitle').textContent = subtitle || '';
+    $('drawerBody').innerHTML = htmlContent;
+    $('drawerBackdrop').classList.add('open');
+    $('drawerCloseBtn').focus();
+  }
+
+  function closeDrawer() {
+    $('drawerBackdrop').classList.remove('open');
+    $('drawerBody').innerHTML = '';
+    if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
+      state.lastFocusedEl.focus();
+    }
   }
 
   function confirmAction(title, message, confirmLabel, onConfirm) {
     openModal(title, `
-      <p style="margin:0 0 18px; color:var(--gray-700); font-size:14px;">${escapeHtml(message)}</p>
-      <div style="display:flex; justify-content:flex-end; gap:10px;">
+      <p style="margin:0 0 18px; color:var(--text-secondary); font-size:14px;">${escapeHtml(message)}</p>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
         <button type="button" class="btn btn-secondary" id="confirmCancelBtn">Cancel</button>
         <button type="button" class="btn btn-primary" id="confirmProceedBtn">${escapeHtml(confirmLabel)}</button>
       </div>
     `);
     $('confirmCancelBtn').addEventListener('click', closeModal);
     $('confirmProceedBtn').addEventListener('click', async () => {
-      closeModal();
-      await onConfirm();
+      const btn = $('confirmProceedBtn');
+      btn.disabled = true;
+      try {
+        await onConfirm();
+        closeModal();
+      } catch (err) {
+        showToast(err.message, true);
+        btn.disabled = false;
+      }
     });
   }
 
@@ -112,9 +160,14 @@
   $('modalBackdrop').addEventListener('click', (e) => {
     if (e.target === $('modalBackdrop')) closeModal();
   });
+  $('drawerCloseBtn').addEventListener('click', closeDrawer);
+  $('drawerBackdrop').addEventListener('click', (e) => {
+    if (e.target === $('drawerBackdrop')) closeDrawer();
+  });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && $('modalBackdrop').classList.contains('open')) {
-      closeModal();
+    if (e.key === 'Escape') {
+      if ($('modalBackdrop').classList.contains('open')) closeModal();
+      else if ($('drawerBackdrop').classList.contains('open')) closeDrawer();
     }
   });
 
@@ -123,7 +176,12 @@
     stopLiveSync();
     if (!state.liveSync) return;
     state.liveTimer = setInterval(() => {
-      if (state.token && state.currentView === 'dashboard' && !$('modalBackdrop').classList.contains('open')) {
+      if (
+        state.token &&
+        state.currentView === 'dashboard' &&
+        !$('modalBackdrop').classList.contains('open') &&
+        !$('drawerBackdrop').classList.contains('open')
+      ) {
         loadDashboard().catch(() => {});
       }
     }, 15000);
@@ -138,10 +196,10 @@
 
   $('autoSyncToggleBtn').addEventListener('click', () => {
     state.liveSync = !state.liveSync;
-    $('autoSyncToggleBtn').textContent = state.liveSync ? '● Live Sync: ON' : '○ Live Sync: OFF';
+    $('autoSyncToggleBtn').textContent = state.liveSync ? 'Live Sync: ON' : 'Live Sync: OFF';
     if (state.liveSync) {
       startLiveSync();
-      showToast('Live Dashboard sync enabled (every 15s)');
+      showToast('Live dashboard sync enabled (15s)');
     } else {
       stopLiveSync();
       showToast('Live sync paused');
@@ -150,6 +208,7 @@
 
   // Auth Bootstrap
   async function bootstrap() {
+    injectSidebarIcons();
     if (!state.token) {
       showLogin();
       return;
@@ -211,7 +270,12 @@
     }
   });
 
-  $('adminLogoutBtn').addEventListener('click', () => {
+  $('adminLogoutBtn').addEventListener('click', async () => {
+    try {
+      if (state.token) await api('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore if expired
+    }
     state.token = '';
     localStorage.removeItem(TOKEN_KEY);
     showLogin();
@@ -219,13 +283,13 @@
 
   // Navigation
   const viewMeta = {
-    dashboard: ['Dashboard Overview', 'Real-time overview of exhibition stall enquiries and team activity'],
-    enquiries: ['Enquiry Management', 'Search, filter, inspect visitor leads, and export to Excel'],
-    salespeople: ['Salesperson Management', 'Manage stall rep accounts, active status, and exhibition assignments'],
-    exhibitions: ['Exhibitions Management', 'Configure trade fairs, venues, dates, and assigned teams'],
-    products: ['Product & Category Management', 'Upload product catalog items, images, and categories'],
-    whatsapp: ['WhatsApp Management', 'Edit approved templates, inspect delivery logs, and configure gateway'],
-    reports: ['Reports & Analytics', 'Salesperson, product, exhibition, daily, and monthly insights'],
+    dashboard: ['Dashboard Overview', 'Live exhibition stall enquiries, team performance, and WhatsApp metrics'],
+    enquiries: ['Enquiry Management', 'Search, filter, inspect leads, log follow-ups, and export data'],
+    salespeople: ['Salesperson Management', 'Manage stall rep accounts, credentials, exhibitions, and performance'],
+    exhibitions: ['Exhibitions Management', 'Configure trade fairs, halls, dates, status, and assigned teams'],
+    products: ['Product & Category Management', 'Manage active product catalog, SKUs, pricing, and images'],
+    whatsapp: ['WhatsApp Management', 'Manage approved templates, inspect delivery logs, and retry failures'],
+    reports: ['Reports & Analytics', 'Unified database-backed performance, source, and trend reports'],
   };
 
   function switchView(viewName) {
@@ -263,7 +327,7 @@
     showToast('Refreshed');
   });
 
-  // Quick Actions on Dashboard
+  // Quick Actions
   $('qaAddSalespersonBtn').addEventListener('click', async () => {
     await preloadLookups();
     openSalespersonModal(null);
@@ -277,7 +341,7 @@
     openExhibitionModal(null);
   });
   $('qaExportExcelBtn').addEventListener('click', () => {
-    downloadExcel('/api/enquiries/export/excel', `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    downloadFile('/api/enquiries/export/excel', `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
   async function preloadLookups() {
@@ -300,12 +364,14 @@
 
   function populateFilterDropdowns() {
     const fillSelect = (el, items, defaultLabel) => {
+      if (!el) return;
       const current = el.value;
       el.innerHTML = `<option value="">${defaultLabel}</option>` +
         items.map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
       if (current) el.value = current;
     };
 
+    fillSelect($('dashExhibitionFilter'), state.exhibitions, 'All Exhibitions');
     fillSelect($('enqFilterSalesperson'), state.salespeople, 'All Salespeople');
     fillSelect($('enqFilterProduct'), state.products, 'All Products');
     fillSelect($('enqFilterExhibition'), state.exhibitions, 'All Exhibitions');
@@ -324,29 +390,75 @@
 
   // 1. DASHBOARD
   async function loadDashboard() {
-    const data = await api('/api/reports/dashboard');
+    const params = new URLSearchParams();
+    if ($('dashExhibitionFilter').value) params.set('exhibitionId', $('dashExhibitionFilter').value);
+    if ($('dashDateFrom').value) params.set('dateFrom', $('dashDateFrom').value);
+    if ($('dashDateTo').value) params.set('dateTo', $('dashDateTo').value);
+    const qs = params.toString();
+
+    const data = await api(`/api/reports/dashboard${qs ? '?' + qs : ''}`);
     $('kpiTotalEnquiries').textContent = data.kpis.totalEnquiries;
     $('kpiTodayEnquiries').textContent = data.kpis.todayEnquiries;
     $('kpiActiveSalespeople').textContent = data.kpis.activeSalespeople;
     $('kpiActiveExhibitions').textContent = data.kpis.activeExhibitions;
     $('kpiWaSent').textContent = data.kpis.whatsappSent;
+    $('kpiWaFailed').textContent = data.kpis.whatsappFailed || 0;
     $('navCountEnquiries').textContent = data.kpis.totalEnquiries;
 
     renderBars(
       $('dashProductStats'),
-      data.productStats.map((p) => ({
+      (data.productStats || []).map((p) => ({
         label: p.name,
         value: Number(p.enquiry_count || 0),
         extra: `${p.enquiry_count} enq (${p.total_quantity} qty)`,
+        onClick: () => drillToEnquiries({ productId: p.id }),
       }))
     );
 
     renderBars(
       $('dashSalesStats'),
-      data.salespersonStats.map((s) => ({
-        label: `${s.name} ${s.is_active ? '' : '(Inactive)'}`,
+      (data.salespersonStats || []).map((s) => ({
+        label: `${s.name}${s.is_active ? '' : ' (Inactive)'}`,
         value: Number(s.total_enquiries || 0),
-        extra: `${s.total_enquiries} total • ${s.today_enquiries || 0} today`,
+        extra: `${s.total_enquiries} total / ${s.today_enquiries || 0} today`,
+        onClick: () => drillToEnquiries({ salespersonId: s.id }),
+      }))
+    );
+
+    renderBars(
+      $('dashExhibitionStats'),
+      (data.exhibitionStats || []).map((ex) => ({
+        label: ex.name,
+        value: Number(ex.enquiry_count || 0),
+        extra: `${ex.enquiry_count} enq (${ex.active_reps} reps)`,
+        onClick: () => drillToEnquiries({ exhibitionId: ex.id }),
+      }))
+    );
+
+    const sb = data.scanBreakdown || { qr: 0, ocr: 0, manual: 0 };
+    $('dashScanBreakdown').innerHTML = [
+      ['qr', 'QR Scanned', sb.qr, 'badge-blue'],
+      ['ocr', 'OCR Card', sb.ocr, 'badge-green'],
+      ['manual', 'Manual Entry', sb.manual, 'badge-gray'],
+    ]
+      .map(([method, label, count, cls]) => `
+        <button type="button" class="badge ${cls} tabular" style="cursor:pointer; padding:5px 10px;" data-scan-drill="${method}">
+          ${label}: ${Number(count)}
+        </button>
+      `)
+      .join('');
+
+    document.querySelectorAll('[data-scan-drill]').forEach((b) => {
+      b.addEventListener('click', () => drillToEnquiries({ scanMethod: b.dataset.scanDrill }));
+    });
+
+    renderBars(
+      $('dashDailyTrend'),
+      (data.dailyStats || []).slice(-7).map((d) => ({
+        label: d.day,
+        value: Number(d.enquiry_count || 0),
+        extra: `${d.enquiry_count} enquiries`,
+        onClick: () => drillToEnquiries({ dateFrom: d.day, dateTo: d.day }),
       }))
     );
 
@@ -354,67 +466,126 @@
     tbody.innerHTML = (data.recentEnquiries || [])
       .map((e) => `
         <tr>
-          <td><span class="badge badge-red">${escapeHtml(e.enquiry_code)}</span></td>
-          <td><strong>${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--gray-500);">${escapeHtml(e.contact_name)}</div></td>
-          <td>${escapeHtml(e.mobile)}</td>
+          <td class="tabular"><span class="badge badge-soft-red">${escapeHtml(e.enquiry_code)}</span></td>
+          <td><strong style="color:var(--text-primary);">${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}</div></td>
+          <td class="tabular">${escapeHtml(e.mobile)}</td>
           <td>${escapeHtml(e.exhibition_name)}</td>
           <td>${escapeHtml(e.salesperson_name)}</td>
           <td><span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span></td>
           <td><span class="badge ${waBadgeClass(e.whatsapp_status)}">${escapeHtml((e.whatsapp_status || 'none').toUpperCase())}</span></td>
-          <td style="font-size:12px; color:var(--gray-600);">${escapeHtml((e.created_at || '').slice(0, 16))}</td>
+          <td class="tabular" style="font-size:12px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</td>
         </tr>
       `)
-      .join('') || '<tr><td colspan="8" style="text-align:center;">No enquiries yet.</td></tr>';
+      .join('') || '<tr><td colspan="8" class="empty-state">No enquiries captured for the selected filters.</td></tr>';
   }
+
+  ['dashExhibitionFilter', 'dashDateFrom', 'dashDateTo'].forEach((id) => {
+    $(id).addEventListener('change', loadDashboard);
+  });
+  $('dashResetFilterBtn').addEventListener('click', () => {
+    $('dashExhibitionFilter').value = '';
+    $('dashDateFrom').value = '';
+    $('dashDateTo').value = '';
+    loadDashboard();
+  });
+
+  function drillToEnquiries(filters = {}) {
+    $('enqFilterSearch').value = '';
+    $('enqFilterSalesperson').value = filters.salespersonId || '';
+    $('enqFilterProduct').value = filters.productId || '';
+    $('enqFilterExhibition').value = filters.exhibitionId || $('dashExhibitionFilter').value || '';
+    $('enqFilterFrom').value = filters.dateFrom || $('dashDateFrom').value || '';
+    $('enqFilterTo').value = filters.dateTo || $('dashDateTo').value || '';
+    $('enqFilterWaStatus').value = filters.whatsappStatus || '';
+    $('enqFilterStatus').value = filters.status || '';
+    state.enqPage = 1;
+    switchView('enquiries');
+  }
+
+  $('kpiCardTotal').addEventListener('click', () => drillToEnquiries());
+  $('kpiCardToday').addEventListener('click', () => {
+    const t = new Date().toISOString().slice(0, 10);
+    drillToEnquiries({ dateFrom: t, dateTo: t });
+  });
+  $('kpiCardSalespeople').addEventListener('click', () => switchView('salespeople'));
+  $('kpiCardExhibitions').addEventListener('click', () => switchView('exhibitions'));
+  $('kpiCardWaSent').addEventListener('click', () => {
+    switchView('whatsapp');
+    document.querySelector('[data-watab="logs"]').click();
+  });
+  $('kpiCardWaFailed').addEventListener('click', () => {
+    switchView('whatsapp');
+    document.querySelector('[data-watab="logs"]').click();
+    $('waLogStatusFilter').value = 'failed';
+    loadWhatsAppCenter();
+  });
 
   function renderBars(container, items) {
     if (!items.length) {
-      container.innerHTML = '<div style="color:var(--gray-500); font-size:13px;">No data available yet.</div>';
+      container.innerHTML = '<div class="empty-state" style="padding:18px;">No records available for this selection.</div>';
       return;
     }
     const maxVal = Math.max(1, ...items.map((i) => i.value));
-    container.innerHTML = items
-      .map((item) => {
-        const pct = Math.round((item.value / maxVal) * 100);
-        return `
-          <div class="bar-row">
-            <div class="bar-label-row">
-              <span>${escapeHtml(item.label)}</span>
-              <span style="color:var(--red-700);">${escapeHtml(item.extra)}</span>
-            </div>
-            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-          </div>
-        `;
-      })
-      .join('');
+    container.innerHTML = '';
+    items.forEach((item) => {
+      const pct = Math.round((item.value / maxVal) * 100);
+      const row = document.createElement('div');
+      row.className = 'bar-row';
+      if (item.onClick) row.style.cursor = 'pointer';
+      row.innerHTML = `
+        <div class="bar-label-row">
+          <span style="color:var(--text-primary);">${escapeHtml(item.label)}</span>
+          <span class="tabular" style="color:var(--text-muted); font-size:12px;">${escapeHtml(item.extra)}</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+      `;
+      if (item.onClick) row.addEventListener('click', item.onClick);
+      container.appendChild(row);
+    });
   }
 
   function waBadgeClass(status) {
     if (status === 'read' || status === 'delivered') return 'badge-green';
-    if (status === 'sent' || status === 'queued') return 'badge-soft-red';
-    if (status === 'failed') return 'badge-red';
+    if (status === 'sent') return 'badge-blue';
+    if (status === 'queued') return 'badge-amber';
+    if (status === 'failed') return 'badge-soft-red';
     return 'badge-gray';
   }
 
-  // 2. ENQUIRIES (with instant search + quick filter chips)
-  function getEnquiryQueryString() {
+  // 2. ENQUIRIES
+  function getEnquiryQueryString(includePaging = true) {
     const params = new URLSearchParams();
     if ($('enqFilterSearch').value.trim()) params.set('search', $('enqFilterSearch').value.trim());
     if ($('enqFilterSalesperson').value) params.set('salespersonId', $('enqFilterSalesperson').value);
     if ($('enqFilterProduct').value) params.set('productId', $('enqFilterProduct').value);
     if ($('enqFilterExhibition').value) params.set('exhibitionId', $('enqFilterExhibition').value);
+    if ($('enqFilterWaStatus').value) params.set('whatsappStatus', $('enqFilterWaStatus').value);
+    if ($('enqFilterStatus').value) params.set('status', $('enqFilterStatus').value);
+    else if (state.enqQuickChip === 'new' || state.enqQuickChip === 'qualified') {
+      params.set('status', state.enqQuickChip);
+    }
     if ($('enqFilterFrom').value) params.set('dateFrom', $('enqFilterFrom').value);
     if ($('enqFilterTo').value) params.set('dateTo', $('enqFilterTo').value);
-    if (state.enqQuickChip === 'new') params.set('status', 'new');
-    if (state.enqQuickChip === 'qualified') params.set('status', 'qualified');
+    if (includePaging) {
+      params.set('page', String(state.enqPage));
+      params.set('limit', String(state.enqLimit));
+      params.set('sortBy', state.enqSortBy);
+      params.set('sortDir', state.enqSortDir);
+    }
     return params.toString();
   }
 
   async function loadEnquiries() {
-    const qs = getEnquiryQueryString();
+    const qs = getEnquiryQueryString(true);
     const data = await api(`/api/enquiries${qs ? '?' + qs : ''}`);
     state.enquiries = data.enquiries || [];
-    $('enqResultCountBadge').textContent = `${state.enquiries.length} ${state.enquiries.length === 1 ? 'result' : 'results'}`;
+    const pg = data.pagination || { total: state.enquiries.length, page: 1, limit: state.enqLimit, totalPages: 1 };
+    state.enqTotalPages = pg.totalPages;
+
+    $('enqResultCountBadge').textContent = `${pg.total} ${pg.total === 1 ? 'result' : 'results'}`;
+    $('enqPaginationInfo').textContent = `Page ${pg.page} of ${pg.totalPages} (${pg.total} total)`;
+    $('enqPrevPageBtn').disabled = pg.page <= 1;
+    $('enqNextPageBtn').disabled = pg.page >= pg.totalPages;
 
     const tbody = $('enquiriesTableBody');
     tbody.innerHTML = state.enquiries
@@ -423,38 +594,75 @@
         const waSt = e.whatsapp ? e.whatsapp.delivery_status : 'none';
         return `
           <tr>
-            <td><strong>${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--gray-500);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
-            <td><strong>${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--gray-600);">${escapeHtml(e.contact_name)} ${e.designation ? `• ${escapeHtml(e.designation)}` : ''}</div></td>
-            <td style="font-size:12.5px;">${escapeHtml(e.mobile)}<div style="color:var(--gray-500);">${escapeHtml(e.email || '')}</div></td>
+            <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
+            <td><strong style="color:var(--text-primary);">${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}${e.designation ? ` / ${escapeHtml(e.designation)}` : ''}</div></td>
+            <td class="tabular" style="font-size:12px;">${escapeHtml(e.mobile)}<div style="color:var(--text-muted);">${escapeHtml(e.email || '')}</div></td>
             <td style="font-size:12px;">${prods || '-'}</td>
             <td>${escapeHtml(e.salesperson_name)}</td>
-            <td style="font-size:12.5px;">${escapeHtml(e.exhibition_name)}</td>
+            <td style="font-size:12px;">${escapeHtml(e.exhibition_name)}</td>
             <td><span class="badge ${waBadgeClass(waSt)}">${escapeHtml(waSt.toUpperCase())}</span></td>
             <td><span class="badge badge-soft-red">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
-            <td><button type="button" class="btn btn-outline btn-sm view-enq-btn" data-id="${e.id}">Inspect</button></td>
+            <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}">Inspect</button></td>
           </tr>
         `;
       })
-      .join('') || '<tr><td colspan="9" style="text-align:center; padding:28px; color:var(--gray-500);">No matching enquiries found. Try clearing your filters.</td></tr>';
+      .join('') || '<tr><td colspan="9" class="empty-state">No enquiries match your active filters.</td></tr>';
 
     document.querySelectorAll('.view-enq-btn').forEach((btn) => {
-      btn.addEventListener('click', () => openEnquiryDetail(Number(btn.dataset.id)));
+      btn.addEventListener('click', () => openEnquiryDrawer(Number(btn.dataset.id)));
     });
   }
 
   let enqSearchTimer = null;
   $('enqFilterSearch').addEventListener('input', () => {
+    state.enqPage = 1;
     clearTimeout(enqSearchTimer);
     enqSearchTimer = setTimeout(loadEnquiries, 220);
   });
-  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
-    $(id).addEventListener('change', loadEnquiries);
+  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWaStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+    $(id).addEventListener('change', () => {
+      state.enqPage = 1;
+      loadEnquiries();
+    });
+  });
+
+  document.querySelectorAll('.sort-btn[data-sort]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.sort;
+      if (state.enqSortBy === col) {
+        state.enqSortDir = state.enqSortDir === 'ASC' ? 'DESC' : 'ASC';
+      } else {
+        state.enqSortBy = col;
+        state.enqSortDir = 'ASC';
+      }
+      state.enqPage = 1;
+      loadEnquiries();
+    });
+  });
+
+  $('enqPageSizeSelect').addEventListener('change', (e) => {
+    state.enqLimit = Number(e.target.value) || 15;
+    state.enqPage = 1;
+    loadEnquiries();
+  });
+  $('enqPrevPageBtn').addEventListener('click', () => {
+    if (state.enqPage > 1) {
+      state.enqPage -= 1;
+      loadEnquiries();
+    }
+  });
+  $('enqNextPageBtn').addEventListener('click', () => {
+    if (state.enqPage < state.enqTotalPages) {
+      state.enqPage += 1;
+      loadEnquiries();
+    }
   });
 
   document.querySelectorAll('#enqQuickChips .filter-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       document.querySelectorAll('#enqQuickChips .filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
       state.enqQuickChip = chip.dataset.chip;
+      state.enqPage = 1;
       const todayStr = new Date().toISOString().slice(0, 10);
       if (state.enqQuickChip === 'today') {
         $('enqFilterFrom').value = todayStr;
@@ -469,50 +677,94 @@
     });
   });
 
-  $('applyEnqFiltersBtn').addEventListener('click', loadEnquiries);
+  $('applyEnqFiltersBtn').addEventListener('click', () => {
+    state.enqPage = 1;
+    loadEnquiries();
+  });
   $('resetEnqFiltersBtn').addEventListener('click', () => {
-    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWaStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
       $(id).value = '';
     });
     state.enqQuickChip = 'all';
+    state.enqPage = 1;
     document.querySelectorAll('#enqQuickChips .filter-chip').forEach((c) => c.classList.toggle('active', c.dataset.chip === 'all'));
     loadEnquiries();
   });
 
   $('exportEnquiriesExcelBtn').addEventListener('click', () => {
-    const qs = getEnquiryQueryString();
-    downloadExcel(`/api/enquiries/export/excel${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const qs = getEnquiryQueryString(false);
+    downloadFile(`/api/enquiries/export/excel${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
-  async function openEnquiryDetail(id) {
+  $('exportEnquiriesCsvBtn').addEventListener('click', () => {
+    const qs = getEnquiryQueryString(false);
+    downloadFile(`/api/enquiries/export/csv${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.csv`);
+  });
+
+  async function openEnquiryDrawer(id) {
     const data = await api(`/api/enquiries/${id}`);
     const e = data.enquiry;
+
+    const dupBanner = (e.duplicates && e.duplicates.length)
+      ? `<div class="badge badge-amber" style="display:block; padding:8px 12px; margin-bottom:12px; text-transform:none;">
+          Possible duplicate visitor at this exhibition: ${e.duplicates.map((d) => escapeHtml(d.enquiry_code)).join(', ')}
+        </div>`
+      : '';
+
     const prodHtml = (e.products || [])
-      .map((p) => `<div style="padding:8px; border:1px solid var(--red-100); border-radius:8px; margin-bottom:6px; background:var(--red-50);">
-        <strong>${escapeHtml(p.product_name)}</strong> (${escapeHtml(p.sku)}) &mdash; <strong>Qty: ${Number(p.quantity)}</strong>
-        ${p.requirement_notes ? `<div style="font-size:12px; color:var(--gray-700);">Requirement: ${escapeHtml(p.requirement_notes)}</div>` : ''}
+      .map((p) => `<div style="padding:8px 10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:6px; background:var(--bg-canvas);">
+        <div style="display:flex; justify-content:space-between; gap:8px;">
+          <strong style="color:var(--text-primary);">${escapeHtml(p.product_name)}</strong>
+          <span class="badge badge-gray tabular">Qty: ${Number(p.quantity)}</span>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)} &bull; Snapshot Price: ₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</div>
+        ${p.requirement_notes ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Requirement: ${escapeHtml(p.requirement_notes)}</div>` : ''}
       </div>`)
       .join('');
 
-    openModal(`Enquiry ${e.enquiry_code}`, `
-      <div class="grid-2" style="margin-bottom:14px;">
-        <div>
-          <div style="font-size:12px; color:var(--gray-500);">COMPANY &amp; CONTACT</div>
-          <div style="font-weight:700; font-size:16px;">${escapeHtml(e.company_name)}</div>
-          <div>${escapeHtml(e.contact_name)} ${e.designation ? `(${escapeHtml(e.designation)})` : ''}</div>
-          <div style="margin-top:4px;">📱 ${escapeHtml(e.mobile)}</div>
-          ${e.email ? `<div>✉️ ${escapeHtml(e.email)}</div>` : ''}
-          ${e.website ? `<div>🌐 ${escapeHtml(e.website)}</div>` : ''}
-          ${e.address ? `<div style="font-size:12.5px; color:var(--gray-600); margin-top:4px;">📍 ${escapeHtml(e.address)}</div>` : ''}
+    const fuHtml = (e.followups || []).length
+      ? e.followups.map((f) => `
+        <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span class="badge badge-blue">${escapeHtml(f.followup_type.toUpperCase())}</span>
+            <span class="badge ${f.status === 'completed' ? 'badge-green' : 'badge-amber'}">${escapeHtml(f.status.toUpperCase())}</span>
+          </div>
+          <div style="font-size:13px; margin-top:6px;">${escapeHtml(f.notes || f.outcome || 'Scheduled follow-up')}</div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">By ${escapeHtml(f.user_name || 'User')} &bull; ${escapeHtml(f.created_at)}</div>
         </div>
-        <div>
-          <div style="font-size:12px; color:var(--gray-500);">ATTRIBUTION</div>
-          <div><strong>Exhibition:</strong> ${escapeHtml(e.exhibition_name)}</div>
-          <div><strong>Salesperson:</strong> ${escapeHtml(e.salesperson_name)}</div>
-          <div><strong>Capture Method:</strong> ${escapeHtml((e.scan_method || 'manual').toUpperCase())}</div>
-          <div><strong>Captured:</strong> ${escapeHtml(e.created_at)}</div>
-          <div style="margin-top:10px;">
-            <label class="form-label">Lead Status</label>
+      `).join('')
+      : '<div style="font-size:12.5px; color:var(--text-muted);">No follow-ups logged yet.</div>';
+
+    const notesHtml = (e.notes_list || []).length
+      ? e.notes_list.map((n) => `
+        <div style="padding:8px 10px; border-left:3px solid var(--brand-600); background:var(--bg-canvas); margin-bottom:8px;">
+          <div style="font-size:13px;">${escapeHtml(n.note)}</div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escapeHtml(n.user_name || 'User')} &bull; ${escapeHtml(n.created_at)}</div>
+        </div>
+      `).join('')
+      : '<div style="font-size:12.5px; color:var(--text-muted);">No internal notes added.</div>';
+
+    const histHtml = (e.edit_history || []).length
+      ? e.edit_history.map((h) => `
+        <div style="padding:7px 0; border-bottom:1px solid var(--border-subtle); font-size:12px;">
+          <strong>${escapeHtml(h.action)}</strong> by ${escapeHtml(h.actor_name || 'System')}
+          <div class="tabular" style="font-size:11px; color:var(--text-muted);">${escapeHtml(h.created_at)}</div>
+        </div>
+      `).join('')
+      : '<div style="font-size:12.5px; color:var(--text-muted);">No edit history recorded.</div>';
+
+    openDrawer(`Enquiry ${e.enquiry_code}`, `${e.company_name} • Captured by ${e.salesperson_name}`, `
+      ${dupBanner}
+      <div class="drawer-tabs">
+        <button type="button" class="drawer-tab active" data-dtab="overview">Overview &amp; Edit</button>
+        <button type="button" class="drawer-tab" data-dtab="crm">Follow-ups (${(e.followups || []).length}) &amp; Notes (${(e.notes_list || []).length})</button>
+        <button type="button" class="drawer-tab" data-dtab="history">History</button>
+      </div>
+
+      <div id="dtab-overview">
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div>
+            <div class="form-label">Lead Status</div>
             <div style="display:flex; gap:8px;">
               <select id="detailStatusSelect" class="form-control">
                 ${['new', 'contacted', 'qualified', 'closed'].map((s) => `<option value="${s}" ${e.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
@@ -520,39 +772,191 @@
               <button type="button" class="btn btn-primary btn-sm" id="saveEnqStatusBtn">Save</button>
             </div>
           </div>
+          <div style="font-size:12.5px; color:var(--text-secondary);">
+            <div><strong>Exhibition:</strong> ${escapeHtml(e.exhibition_name)}</div>
+            <div><strong>Source:</strong> ${escapeHtml((e.scan_method || 'manual').toUpperCase())}</div>
+            <div><strong>Submitted:</strong> <span class="tabular">${escapeHtml(e.created_at)}</span></div>
+          </div>
+        </div>
+
+        <form id="editEnquiryForm" style="margin-bottom:16px; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Company Name</label>
+              <input type="text" id="edCompany" class="form-control" value="${escapeHtml(e.company_name)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Contact Person</label>
+              <input type="text" id="edContact" class="form-control" value="${escapeHtml(e.contact_name)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Mobile</label>
+              <input type="text" id="edMobile" class="form-control" value="${escapeHtml(e.mobile)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Email</label>
+              <input type="email" id="edEmail" class="form-control" value="${escapeHtml(e.email || '')}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Designation</label>
+              <input type="text" id="edDesig" class="form-control" value="${escapeHtml(e.designation || '')}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Website</label>
+              <input type="text" id="edWeb" class="form-control" value="${escapeHtml(e.website || '')}" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Address</label>
+            <input type="text" id="edAddr" class="form-control" value="${escapeHtml(e.address || '')}" />
+          </div>
+          <button type="submit" class="btn btn-secondary btn-sm" id="saveEnqDetailsBtn">Update Visitor Details</button>
+        </form>
+
+        <div style="margin-bottom:16px;">
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
+          ${prodHtml}
+        </div>
+
+        <div>
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
+          ${e.whatsapp ? `
+            <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-canvas);">
+              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                <span class="badge ${waBadgeClass(e.whatsapp.delivery_status)}">${escapeHtml(e.whatsapp.delivery_status.toUpperCase())}</span>
+                <span class="tabular" style="font-size:11.5px; color:var(--text-muted);">Mode: ${escapeHtml(e.whatsapp.mode)} &bull; ${escapeHtml(e.whatsapp.sent_at)}</span>
+              </div>
+              ${e.whatsapp.error_message ? `<div style="font-size:12px; color:var(--brand-600); margin-bottom:6px;">${escapeHtml(e.whatsapp.error_message)}</div>` : ''}
+              <div style="white-space:pre-wrap; font-size:12.5px;">${escapeHtml(e.whatsapp.message_body)}</div>
+            </div>
+          ` : '<div style="font-size:12.5px; color:var(--text-muted);">No WhatsApp message logged.</div>'}
         </div>
       </div>
 
-      ${e.notes ? `<div style="margin-bottom:14px; padding:10px; background:var(--gray-50); border-radius:8px;"><strong>Visitor Notes:</strong> ${escapeHtml(e.notes)}</div>` : ''}
+      <div id="dtab-crm" class="hidden">
+        <form id="addFollowupForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:14px;">
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label">Channel</label>
+              <select id="fuType" class="form-control">
+                <option value="call">Phone Call</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Email</option>
+                <option value="meeting">Meeting / Demo</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Status</label>
+              <select id="fuStatus" class="form-control">
+                <option value="pending">Pending</option>
+                <option value="completed">Completed</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Notes / Outcome</label>
+            <input type="text" id="fuNotes" class="form-control" placeholder="e.g. Sent revised quotation, callback scheduled..." required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Add Follow-up</button>
+        </form>
+        <div style="margin-bottom:18px;">${fuHtml}</div>
 
-      <div style="margin-bottom:14px;">
-        <div style="font-size:12px; color:var(--gray-500); font-weight:700; margin-bottom:6px;">SELECTED PRODUCTS</div>
-        ${prodHtml}
+        <form id="addNoteForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:12px;">
+          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="noteText" class="form-control" placeholder="Internal team note..." required />
+            <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+          </div>
+        </form>
+        <div>${notesHtml}</div>
       </div>
 
-      <div>
-        <div style="font-size:12px; color:var(--gray-500); font-weight:700; margin-bottom:6px;">WHATSAPP LOG</div>
-        ${e.whatsapp ? `
-          <div style="padding:10px; border:1px solid var(--red-200); border-radius:8px; background:#FFFDFD;">
-            <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-              <span class="badge ${waBadgeClass(e.whatsapp.delivery_status)}">${escapeHtml(e.whatsapp.delivery_status.toUpperCase())}</span>
-              <span style="font-size:11.5px; color:var(--gray-500);">Mode: ${escapeHtml(e.whatsapp.mode)} &bull; ${escapeHtml(e.whatsapp.sent_at)}</span>
-            </div>
-            <div style="white-space:pre-wrap; font-size:13px;">${escapeHtml(e.whatsapp.message_body)}</div>
-          </div>
-        ` : '<div style="font-size:13px; color:var(--gray-500);">No WhatsApp message recorded.</div>'}
+      <div id="dtab-history" class="hidden">
+        ${histHtml}
       </div>
     `);
 
+    document.querySelectorAll('.drawer-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        ['overview', 'crm', 'history'].forEach((k) => {
+          $(`dtab-${k}`).classList.toggle('hidden', tab.dataset.dtab !== k);
+        });
+      });
+    });
+
     $('saveEnqStatusBtn').addEventListener('click', async () => {
+      const btn = $('saveEnqStatusBtn');
+      btn.disabled = true;
       try {
         await api(`/api/enquiries/${id}/status`, {
           method: 'PATCH',
           body: JSON.stringify({ status: $('detailStatusSelect').value }),
         });
         showToast('Enquiry status updated');
-        closeModal();
+        closeDrawer();
         loadEnquiries();
+      } catch (err) {
+        showToast(err.message, true);
+        btn.disabled = false;
+      }
+    });
+
+    $('editEnquiryForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('saveEnqDetailsBtn');
+      btn.disabled = true;
+      try {
+        await api(`/api/enquiries/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            company_name: $('edCompany').value.trim(),
+            contact_name: $('edContact').value.trim(),
+            mobile: $('edMobile').value.trim(),
+            email: $('edEmail').value.trim(),
+            designation: $('edDesig').value.trim(),
+            website: $('edWeb').value.trim(),
+            address: $('edAddr').value.trim(),
+          }),
+        });
+        showToast('Visitor details saved');
+        openEnquiryDrawer(id);
+        loadEnquiries();
+      } catch (err) {
+        showToast(err.message, true);
+        btn.disabled = false;
+      }
+    });
+
+    $('addFollowupForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await api(`/api/enquiries/${id}/followups`, {
+          method: 'POST',
+          body: JSON.stringify({
+            followup_type: $('fuType').value,
+            status: $('fuStatus').value,
+            notes: $('fuNotes').value.trim(),
+          }),
+        });
+        showToast('Follow-up logged');
+        openEnquiryDrawer(id);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    $('addNoteForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await api(`/api/enquiries/${id}/notes`, {
+          method: 'POST',
+          body: JSON.stringify({ note: $('noteText').value.trim() }),
+        });
+        showToast('Internal note added');
+        openEnquiryDrawer(id);
       } catch (err) {
         showToast(err.message, true);
       }
@@ -578,33 +982,36 @@
     const tbody = $('salespeopleTableBody');
     tbody.innerHTML = filtered
       .map((sp) => {
-        const exNames = (sp.exhibitions || []).map((ex) => `<span class="badge badge-soft-red" style="margin:2px;">${escapeHtml(ex.name)}</span>`).join('') || '<span style="color:var(--gray-500);">None</span>';
+        const exNames = (sp.exhibitions || []).map((ex) => `<span class="badge badge-gray" style="margin:2px;">${escapeHtml(ex.name)}</span>`).join('') || '<span style="color:var(--text-muted);">None</span>';
         return `
           <tr>
-            <td><strong>${escapeHtml(sp.name)}</strong></td>
-            <td><code>${escapeHtml(sp.username)}</code><div style="font-size:12px; color:var(--gray-500);">${escapeHtml(sp.email)}</div></td>
-            <td>${escapeHtml(sp.phone || '-')}</td>
+            <td><strong style="color:var(--text-primary);">${escapeHtml(sp.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.phone || '')}</div></td>
+            <td><code>${escapeHtml(sp.username)}</code><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.email)}</div></td>
             <td>${exNames}</td>
-            <td><strong>${Number(sp.total_enquiries || 0)}</strong></td>
+            <td class="tabular"><strong>${Number(sp.total_enquiries || 0)}</strong> <span style="font-size:11.5px; color:var(--text-muted);">(${Number(sp.today_enquiries || 0)} today)</span></td>
+            <td class="tabular" style="font-size:12px; color:var(--text-muted);">${sp.last_login_at ? escapeHtml(sp.last_login_at.slice(0, 16)) : 'Never'}</td>
             <td><span class="badge ${sp.is_active ? 'badge-green' : 'badge-gray'}">${sp.is_active ? 'ACTIVE' : 'INACTIVE'}</span></td>
             <td>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-sm edit-sp-btn" data-id="${sp.id}">Edit</button>
-                <button type="button" class="btn btn-secondary btn-sm toggle-sp-btn" data-id="${sp.id}">${sp.is_active ? 'Deactivate' : 'Activate'}</button>
+                <button type="button" class="btn btn-secondary btn-sm perf-sp-btn" data-id="${sp.id}">Activity</button>
+                <button type="button" class="btn btn-secondary btn-sm edit-sp-btn" data-id="${sp.id}">Edit</button>
+                <button type="button" class="btn btn-outline btn-sm toggle-sp-btn" data-id="${sp.id}">${sp.is_active ? 'Deactivate' : 'Activate'}</button>
               </div>
             </td>
           </tr>
         `;
       })
-      .join('') || '<tr><td colspan="7" style="text-align:center;">No matching salespeople found.</td></tr>';
+      .join('') || '<tr><td colspan="7" class="empty-state">No matching salespeople found.</td></tr>';
 
+    document.querySelectorAll('.perf-sp-btn').forEach((b) => {
+      b.addEventListener('click', () => openSalespersonDrawer(Number(b.dataset.id)));
+    });
     document.querySelectorAll('.edit-sp-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const sp = state.salespeople.find((x) => x.id === Number(b.dataset.id));
         if (sp) openSalespersonModal(sp);
       });
     });
-
     document.querySelectorAll('.toggle-sp-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const sp = state.salespeople.find((x) => x.id === Number(b.dataset.id));
@@ -624,6 +1031,31 @@
     });
   }
 
+  async function openSalespersonDrawer(id) {
+    const data = await api(`/api/salespeople/${id}`);
+    const sp = data.salesperson;
+    const p = sp.performance || {};
+    openDrawer(sp.name, `${sp.username} • ${sp.email}`, `
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px;">
+        <div class="card"><div class="card-body" style="padding:12px;"><div class="kpi-label">Total</div><div class="kpi-value">${p.total_enquiries}</div></div></div>
+        <div class="card"><div class="card-body" style="padding:12px;"><div class="kpi-label">Today</div><div class="kpi-value">${p.today_enquiries}</div></div></div>
+        <div class="card"><div class="card-body" style="padding:12px;"><div class="kpi-label">Qualified</div><div class="kpi-value">${p.qualified_count}</div></div></div>
+      </div>
+      <div style="margin-bottom:16px; font-size:12.5px;">
+        <strong>Capture Split:</strong> QR ${p.qr_count} &bull; OCR ${p.ocr_count} &bull; Manual ${p.manual_count}<br>
+        <strong>Last Login:</strong> <span class="tabular">${escapeHtml(sp.last_login_at || 'Never')}</span>
+      </div>
+      <div style="margin-bottom:16px;">
+        <div class="form-label">Recent Enquiries</div>
+        ${(sp.recentEnquiries || []).map((e) => `<div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12.5px;"><strong>${escapeHtml(e.enquiry_code)}</strong> — ${escapeHtml(e.company_name)} (${escapeHtml(e.exhibition_name)})</div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No enquiries yet.</div>'}
+      </div>
+      <div>
+        <div class="form-label">Activity History</div>
+        ${(sp.activity || []).map((a) => `<div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px;"><strong>${escapeHtml(a.action)}</strong> <span class="tabular" style="color:var(--text-muted);">${escapeHtml(a.created_at)}</span></div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No activity logged yet.</div>'}
+      </div>
+    `);
+  }
+
   $('openNewSalespersonBtn').addEventListener('click', () => openSalespersonModal(null));
 
   function openSalespersonModal(sp) {
@@ -632,7 +1064,7 @@
     const exCheckboxes = state.exhibitions
       .map((ex) => `
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" ${assignedIds.has(ex.id) ? 'checked' : ''} style="accent-color:#DC2626;" />
+          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" ${assignedIds.has(ex.id) ? 'checked' : ''} style="accent-color:#B91C1C;" />
           <span>${escapeHtml(ex.name)} (${escapeHtml(ex.status)})</span>
         </label>
       `)
@@ -661,21 +1093,23 @@
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">${isEdit ? 'New Password (leave blank to keep existing)' : 'Password *'}</label>
+          <label class="form-label">${isEdit ? 'Reset Password (leave blank to keep existing)' : 'Password *'}</label>
           <input type="password" id="spPassword" class="form-control" ${isEdit ? '' : 'required'} />
         </div>
         <div class="form-group">
           <label class="form-label">Assign to Exhibitions</label>
-          <div style="padding:10px; border:1px solid var(--gray-200); border-radius:8px; max-height:140px; overflow-y:auto;">
-            ${exCheckboxes || '<div style="color:var(--gray-500);">No exhibitions available.</div>'}
+          <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); max-height:140px; overflow-y:auto;">
+            ${exCheckboxes || '<div style="color:var(--text-muted);">No exhibitions available.</div>'}
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">${isEdit ? 'Save Changes' : 'Create Salesperson'}</button>
+        <button type="submit" id="spSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Changes' : 'Create Salesperson'}</button>
       </form>
     `);
 
     $('spForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('spSubmitBtn');
+      btn.disabled = true;
       const exIds = Array.from(document.querySelectorAll('.sp-ex-cb:checked')).map((c) => Number(c.value));
       const payload = {
         name: $('spName').value.trim(),
@@ -698,6 +1132,7 @@
         loadSalespeople();
       } catch (err) {
         showToast(err.message, true);
+        btn.disabled = false;
       }
     });
   }
@@ -709,21 +1144,42 @@
     tbody.innerHTML = state.exhibitions
       .map((ex) => `
         <tr>
-          <td><strong>${escapeHtml(ex.name)}</strong><div style="font-size:12px; color:var(--red-700);">${escapeHtml(ex.code)}</div></td>
-          <td>${escapeHtml(ex.venue)}<div style="font-size:12px; color:var(--gray-500);">${escapeHtml(ex.city)}</div></td>
-          <td style="font-size:12.5px;">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</td>
-          <td>${Number(ex.salesperson_count || 0)} reps</td>
-          <td><strong>${Number(ex.enquiry_count || 0)}</strong></td>
-          <td><span class="badge ${ex.status === 'active' ? 'badge-green' : 'badge-soft-red'}">${escapeHtml(ex.status.toUpperCase())}</span></td>
-          <td><button type="button" class="btn btn-outline btn-sm edit-ex-btn" data-id="${ex.id}">Edit</button></td>
+          <td><strong style="color:var(--text-primary);">${escapeHtml(ex.name)}</strong><div style="font-size:12px; color:var(--brand-600);">${escapeHtml(ex.code)}</div></td>
+          <td>${escapeHtml(ex.venue)}<div style="font-size:12px; color:var(--text-muted);">${[ex.city, ex.country, ex.hall_stall].filter(Boolean).map(escapeHtml).join(' • ')}</div></td>
+          <td class="tabular" style="font-size:12px;">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</td>
+          <td class="tabular">${Number(ex.salesperson_count || 0)} reps</td>
+          <td class="tabular"><strong>${Number(ex.enquiry_count || 0)}</strong></td>
+          <td><span class="badge ${ex.status === 'active' ? 'badge-green' : (ex.status === 'cancelled' ? 'badge-soft-red' : 'badge-gray')}">${escapeHtml(ex.status.toUpperCase())}</span></td>
+          <td>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm edit-ex-btn" data-id="${ex.id}">Edit</button>
+              <button type="button" class="btn btn-outline btn-sm arch-ex-btn" data-id="${ex.id}">Archive</button>
+            </div>
+          </td>
         </tr>
       `)
-      .join('');
+      .join('') || '<tr><td colspan="7" class="empty-state">No exhibitions created yet.</td></tr>';
 
     document.querySelectorAll('.edit-ex-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const ex = state.exhibitions.find((x) => x.id === Number(b.dataset.id));
         if (ex) openExhibitionModal(ex);
+      });
+    });
+    document.querySelectorAll('.arch-ex-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const ex = state.exhibitions.find((x) => x.id === Number(b.dataset.id));
+        if (!ex) return;
+        confirmAction(
+          'Archive Exhibition',
+          `Archive "${ex.name}"? Historical enquiries will remain preserved in reports.`,
+          'Archive',
+          async () => {
+            await api(`/api/exhibitions/${ex.id}/archive`, { method: 'PATCH' });
+            showToast('Exhibition archived');
+            loadExhibitions();
+          }
+        );
       });
     });
   }
@@ -736,7 +1192,7 @@
     const spChecks = state.salespeople
       .map((sp) => `
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} style="accent-color:#DC2626;" />
+          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} style="accent-color:#B91C1C;" />
           <span>${escapeHtml(sp.name)} (${escapeHtml(sp.username)})</span>
         </label>
       `)
@@ -756,12 +1212,22 @@
         </div>
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">Venue / Stall <span class="req">*</span></label>
+            <label class="form-label">Venue <span class="req">*</span></label>
             <input type="text" id="exVenue" class="form-control" value="${escapeHtml(ex?.venue || '')}" required />
           </div>
           <div class="form-group">
+            <label class="form-label">Hall / Stall</label>
+            <input type="text" id="exHall" class="form-control" value="${escapeHtml(ex?.hall_stall || '')}" placeholder="e.g. Hall 4, Booth B-12" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
             <label class="form-label">City</label>
             <input type="text" id="exCity" class="form-control" value="${escapeHtml(ex?.city || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Country</label>
+            <input type="text" id="exCountry" class="form-control" value="${escapeHtml(ex?.country || 'India')}" />
           </div>
         </div>
         <div class="grid-2">
@@ -777,25 +1243,33 @@
         <div class="form-group">
           <label class="form-label">Status</label>
           <select id="exStatus" class="form-control">
-            ${['active', 'upcoming', 'completed'].map((s) => `<option value="${s}" ${ex?.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+            ${['active', 'upcoming', 'completed', 'cancelled'].map((s) => `<option value="${s}" ${ex?.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Assign Salespeople</label>
-          <div style="padding:10px; border:1px solid var(--gray-200); border-radius:8px; max-height:130px; overflow-y:auto;">${spChecks}</div>
+          <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); max-height:130px; overflow-y:auto;">${spChecks}</div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">${isEdit ? 'Update Exhibition' : 'Create Exhibition'}</button>
+        <button type="submit" id="exSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Update Exhibition' : 'Create Exhibition'}</button>
       </form>
     `);
 
     $('exForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      if ($('exStart').value > $('exEnd').value) {
+        showToast('Start date must be on or before end date', true);
+        return;
+      }
+      const btn = $('exSubmitBtn');
+      btn.disabled = true;
       const spIds = Array.from(document.querySelectorAll('.ex-sp-cb:checked')).map((c) => Number(c.value));
       const payload = {
         name: $('exName').value.trim(),
         code: $('exCode').value.trim(),
         venue: $('exVenue').value.trim(),
+        hall_stall: $('exHall').value.trim(),
         city: $('exCity').value.trim(),
+        country: $('exCountry').value.trim(),
         start_date: $('exStart').value,
         end_date: $('exEnd').value,
         status: $('exStatus').value,
@@ -809,6 +1283,7 @@
         loadExhibitions();
       } catch (err) {
         showToast(err.message, true);
+        btn.disabled = false;
       }
     });
   }
@@ -837,20 +1312,20 @@
     $('productsTableBody').innerHTML = list
       .map((p) => `
         <tr>
-          <td><img src="${safeImgUrl(p.image_url)}" alt="" style="width:56px; height:42px; object-fit:cover; border-radius:6px; border:1px solid var(--red-100);" /></td>
-          <td><strong>${escapeHtml(p.name)}</strong><div style="font-size:12px; color:var(--gray-500);">SKU: ${escapeHtml(p.sku)}</div></td>
-          <td><span class="badge badge-soft-red">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
-          <td>₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</td>
+          <td><img src="${safeImgUrl(p.image_url)}" alt="" style="width:52px; height:38px; object-fit:cover; border-radius:4px; border:1px solid var(--border-subtle);" /></td>
+          <td><strong style="color:var(--text-primary);">${escapeHtml(p.name)}</strong><div class="tabular" style="font-size:12px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)}</div></td>
+          <td><span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
+          <td class="tabular">₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</td>
           <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'ACTIVE' : 'ARCHIVED'}</span></td>
           <td>
             <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-outline btn-sm edit-prod-btn" data-id="${p.id}">Edit</button>
-              <button type="button" class="btn btn-secondary btn-sm del-prod-btn" data-id="${p.id}">Remove</button>
+              <button type="button" class="btn btn-secondary btn-sm edit-prod-btn" data-id="${p.id}">Edit</button>
+              <button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>
             </div>
           </td>
         </tr>
       `)
-      .join('') || '<tr><td colspan="6" style="text-align:center;">No products found.</td></tr>';
+      .join('') || '<tr><td colspan="6" class="empty-state">No products found.</td></tr>';
 
     document.querySelectorAll('.edit-prod-btn').forEach((b) => {
       b.addEventListener('click', () => {
@@ -865,11 +1340,11 @@
         if (!prod) return;
         confirmAction(
           'Remove Product',
-          `Remove "${prod.name}" from the catalog? (Products linked to existing enquiries will be archived.)`,
+          `Remove "${prod.name}" from the catalog? (Products linked to existing enquiries will be archived while preserving snapshots.)`,
           'Remove',
           async () => {
             const res = await api(`/api/products/${prod.id}`, { method: 'DELETE' });
-            showToast(res.message || 'Product removed from catalog');
+            showToast(res.message || 'Product removed');
             loadProductsAndCategories();
           }
         );
@@ -917,15 +1392,15 @@
         <div class="form-group">
           <label class="form-label">Upload Product Image (JPG, PNG, WEBP)</label>
           <input type="file" id="pImageFile" accept="image/jpeg,image/png,image/webp,image/gif" class="form-control" />
-          <img id="pImagePreview" src="${prod?.image_url ? safeImgUrl(prod.image_url) : ''}" class="${prod?.image_url ? '' : 'hidden'}" style="margin-top:8px; height:72px; border-radius:8px; border:1px solid var(--red-100);" alt="Preview" />
+          <img id="pImagePreview" src="${prod?.image_url ? safeImgUrl(prod.image_url) : ''}" class="${prod?.image_url ? '' : 'hidden'}" style="margin-top:8px; height:64px; border-radius:6px; border:1px solid var(--border-subtle);" alt="Preview" />
         </div>
         <div class="form-group">
-          <label style="display:flex; align-items:center; gap:8px; font-size:13.5px;">
-            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} style="accent-color:#DC2626;" />
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} style="accent-color:#B91C1C;" />
             <span>Active in Salesperson Catalog</span>
           </label>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">${isEdit ? 'Save Product' : 'Add Product to Catalog'}</button>
+        <button type="submit" id="prodSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Product' : 'Add Product to Catalog'}</button>
       </form>
     `);
 
@@ -942,6 +1417,8 @@
 
     $('prodForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('prodSubmitBtn');
+      btn.disabled = true;
       const fd = new FormData();
       fd.append('name', $('pName').value.trim());
       fd.append('sku', $('pSku').value.trim());
@@ -961,6 +1438,7 @@
         loadProductsAndCategories();
       } catch (err) {
         showToast(err.message, true);
+        btn.disabled = false;
       }
     });
   }
@@ -969,12 +1447,12 @@
     $('categoriesTableBody').innerHTML = state.categories
       .map((c) => `
         <tr>
-          <td><strong>${escapeHtml(c.name)}</strong></td>
+          <td><strong style="color:var(--text-primary);">${escapeHtml(c.name)}</strong></td>
           <td>${escapeHtml(c.description || '-')}</td>
-          <td>${Number(c.product_count || 0)}</td>
+          <td class="tabular">${Number(c.product_count || 0)}</td>
           <td>
-            <button type="button" class="btn btn-outline btn-sm edit-cat-btn" data-id="${c.id}">Edit</button>
-            <button type="button" class="btn btn-secondary btn-sm del-cat-btn" data-id="${c.id}">Delete</button>
+            <button type="button" class="btn btn-secondary btn-sm edit-cat-btn" data-id="${c.id}">Edit</button>
+            <button type="button" class="btn btn-outline btn-sm del-cat-btn" data-id="${c.id}">Delete</button>
           </td>
         </tr>
       `)
@@ -1019,12 +1497,14 @@
           <label class="form-label">Description</label>
           <textarea id="catDesc" class="form-control" rows="2">${escapeHtml(cat?.description || '')}</textarea>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Save Category</button>
+        <button type="submit" id="catSubmitBtn" class="btn btn-primary btn-block">Save Category</button>
       </form>
     `);
 
     $('catForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('catSubmitBtn');
+      btn.disabled = true;
       const payload = { name: $('catName').value.trim(), description: $('catDesc').value.trim() };
       try {
         if (isEdit) await api(`/api/categories/${cat.id}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -1034,6 +1514,7 @@
         loadProductsAndCategories();
       } catch (err) {
         showToast(err.message, true);
+        btn.disabled = false;
       }
     });
   }
@@ -1049,14 +1530,29 @@
   });
 
   async function loadWhatsAppCenter() {
+    const waParams = new URLSearchParams({
+      page: String(state.waPage),
+      limit: String(state.waLimit),
+    });
+    if ($('waLogStatusFilter').value) {
+      waParams.set('status', $('waLogStatusFilter').value);
+    }
     const [tplRes, logRes, setRes] = await Promise.all([
       api('/api/whatsapp/templates'),
-      api(`/api/whatsapp/logs${$('waLogStatusFilter').value ? '?status=' + $('waLogStatusFilter').value : ''}`),
+      api(`/api/whatsapp/logs?${waParams.toString()}`),
       api('/api/whatsapp/settings'),
     ]);
 
     state.templates = tplRes.templates || [];
     state.waLogs = logRes.logs || [];
+    const waPg = logRes.pagination || { page: 1, totalPages: 1, total: state.waLogs.length };
+    state.waPage = waPg.page;
+    state.waTotalPages = waPg.totalPages;
+    if ($('waPaginationInfo')) {
+      $('waPaginationInfo').textContent = `Page ${waPg.page} of ${waPg.totalPages} (${waPg.total} logs)`;
+      $('waPrevPageBtn').disabled = waPg.page <= 1;
+      $('waNextPageBtn').disabled = waPg.page >= waPg.totalPages;
+    }
 
     $('waTemplatesGrid').innerHTML = state.templates
       .map((t) => `
@@ -1064,18 +1560,18 @@
           <div class="card-header">
             <div>
               <strong>${escapeHtml(t.name)}</strong>
-              <div style="font-size:11.5px; color:var(--gray-500);">Meta Code: <code>${escapeHtml(t.meta_template_name)}</code></div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Meta Code: <code>${escapeHtml(t.meta_template_name)}</code></div>
             </div>
             <div style="display:flex; gap:6px;">
               ${t.is_default ? '<span class="badge badge-red">DEFAULT</span>' : ''}
-              <span class="badge badge-green">${escapeHtml(t.approval_status.toUpperCase())}</span>
+              <span class="badge ${t.approval_status === 'approved' ? 'badge-green' : 'badge-amber'}">${escapeHtml(t.approval_status.toUpperCase())}</span>
             </div>
           </div>
           <div class="card-body">
-            <div style="white-space:pre-wrap; font-size:13px; background:var(--red-50); padding:12px; border-radius:8px; border:1px solid var(--red-100); margin-bottom:12px;">${escapeHtml(t.body)}</div>
+            <div style="white-space:pre-wrap; font-size:12.5px; background:var(--bg-canvas); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle); margin-bottom:12px;">${escapeHtml(t.body)}</div>
             <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-outline btn-sm edit-tpl-btn" data-id="${t.id}">Edit Template</button>
-              ${!t.is_default ? `<button type="button" class="btn btn-secondary btn-sm set-default-tpl-btn" data-id="${t.id}">Set Default</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm edit-tpl-btn" data-id="${t.id}">Edit Template</button>
+              ${!t.is_default ? `<button type="button" class="btn btn-outline btn-sm set-default-tpl-btn" data-id="${t.id}">Set Default</button>` : ''}
             </div>
           </div>
         </div>
@@ -1103,33 +1599,36 @@
     $('waLogsTableBody').innerHTML = state.waLogs
       .map((l) => `
         <tr>
-          <td><strong>${escapeHtml(l.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--gray-500);">${escapeHtml(l.company_name)}</div></td>
-          <td><strong>${escapeHtml(l.recipient_name)}</strong><div style="font-size:12px;">${escapeHtml(l.recipient_phone)}</div></td>
+          <td class="tabular"><strong>${escapeHtml(l.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(l.company_name)}</div></td>
+          <td><strong>${escapeHtml(l.recipient_name)}</strong><div class="tabular" style="font-size:12px;">${escapeHtml(l.recipient_phone)}</div></td>
           <td style="max-width:340px;">
-            <div style="font-size:11.5px; color:var(--red-700); font-weight:700;">${escapeHtml(l.template_name || 'Default')}</div>
-            <div style="font-size:12px; color:var(--gray-700); white-space:pre-wrap;">${escapeHtml(l.message_body.slice(0, 140))}${l.message_body.length > 140 ? '...' : ''}</div>
+            <div style="font-size:11.5px; color:var(--brand-700); font-weight:600;">${escapeHtml(l.template_name || 'Default')}</div>
+            <div style="font-size:12px; color:var(--text-secondary); white-space:pre-wrap;">${escapeHtml(l.message_body.slice(0, 140))}${l.message_body.length > 140 ? '...' : ''}</div>
           </td>
           <td><span class="badge badge-gray">${escapeHtml(l.mode.toUpperCase())}</span></td>
           <td><span class="badge ${waBadgeClass(l.delivery_status)}">${escapeHtml(l.delivery_status.toUpperCase())}</span></td>
-          <td style="font-size:12px;">${escapeHtml((l.sent_at || '').slice(0, 16))}</td>
+          <td class="tabular" style="font-size:12px;">${escapeHtml((l.sent_at || '').slice(0, 16))}</td>
           <td>
-            <div style="display:flex; gap:4px;">
-              <button type="button" class="btn btn-outline btn-sm wa-sim-btn" data-id="${l.id}" data-st="delivered">Delivered</button>
-              <button type="button" class="btn btn-primary btn-sm wa-sim-btn" data-id="${l.id}" data-st="read">Read</button>
-            </div>
+            ${l.error_message ? `<div style="font-size:11.5px; color:var(--brand-600); margin-bottom:4px;">${escapeHtml(l.error_message)}</div>` : ''}
+            ${l.delivery_status === 'failed'
+              ? `<button type="button" class="btn btn-primary btn-sm wa-retry-btn" data-id="${l.id}">Retry Send</button>`
+              : `<span class="tabular" style="font-size:11.5px; color:var(--text-muted);">${l.retry_count ? `Retries: ${Number(l.retry_count)}` : '—'}</span>`}
           </td>
         </tr>
       `)
-      .join('') || '<tr><td colspan="7" style="text-align:center;">No WhatsApp messages logged yet.</td></tr>';
+      .join('') || '<tr><td colspan="7" class="empty-state">No WhatsApp messages logged yet.</td></tr>';
 
-    document.querySelectorAll('.wa-sim-btn').forEach((b) => {
+    document.querySelectorAll('.wa-retry-btn').forEach((b) => {
       b.addEventListener('click', async () => {
-        await api(`/api/whatsapp/logs/${b.dataset.id}/status`, {
-          method: 'POST',
-          body: JSON.stringify({ status: b.dataset.st }),
-        });
-        showToast(`Status updated to ${b.dataset.st.toUpperCase()}`);
-        loadWhatsAppCenter();
+        b.disabled = true;
+        try {
+          const res = await api(`/api/whatsapp/logs/${b.dataset.id}/retry`, { method: 'POST' });
+          showToast(`Retry status: ${res.log.delivery_status.toUpperCase()}`);
+          loadWhatsAppCenter();
+        } catch (err) {
+          showToast(err.message, true);
+          b.disabled = false;
+        }
       });
     });
 
@@ -1138,16 +1637,51 @@
     $('setWaMode').value = s.whatsapp_mode || 'sandbox';
     $('setWaPhoneId').value = s.whatsapp_phone_number_id || '';
     $('setWaAutoSend').value = s.whatsapp_auto_send || 'true';
+
+    const ps = setRes.providerStatus || {};
+    const badge = $('waProviderStatusBadge');
+    if (ps.configuredMode === 'cloud' && ps.cloudCredentialsReady) {
+      badge.className = 'badge badge-green';
+      badge.textContent = 'Cloud API Ready';
+    } else if (ps.configuredMode === 'cloud') {
+      badge.className = 'badge badge-soft-red';
+      badge.textContent = 'Cloud API Missing Credentials';
+    } else {
+      badge.className = 'badge badge-amber';
+      badge.textContent = 'Local Queue Mode';
+    }
   }
 
-  $('waLogStatusFilter').addEventListener('change', loadWhatsAppCenter);
-
+  $('waLogStatusFilter').addEventListener('change', () => {
+    state.waPage = 1;
+    loadWhatsAppCenter();
+  });
+  $('waPrevPageBtn').addEventListener('click', () => {
+    if (state.waPage > 1) {
+      state.waPage -= 1;
+      loadWhatsAppCenter();
+    }
+  });
+  $('waNextPageBtn').addEventListener('click', () => {
+    if (state.waPage < state.waTotalPages) {
+      state.waPage += 1;
+      loadWhatsAppCenter();
+    }
+  });
   $('openNewTemplateBtn').addEventListener('click', () => openTemplateModal(null));
 
   function openTemplateModal(tpl) {
     const isEdit = !!tpl;
-    const vars = ['[Customer Name]', '[Company Name]', '[Exhibition Name]', '[Enquiry ID]', '[Products]', '[Salesperson Name]'];
-    const defaultBody = tpl?.body || 'Hello [Customer Name],\n\nThank you for visiting [Company Name] at [Exhibition Name].\n\nWe appreciate your interest in our products. Our team will contact you shortly.\n\nRegards,\n[Company Name]';
+    const vars = [
+      ['{{customer_name}}', 'Customer Name'],
+      ['{{company_name}}', 'Company Name'],
+      ['{{exhibition_name}}', 'Exhibition Name'],
+      ['{{enquiry_id}}', 'Enquiry ID'],
+      ['{{products}}', 'Products'],
+      ['{{salesperson_name}}', 'Salesperson'],
+      ['[Enquiry ID]', 'Legacy Enquiry ID'],
+    ];
+    const defaultBody = tpl?.body || 'Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products ({{products}}). Your Enquiry ID is {{enquiry_id}}.\n\nRegards,\n{{company_name}}';
 
     openModal(isEdit ? `Edit Template: ${tpl.name}` : 'Create WhatsApp Template', `
       <form id="tplForm">
@@ -1161,9 +1695,17 @@
             <input type="text" id="tplMeta" class="form-control" value="${escapeHtml(tpl?.meta_template_name || '')}" placeholder="e.g. exhibition_welcome" />
           </div>
         </div>
-        <div class="form-group">
-          <label class="form-label">Click to Insert Dynamic Variables</label>
-          <div>${vars.map((v) => `<span class="var-chip" data-var="${v}">${v}</span>`).join('')}</div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label">Approval Status</label>
+            <select id="tplApproval" class="form-control">
+              ${['approved', 'pending', 'rejected'].map((s) => `<option value="${s}" ${(tpl?.approval_status || 'approved') === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Click to Insert Variables</label>
+            <div>${vars.map(([v]) => `<span class="var-chip" data-var="${v}">${v}</span>`).join('')}</div>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">Message Body <span class="req">*</span></label>
@@ -1174,22 +1716,28 @@
           <div class="wa-live-bubble" id="tplLivePreview"></div>
         </div>
         <div class="form-group">
-          <label style="display:flex; align-items:center; gap:8px; font-size:13.5px;">
-            <input type="checkbox" id="tplDefault" ${tpl?.is_default ? 'checked' : ''} style="accent-color:#DC2626;" />
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+            <input type="checkbox" id="tplDefault" ${tpl?.is_default ? 'checked' : ''} style="accent-color:#B91C1C;" />
             <span>Set as Default Auto-Send Template</span>
           </label>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">${isEdit ? 'Save Template' : 'Create Template'}</button>
+        <button type="submit" id="tplSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Template' : 'Create Template'}</button>
       </form>
     `);
 
     const updateLivePreview = () => {
       const sample = $('tplBody').value
+        .split('{{customer_name}}').join('Rajesh Verma')
         .split('[Customer Name]').join('Rajesh Verma')
+        .split('{{company_name}}').join($('companyBrandLabel').textContent || 'Apex Industrial Solutions')
         .split('[Company Name]').join($('companyBrandLabel').textContent || 'Apex Industrial Solutions')
+        .split('{{exhibition_name}}').join('IND-TECH Expo 2026')
         .split('[Exhibition Name]').join('IND-TECH Expo 2026')
+        .split('{{enquiry_id}}').join('ENQ-2026-1099')
         .split('[Enquiry ID]').join('ENQ-2026-1099')
+        .split('{{products}}').join('ProPLC X500, SmartTouch HMI')
         .split('[Products]').join('ProPLC X500, SmartTouch HMI')
+        .split('{{salesperson_name}}').join('Rahul Sharma')
         .split('[Salesperson Name]').join('Rahul Sharma');
       $('tplLivePreview').textContent = sample;
     };
@@ -1208,9 +1756,12 @@
 
     $('tplForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const btn = $('tplSubmitBtn');
+      btn.disabled = true;
       const payload = {
         name: $('tplName').value.trim(),
         meta_template_name: $('tplMeta').value.trim(),
+        approval_status: $('tplApproval').value,
         body: $('tplBody').value.trim(),
         is_default: $('tplDefault').checked,
       };
@@ -1222,12 +1773,15 @@
         loadWhatsAppCenter();
       } catch (err) {
         showToast(err.message, true);
+        btn.disabled = false;
       }
     });
   }
 
   $('waSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const btn = $('saveWaSettingsBtn');
+    btn.disabled = true;
     try {
       await api('/api/whatsapp/settings', {
         method: 'PUT',
@@ -1240,8 +1794,11 @@
       });
       $('companyBrandLabel').textContent = $('setCompanyName').value.trim();
       showToast('WhatsApp & brand settings saved');
+      loadWhatsAppCenter();
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -1256,16 +1813,19 @@
     const data = await api(`/api/reports/analytics${qs ? '?' + qs : ''}`);
 
     $('repSalesTableBody').innerHTML = (data.bySalesperson || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td><strong>${Number(r.enquiry_count)}</strong></td><td>${Number(r.qr_count || 0)}</td><td>${Number(r.ocr_count || 0)}</td><td>${Number(r.manual_count || 0)}</td></tr>`)
+      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td><td class="tabular">${Number(r.qr_count || 0)}</td><td class="tabular">${Number(r.ocr_count || 0)}</td><td class="tabular">${Number(r.manual_count || 0)}</td></tr>`)
       .join('');
 
     $('repExTableBody').innerHTML = (data.byExhibition || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.city)}</td><td>${Number(r.active_reps || 0)}</td><td><strong>${Number(r.enquiry_count)}</strong></td></tr>`)
+      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.city)}</td><td class="tabular">${Number(r.active_reps || 0)}</td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td></tr>`)
       .join('');
 
     $('repProdTableBody').innerHTML = (data.byProduct || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.category_name)}</td><td><strong>${Number(r.enquiry_count)}</strong></td><td>${Number(r.total_quantity)}</td></tr>`)
+      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.category_name)}</td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td><td class="tabular">${Number(r.total_quantity)}</td></tr>`)
       .join('');
+
+    const fu = data.followupSummary || { total: 0, pending: 0, completed: 0 };
+    $('repFollowupSummary').innerHTML = `<strong>Follow-ups:</strong> Total ${fu.total} &bull; Pending ${fu.pending} &bull; Completed ${fu.completed}`;
 
     renderBars(
       $('repDailyBars'),
@@ -1280,7 +1840,12 @@
 
   $('applyReportFilterBtn').addEventListener('click', loadReports);
   $('exportAnalyticsExcelBtn').addEventListener('click', () => {
-    downloadExcel('/api/reports/export/excel', `exhibition-analytics-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const params = new URLSearchParams();
+    if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);
+    if ($('repDateFrom').value) params.set('dateFrom', $('repDateFrom').value);
+    if ($('repDateTo').value) params.set('dateTo', $('repDateTo').value);
+    const qs = params.toString();
+    downloadFile(`/api/reports/export/excel${qs ? '?' + qs : ''}`, `exhibition-analytics-${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
   bootstrap();
