@@ -93,7 +93,14 @@
     if (!(options.body instanceof FormData) && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
-    const resp = await fetch(path, { ...options, headers });
+    let resp;
+    try {
+      resp = await fetch(path, { ...options, headers });
+    } catch (netErr) {
+      const err = new Error('No connection. Your entries are kept on this phone. Check the network and try again.');
+      err.offline = true;
+      throw err;
+    }
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 401 && state.token && !path.includes('/api/auth/login')) {
       saveStoredToken('', true);
