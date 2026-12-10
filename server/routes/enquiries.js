@@ -163,6 +163,8 @@ async function hydrateEnquiries(rows) {
 
   for (const row of rows) {
     row.products = productsByEnq.get(row.id) || [];
+    row.products_total_quantity = row.products.reduce((sum, p) => sum + Number(p.quantity || 0), 0);
+    row.products_total_value = row.products.reduce((sum, p) => sum + Number(p.unit_price || 0) * Number(p.quantity || 0), 0);
     row.whatsapp = latestWaByEnq.get(row.id) || null;
     row.followup_count = fuMap.get(row.id) || 0;
     row.note_count = noteMap.get(row.id) || 0;
@@ -481,6 +483,93 @@ router.put('/:id', requireAuth, async (req, res) => {
       details: changedFields,
       ipAddress: req.ip || '',
     });
+
+    const refreshed = await authorizeEnquiryAccess(id, req.user);
+    await hydrateEnquiries([refreshed.row]);
+    res.json({ enquiry: refreshed.row });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Replace the product lines on an enquiry: add, remove, change quantity or requirement notes.
+router.put('/:id/products', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid enquiry ID' });
+    }
+    const access = await authorizeEnquiryAccess(id, req.user);
+    if (access.error) return res.status(access.status).json({ error: access.error });
+
+    const items = Array.isArray(req.body?.products) ? req.body.products : null;
+    if (!items) return res.status(400).json({ error: 'products must be a list' });
+    if (items.length === 0) return res.status(400).json({ error: 'An enquiry needs at least one product' });
+    if (items.length > 50) return res.status(400).json({ error: 'Too many products on one enquiry (max 50)' });
+
+    const seen = new Set();
+    const lines = [];
+    for (const item of items) {
+      const prodId = Number(item?.product_id ?? item?.id);
+      const qty = Number(item?.quantity ?? 1);
+      const notes = String(item?.requirement_notes ?? '').trim();
+      if (!Number.isInteger(prodId) || prodId <= 0) {
+        return res.status(400).json({ error: 'Invalid product ID' });
+      }
+      if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+        return res.status(400).json({ error: 'Quantity must be a whole number between 1 and 100000' });
+      }
+      if (notes.length > 500) {
+        return res.status(400).json({ error: 'Requirement notes are too long (max 500 characters)' });
+      }
+      if (seen.has(prodId)) {
+        return res.status(400).json({ error: 'The same product appears twice; change its quantity instead' });
+      }
+      seen.add(prodId);
+      const prod = await db.get(
+        `SELECT p.id, p.name, p.sku, p.unit_price, p.unit_label, p.is_active, COALESCE(c.name, '') AS category_name
+         FROM products p LEFT JOIN categories c ON c.id = p.category_id
+         WHERE p.id = ?`,
+        [prodId]
+      );
+      if (!prod) return res.status(400).json({ error: `Product ${prodId} does not exist` });
+      if (!prod.is_active) return res.status(400).json({ error: `${prod.name} is archived and cannot be added` });
+      lines.push({ prodId, qty, notes, prod });
+    }
+
+    const before = await db.query(
+      'SELECT product_id, quantity, requirement_notes FROM enquiry_products WHERE enquiry_id = ? ORDER BY id',
+      [id]
+    );
+    const beforeLines = before.map((b) => ({ product_id: Number(b.product_id), quantity: Number(b.quantity), requirement_notes: b.requirement_notes || '' }));
+    const afterLines = lines.map((l) => ({ product_id: l.prodId, quantity: l.qty, requirement_notes: l.notes }));
+
+    if (JSON.stringify(beforeLines) !== JSON.stringify(afterLines)) {
+      await db.transaction(async () => {
+        await db.run('DELETE FROM enquiry_products WHERE enquiry_id = ?', [id]);
+        for (const l of lines) {
+          await db.run(
+            `INSERT INTO enquiry_products (
+              enquiry_id, product_id, product_name, sku, unit_price, unit_label, category_name, quantity, requirement_notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              id, l.prodId, l.prod.name || '', l.prod.sku || '', Number(l.prod.unit_price || 0),
+              l.prod.unit_label || 'Unit', l.prod.category_name || '', l.qty, l.notes,
+            ]
+          );
+        }
+        const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+        await db.run('UPDATE enquiries SET updated_at = ? WHERE id = ?', [nowStr, id]);
+      });
+      await logActivity({
+        actorUserId: req.user.id,
+        entityType: 'enquiry',
+        entityId: id,
+        action: 'enquiry.products.update',
+        details: { products: { from: beforeLines, to: afterLines } },
+        ipAddress: req.ip || '',
+      });
+    }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);
     await hydrateEnquiries([refreshed.row]);

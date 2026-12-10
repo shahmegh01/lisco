@@ -746,6 +746,166 @@
     downloadFile(`/api/enquiries/export/csv${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.csv`);
   });
 
+
+  // ---- Product lines on an enquiry: add, remove, change quantity ----
+  function productLineEditorHtml(lines) {
+    const chosen = new Set(lines.map((l) => Number(l.product_id)));
+    const options = state.products
+      .filter((p) => p.is_active && !chosen.has(Number(p.id)))
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.name)}${p.sku ? ` (${escapeHtml(p.sku)})` : ''}</option>`)
+      .join('');
+    return `
+      <form id="prodLinesForm" novalidate>
+        <div id="prodLinesError" class="alert-error hidden" role="alert"></div>
+        <div id="prodLinesList">
+          ${lines.length ? lines.map((l, i) => `
+            <div class="prod-line" data-idx="${i}">
+              <div class="prod-line-main">
+                <div class="prod-line-name">${escapeHtml(l.product_name)}</div>
+                <div class="prod-line-meta">${escapeHtml(l.sku || '')} &middot; &#8377;${Number(l.unit_price || 0).toLocaleString()} / ${escapeHtml(l.unit_label || 'Unit')}</div>
+                <input type="text" class="form-control prod-line-notes" data-idx="${i}" value="${escapeHtml(l.requirement_notes || '')}" placeholder="Requirement note (optional)" aria-label="Requirement note for ${escapeHtml(l.product_name)}" />
+              </div>
+              <div class="prod-line-side">
+                <label class="prod-line-qty-label" for="prodQty${i}">Qty</label>
+                <input type="number" id="prodQty${i}" class="form-control prod-line-qty" data-idx="${i}" min="1" max="100000" step="1" value="${Number(l.quantity)}" />
+                <button type="button" class="btn btn-outline btn-sm prod-line-remove" data-idx="${i}">Remove</button>
+              </div>
+            </div>`).join('') : '<div class="cell-empty">No products on this enquiry yet. Add one below.</div>'}
+        </div>
+        <div class="prod-add-row">
+          <select id="prodAddSelect" class="form-control" aria-label="Product to add">${options || '<option value="">No more products in the catalog</option>'}</select>
+          <input type="number" id="prodAddQty" class="form-control" min="1" max="100000" step="1" value="1" aria-label="Quantity to add" />
+          <button type="button" class="btn btn-secondary btn-sm" id="prodAddBtn">Add</button>
+        </div>
+        <div class="prod-total" id="prodLinesTotal"></div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button type="submit" class="btn btn-primary btn-sm" id="saveProdLinesBtn">Save products</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="cancelProdLinesBtn">Cancel</button>
+        </div>
+      </form>`;
+  }
+
+  function productLinesTotalText(lines) {
+    const qty = lines.reduce((sum, l) => sum + Number(l.quantity || 0), 0);
+    const value = lines.reduce((sum, l) => sum + Number(l.unit_price || 0) * Number(l.quantity || 0), 0);
+    return `${lines.length} product${lines.length === 1 ? '' : 's'} &middot; ${qty} units &middot; &#8377;${value.toLocaleString()} catalog value`;
+  }
+
+  function openProductLineEditor(en) {
+    const section = $('drawerProductsSection');
+    if (!section) return;
+    const lines = (en.products || []).map((p) => ({
+      product_id: Number(p.product_id),
+      product_name: p.product_name,
+      sku: p.sku,
+      unit_price: Number(p.unit_price || 0),
+      unit_label: p.unit_label,
+      quantity: Number(p.quantity),
+      requirement_notes: p.requirement_notes || '',
+    }));
+
+    const render = () => {
+      section.innerHTML = `
+        <div class="section-head"><span>Edit products</span></div>
+        ${productLineEditorHtml(lines)}`;
+      $('prodLinesTotal').innerHTML = productLinesTotalText(lines);
+
+      $('prodLinesList').addEventListener('input', (ev) => {
+        const qty = ev.target.closest('.prod-line-qty');
+        if (qty) {
+          const line = lines[Number(qty.dataset.idx)];
+          const v = Number(qty.value);
+          if (line && Number.isInteger(v) && v >= 1) line.quantity = v;
+          $('prodLinesTotal').innerHTML = productLinesTotalText(lines);
+        }
+        const notes = ev.target.closest('.prod-line-notes');
+        if (notes) {
+          const line = lines[Number(notes.dataset.idx)];
+          if (line) line.requirement_notes = notes.value;
+        }
+      });
+
+      $('prodLinesList').addEventListener('click', (ev) => {
+        const btn = ev.target.closest('.prod-line-remove');
+        if (!btn) return;
+        lines.splice(Number(btn.dataset.idx), 1);
+        render();
+      });
+
+      $('prodAddBtn').addEventListener('click', () => {
+        const errBox = $('prodLinesError');
+        errBox.classList.add('hidden');
+        const prodId = Number($('prodAddSelect').value);
+        const qty = Number($('prodAddQty').value);
+        const prod = state.products.find((p) => Number(p.id) === prodId);
+        if (!prod) {
+          errBox.textContent = 'Pick a product from the list first.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+          errBox.textContent = 'Quantity must be a whole number between 1 and 100000.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        lines.push({
+          product_id: prodId,
+          product_name: prod.name,
+          sku: prod.sku,
+          unit_price: Number(prod.unit_price || 0),
+          unit_label: prod.unit_label || 'Unit',
+          quantity: qty,
+          requirement_notes: '',
+        });
+        render();
+      });
+
+      $('cancelProdLinesBtn').addEventListener('click', () => openEnquiryDrawer(en.id));
+
+      $('prodLinesForm').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const errBox = $('prodLinesError');
+        errBox.classList.add('hidden');
+        if (!lines.length) {
+          errBox.textContent = 'An enquiry needs at least one product.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const bad = lines.find((l) => !Number.isInteger(Number(l.quantity)) || Number(l.quantity) < 1 || Number(l.quantity) > 100000);
+        if (bad) {
+          errBox.textContent = `Check the quantity for ${bad.product_name}.`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const btn = $('saveProdLinesBtn');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          await api(`/api/enquiries/${en.id}/products`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              products: lines.map((l) => ({
+                product_id: l.product_id,
+                quantity: Number(l.quantity),
+                requirement_notes: l.requirement_notes || '',
+              })),
+            }),
+          });
+          await openEnquiryDrawer(en.id);
+          await loadEnquiries();
+          showToast('Products updated');
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+          btn.disabled = false;
+          btn.textContent = 'Save products';
+        }
+      });
+    };
+
+    render();
+  }
+
   async function openEnquiryDrawer(id) {
     const data = await api(`/api/enquiries/${id}`);
     const e = data.enquiry;
@@ -859,12 +1019,16 @@
           <button type="submit" class="btn btn-secondary btn-sm" id="saveEnqDetailsBtn">Update Visitor Details</button>
         </form>
 
-        <div style="margin-bottom:16px;">
+        <div style="margin-bottom:16px;" id="drawerProductsSection">
           <div class="section-head">
             <span>Selected Products (${(e.products || []).length})</span>
-            ${(e.products || []).length > 6 ? `<button type="button" class="btn btn-outline btn-sm" id="toggleProductsBtn" aria-expanded="false" aria-controls="drawerProducts">Show all ${(e.products || []).length}</button>` : ''}
+            <div style="display:flex; gap:6px;">
+              ${(e.products || []).length > 6 ? `<button type="button" class="btn btn-outline btn-sm" id="toggleProductsBtn" aria-expanded="false" aria-controls="drawerProducts">Show all ${(e.products || []).length}</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" id="editProductsBtn">Edit products</button>
+            </div>
           </div>
           <div id="drawerProducts" class="product-list${(e.products || []).length > 6 ? ' is-collapsed' : ''}">${prodHtml || '<div class="cell-empty">No products recorded.</div>'}</div>
+          <div class="prod-total" id="drawerProductsTotal">${Number(e.products_total_quantity || 0)} units &middot; &#8377;${Number(e.products_total_value || 0).toLocaleString()} catalog value</div>
         </div>
 
         <div>
@@ -925,6 +1089,11 @@
         ${histHtml}
       </div>
     `);
+
+    const editProductsBtn = $('editProductsBtn');
+    if (editProductsBtn) {
+      editProductsBtn.addEventListener('click', () => openProductLineEditor(e));
+    }
 
     const toggleProductsBtn = $('toggleProductsBtn');
     if (toggleProductsBtn) {
