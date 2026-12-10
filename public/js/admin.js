@@ -1316,11 +1316,11 @@
           <td><strong style="color:var(--text-primary);">${escapeHtml(p.name)}</strong><div class="tabular" style="font-size:12px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)}</div></td>
           <td><span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
           <td class="tabular">₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</td>
-          <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'ACTIVE' : 'ARCHIVED'}</span></td>
+          <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span></td>
           <td>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-secondary btn-sm edit-prod-btn" data-id="${p.id}">Edit</button>
-              <button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>
+              ${p.is_active ? `<button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>` : ''}
             </div>
           </td>
         </tr>
