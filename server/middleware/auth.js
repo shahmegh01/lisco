@@ -25,12 +25,22 @@ async function requireAuth(req, res, next) {
     }
 
     const user = await db.get(
-      'SELECT id, name, email, username, phone, role, is_active, assigned_exhibition_id, last_login_at FROM users WHERE id = ?',
+      'SELECT id, name, email, username, phone, role, is_active, assigned_exhibition_id, last_login_at, must_change_password FROM users WHERE id = ?',
       [decoded.id]
     );
 
     if (!user || !user.is_active) {
       return res.status(401).json({ error: 'Account is inactive or not found' });
+    }
+
+    // An account still holding its generated password can only change it, read itself or sign out.
+    const url = String(req.originalUrl || '');
+    const allowedWhileChanging = /\/api\/auth\/(change-password|me|logout)(\?|$)/.test(url);
+    if (Number(user.must_change_password || 0) === 1 && !allowedWhileChanging) {
+      return res.status(403).json({
+        error: 'Set a new password before using the app',
+        code: 'password_change_required',
+      });
     }
 
     req.user = user;

@@ -6,6 +6,9 @@ const assert = require('node:assert/strict');
 const testDbPath = path.join(__dirname, '..', 'data', `p1-test-${Date.now()}.db`);
 process.env.SQLITE_PATH = testDbPath;
 process.env.DB_CLIENT = 'sqlite';
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
 process.env.PORT = '0';
 
 const db = require('../server/db');
@@ -51,7 +54,7 @@ test.after(async () => {
 
 test('P1-1: Migration 002 applied and catalog PUT negative-price validation + GET /products/:id work', async () => {
   const migs = await db.query('SELECT version, name FROM schema_migrations ORDER BY version');
-  assert.deepEqual(migs.map((m) => m.version), ['001', '002']);
+  assert.deepEqual(migs.map((m) => m.version), ['001', '002', '003']);
 
   const prodRes = await fetch(`${baseUrl}/api/products/1`, {
     headers: { Authorization: `Bearer ${rahulToken}` },

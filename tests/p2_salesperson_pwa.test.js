@@ -21,6 +21,9 @@ let arjunToken;
 test.before(async () => {
   process.env.SQLITE_PATH = mainTestDbPath;
   process.env.DB_CLIENT = 'sqlite';
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
   process.env.PORT = '0';
   await db.initDb({ seed: true });
 
@@ -100,7 +103,7 @@ test('P2-1: Seeding separation - default startup skips seed, seedInitialData nev
 
   const parsed = JSON.parse(output.split('\n').pop());
   assert.equal(parsed.unseededUsers, 0, 'Fresh DB with AUTO_SEED=false must not auto-seed demo users');
-  assert.deepEqual(parsed.migrations, ['001', '002'], 'Migrations must still run without seeding');
+  assert.deepEqual(parsed.migrations, ['001', '002', '003'], 'Migrations must still run without seeding');
   assert.ok(parsed.afterUsers >= 4, 'Explicit seedInitialData should populate demo accounts');
   assert.equal(parsed.secondSeed.seeded, false, 'Re-seeding when data exists must skip safely');
   assert.equal(parsed.marker, 'keep-me', 'Existing records must never be overwritten');

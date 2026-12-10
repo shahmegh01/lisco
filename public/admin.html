@@ -951,5 +951,33 @@
 
   <script src="/js/icons.js"></script>
   <script src="/js/admin.js"></script>
+  <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
+    <div class="modal" style="max-width: 460px;">
+      <div class="modal-header"><h3 id="forcePwTitle">Set a new password</h3></div>
+      <div class="modal-body">
+        <p style="font-size: 12.5px; color: var(--text-muted); margin: 0 0 12px;">
+          This account was created with a generated password. Choose your own before continuing.
+        </p>
+        <form id="forcePwForm" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="forcePwCurrent">Current password</label>
+            <input type="password" id="forcePwCurrent" class="form-control" autocomplete="current-password" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="forcePwNew">New password</label>
+            <input type="password" id="forcePwNew" class="form-control" autocomplete="new-password" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="forcePwConfirm">Confirm new password</label>
+            <input type="password" id="forcePwConfirm" class="form-control" autocomplete="new-password" required />
+          </div>
+          <div id="forcePwError" class="alert-error hidden" role="alert"></div>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 6px 0 12px;">At least 10 characters, with a letter and a number.</p>
+          <button type="submit" class="btn btn-primary" id="forcePwSubmit">Set password and continue</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

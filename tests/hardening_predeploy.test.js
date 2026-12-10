@@ -7,6 +7,9 @@ const assert = require('node:assert/strict');
 const testDbPath = path.join(__dirname, '..', 'data', `harden-test-${Date.now()}.db`);
 process.env.SQLITE_PATH = testDbPath;
 process.env.DB_CLIENT = 'sqlite';
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
 process.env.PORT = '0';
 process.env.WHATSAPP_APP_SECRET = 'whsec-raw-body-test-secret-2026';
 process.env.AUTH_MAX_ATTEMPTS = '4';
