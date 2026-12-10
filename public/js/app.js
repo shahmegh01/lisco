@@ -11,13 +11,34 @@
     { id: 'vDesignation', key: 'designation', label: 'Designation' },
     { id: 'vWebsite', key: 'website', label: 'Website' },
     { id: 'vAddress', key: 'address', label: 'Address' },
-    { id: 'vCity', key: 'city', label: 'City' },
-    { id: 'vState', key: 'state', label: 'State' },
-    { id: 'vCountry', key: 'country', label: 'Country' },
-    { id: 'vPincode', key: 'pincode', label: 'Pincode' },
   ];
 
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  // Indian mobile numbers are 10 digits, 11 with a leading 0, 12-13 with the country code.
+  // Anything outside that is a bad read, not a phone number.
+  function phoneDigitCount(value) {
+    return String(value || '').replace(/\D/g, '').length;
+  }
+  function phoneProblem(value) {
+    const digits = String(value || '').replace(/\D/g, '');
+    if (!digits) return '';
+    let national = digits;
+    if (digits.length === 12 && digits.startsWith('91')) national = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith('0')) national = digits.slice(1);
+    if (/^[6-9]\d{9}$/.test(national)) return '';
+    return `This reads as ${digits.length} digits; an Indian mobile number is 10 digits starting 6-9, or 12 with +91. Check it against the card.`;
+  }
+
+  // The form asks for one address, so anything a scan pulls out as city, state or country is
+  // folded into that address line instead of being asked again in its own box.
+  function foldAddressExtras(address, extras) {
+    const base = String(address || '').trim();
+    const lower = base.toLowerCase();
+    const missing = extras.map((v) => String(v || '').trim()).filter(Boolean)
+      .filter((v) => !lower.includes(v.toLowerCase()));
+    return [base, ...missing].filter(Boolean).join(', ');
+  }
 
   function readStoredToken() {
     return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
@@ -924,8 +945,10 @@
       });
 
       const confNote = result.confidence ? ` (Confidence: ${Math.round(result.confidence)}%)` : '';
-      if (result.lowConfidence) {
-        setScanStatus(`<strong>Low-confidence OCR extraction${confNote}.</strong> Please verify all fields carefully.`, 'warning');
+      const flagged = markFieldWarnings(result.fieldWarnings);
+      if (result.lowConfidence || flagged) {
+        const why = flagged ? ` ${flagged} field${flagged === 1 ? ' needs' : 's need'} a check against the card.` : '';
+        setScanStatus(`<strong>Low-confidence OCR extraction${confNote}.</strong>${why} Please verify all fields carefully.`, 'warning');
       } else {
         setScanStatus(`<strong>OCR Extraction Complete${confNote}.</strong> Review & verify extracted details.`);
       }
@@ -947,6 +970,7 @@
         body: JSON.stringify({ rawText, mode: method }),
       });
       applyExtractedFields(result.fields || {}, method, rawText, result);
+      markFieldWarnings(result.fieldWarnings);
       if (result.crawled) {
         setScanStatus(`<strong>QR URL Crawled (${escapeHtml(result.sourceType)}).</strong> Review extracted company details.`);
         showToast('Public company details fetched (unverified)');
@@ -964,6 +988,26 @@
     }
   }
 
+  // A scan can hand back a field it read but should not be trusted with (a phone number that
+  // lost a digit). Mark the box and say why, instead of filling it in silently.
+  function markFieldWarnings(warnings) {
+    document.querySelectorAll('.scan-field-warning').forEach((el) => el.remove());
+    document.querySelectorAll('.review-field').forEach((el) => { el.style.borderColor = ''; });
+    Object.entries(warnings || {}).forEach(([key, msg]) => {
+      const field = TRACKED_FIELDS.find((f) => f.key === key);
+      if (!field || !$(field.id)) return;
+      const input = $(field.id);
+      input.style.borderColor = 'var(--status-warning-border)';
+      const note = document.createElement('div');
+      note.className = 'scan-field-warning';
+      note.setAttribute('role', 'alert');
+      note.style.cssText = 'margin-top:4px; font-size:11.5px; color:var(--status-warning-text);';
+      note.textContent = msg;
+      input.insertAdjacentElement('afterend', note);
+    });
+    return Object.keys(warnings || {}).length;
+  }
+
   function applyExtractedFields(fields, method, rawText = '', meta = {}) {
     const incomingMap = {
       contactName: fields.contactName || '',
@@ -973,7 +1017,7 @@
       email: fields.email || '',
       designation: fields.designation || '',
       website: fields.website || '',
-      address: fields.address || '',
+      address: foldAddressExtras(fields.address, [fields.city, fields.state, fields.country, fields.pincode]),
       city: fields.city || '',
       state: fields.state || '',
       country: fields.country || '',
@@ -1089,11 +1133,7 @@
         ['vMobile', 'mobile', f.mobile],
         ['vEmail', 'email', f.email],
         ['vDesignation', 'designation', f.designation],
-        ['vAddress', 'address', f.address],
-        ['vCity', 'city', f.city],
-        ['vState', 'state', f.state],
-        ['vCountry', 'country', f.country],
-        ['vPincode', 'pincode', f.pincode],
+        ['vAddress', 'address', foldAddressExtras(f.address, [f.city, f.state, f.country, f.pincode])],
       ];
       mapPairs.forEach(([id, key, val]) => {
         if (val && !$(id).value.trim()) {
@@ -1138,10 +1178,10 @@
 
     if (!name) errs.push('Contact Person Name is required.');
     if (!company) errs.push('Company Name is required.');
-    const mDigits = mobile.replace(/\D/g, '');
-    if (mDigits.length < 7 || mDigits.length > 15) errs.push('Mobile Number must contain 7-15 digits.');
-    const wDigits = waNum.replace(/\D/g, '');
-    if (wDigits.length < 7 || wDigits.length > 15) errs.push('WhatsApp Number must contain 7-15 digits.');
+    const mobileIssue = phoneProblem(mobile);
+    if (mobileIssue) errs.push(`Mobile Number: ${mobileIssue}`);
+    const waIssue = phoneProblem(waNum);
+    if (waIssue) errs.push(`WhatsApp Number: ${waIssue}`);
     if (email && !EMAIL_RE.test(email)) errs.push('Email format is invalid.');
 
     if (errs.length > 0) {
@@ -1320,13 +1360,7 @@
   function renderSummary() {
     const ex = getSelectedExhibition();
     const waNum = $('vWhatsappNumber').value.trim() || $('vMobile').value.trim();
-    const locParts = [
-      $('vAddress').value.trim(),
-      $('vCity').value.trim(),
-      $('vState').value.trim(),
-      $('vCountry').value.trim(),
-      $('vPincode').value.trim(),
-    ].filter(Boolean);
+    const locParts = [$('vAddress').value.trim()].filter(Boolean);
 
     let verifiedCount = 0;
     let extractedCount = 0;
@@ -1395,10 +1429,10 @@
       designation: $('vDesignation').value.trim(),
       website: $('vWebsite').value.trim(),
       address: $('vAddress').value.trim(),
-      city: $('vCity').value.trim(),
-      state: $('vState').value.trim(),
-      country: $('vCountry').value.trim(),
-      pincode: $('vPincode').value.trim(),
+      city: '',
+      state: '',
+      country: '',
+      pincode: '',
       notes: $('vNotes').value.trim(),
       scan_method: state.scanMethodUsed,
       raw_scan_text: state.rawScanText,
@@ -1598,10 +1632,6 @@
     { key: 'designation', label: 'Designation', type: 'text', placeholder: 'e.g. Plant Director' },
     { key: 'website', label: 'Website URL', type: 'text', placeholder: 'https://company.com' },
     { key: 'address', label: 'Address', type: 'text', placeholder: 'Street, area' },
-    { key: 'city', label: 'City', type: 'text' },
-    { key: 'state', label: 'State', type: 'text' },
-    { key: 'country', label: 'Country', type: 'text' },
-    { key: 'pincode', label: 'Pincode', type: 'text' },
     { key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'Anything the next person should know' },
   ];
 

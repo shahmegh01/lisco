@@ -62,7 +62,7 @@ test.before(async () => {
       contact_name: 'Sunil Rao',
       mobile: '+919811223344',
       email: 'sunil@typo.example',
-      city: 'Pune',
+      address: 'Plot 12, Peenya Industrial Area, Bengaluru 560058',
       products: [{ product_id: 1, quantity: 3 }],
     }),
   });
@@ -106,7 +106,9 @@ test('UI REP10: a rep can correct their own enquiry from the phone app', async (
   await page.waitForSelector('#editEnqForm');
   assert.equal(await page.inputValue('#ed_company_name'), 'Typo Metalworks');
   assert.equal(await page.inputValue('#ed_mobile'), '+919811223344');
-  assert.equal(await page.inputValue('#ed_city'), 'Pune');
+  // The address is one field now; the old city box is gone from the edit sheet too.
+  assert.match(await page.inputValue('#ed_address'), /Pune|Peenya|Plot/i);
+  assert.equal(await page.$('#ed_city'), null);
 
   // Required field cleared: blocked with an inline message and aria-invalid, nothing sent.
   await page.fill('#ed_company_name', '   ');

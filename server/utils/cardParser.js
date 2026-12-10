@@ -35,6 +35,12 @@ const ADDRESS_KEYWORDS = [
   'maharashtra', 'gujarat', 'karnataka', 'tamil nadu',
 ];
 
+// A card's contact lines are not part of its postal address, however noisy the OCR is.
+// Anything with an @ in it is a contact line, even when OCR mangles the dot into a comma.
+const EMAIL_LINE_RE = /@/;
+const URL_LINE_RE = /(?:https?:\/\/|\bwww[.,]\s?|[a-z0-9-]+\.(?:com|in|net|org|co|io|ai|biz|info)\b)/i;
+const PHONE_ONLY_LINE_RE = /^[+(]?[\d][\d\s().+-]{7,}$/;
+
 const NON_PERSON_TITLES = /^(?:contact\s*us|about\s*us|home|welcome|connect|get\s*in\s*touch|page\s*not\s*found|404|services|products|solutions|careers|blog|menu|open\s*menu|close\s*menu|login|sign\s*in|get\s*started|book\s*now|learn\s*more|read\s*more|the\s+special\s+character)$/i;
 const PROMO_OR_NAV_REGEX = /\b(?:internship|fellowship|course|bootcamp|workshop|curriculum|syllabus|apply\s*now|read\s*more|learn\s*more|privacy\s*policy|terms\s*of|all\s*rights|copyright|hire\s+a\b|book\s+a\b|open\s+menu|close\s+menu|get\s+started|quick\s+links|follow\s+us)\b/i;
 
@@ -407,6 +413,9 @@ function parseRawText(rawText) {
       const l = residualLines[i];
       if (!l || usedLines.has(i)) continue;
       const lower = l.toLowerCase();
+      // Email, website and bare phone lines are contact details, not the address. Noisy OCR
+      // turns them into commas and stray words that used to be swallowed into the address.
+      if (EMAIL_LINE_RE.test(l) || URL_LINE_RE.test(l) || PHONE_ONLY_LINE_RE.test(l)) continue;
       const hasPin = /\b\d{5,6}\b/.test(l);
       const hasAddrKw = ADDRESS_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(lower));
       if (hasPin || hasAddrKw || (l.includes(',') && l.length > 18)) {
@@ -447,8 +456,30 @@ function parseRawText(rawText) {
   return extractAddressParts(result);
 }
 
+// Fields a scan produced but a human should not trust yet. Used by the API so the app can
+// flag a number that lost a digit instead of filling it in as if it were read cleanly.
+function validateExtractedFields(fields) {
+  const warnings = {};
+  const f = fields || {};
+  const digits = String(f.mobile || '').replace(/\D/g, '');
+  if (digits) {
+    // An Indian mobile is ten digits starting 6-9, optionally with 91 or a leading 0 in front.
+    let national = digits;
+    if (national.length === 12 && national.startsWith('91')) national = national.slice(2);
+    else if (national.length === 11 && national.startsWith('0')) national = national.slice(1);
+    if (!/^[6-9]\d{9}$/.test(national)) {
+      warnings.mobile = `Read ${digits.length} digits (${f.mobile}), which is not a valid Indian mobile number (10 digits starting 6-9, optionally with +91). Check it against the card.`;
+    }
+  }
+  if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(f.email).trim())) {
+    warnings.email = `Read "${f.email}", which is not a usable email address. Check it against the card.`;
+  }
+  return warnings;
+}
+
 module.exports = {
   parseRawText,
+  validateExtractedFields,
   extractAddressParts,
   detectQrFormat,
   cleanPhone,
