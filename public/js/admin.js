@@ -44,11 +44,24 @@
 
   function showToast(msg, isError = false) {
     const box = $('toastContainer');
+    box.querySelectorAll('.toast').forEach((t) => t.remove());
     const el = document.createElement('div');
+    el.setAttribute('role', isError ? 'alert' : 'status');
     el.className = `toast ${isError ? 'error' : ''}`;
     el.textContent = msg;
     box.appendChild(el);
     setTimeout(() => el.remove(), 3500);
+  }
+
+  // A from-date after the to-date silently returned empty data; stop and say why.
+  function rangeIsInverted(fromId, toId) {
+    const from = $(fromId).value;
+    const to = $(toId).value;
+    const bad = Boolean(from && to && from > to);
+    $(fromId).setAttribute('aria-invalid', bad ? 'true' : 'false');
+    $(toId).setAttribute('aria-invalid', bad ? 'true' : 'false');
+    if (bad) showToast('The "from" date is after the "to" date. Please fix the date range.', true);
+    return bad;
   }
 
   function injectSidebarIcons() {
@@ -390,6 +403,7 @@
 
   // 1. DASHBOARD
   async function loadDashboard() {
+    if (rangeIsInverted('dashDateFrom', 'dashDateTo')) return;
     const params = new URLSearchParams();
     if ($('dashExhibitionFilter').value) params.set('exhibitionId', $('dashExhibitionFilter').value);
     if ($('dashDateFrom').value) params.set('dateFrom', $('dashDateFrom').value);
@@ -576,6 +590,7 @@
   }
 
   async function loadEnquiries() {
+    if (rangeIsInverted('enqFilterFrom', 'enqFilterTo')) return;
     const qs = getEnquiryQueryString(true);
     const data = await api(`/api/enquiries${qs ? '?' + qs : ''}`);
     state.enquiries = data.enquiries || [];
@@ -1804,6 +1819,7 @@
 
   // 7. REPORTS & ANALYTICS
   async function loadReports() {
+    if (rangeIsInverted('repDateFrom', 'repDateTo')) return;
     const params = new URLSearchParams();
     if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);
     if ($('repDateFrom').value) params.set('dateFrom', $('repDateFrom').value);

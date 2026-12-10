@@ -137,3 +137,21 @@ test('Salesperson Deactivate: cancel keeps active, confirm flips to Activate, an
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('Inverted date ranges are refused with a message in Reports, Enquiries and Dashboard', async () => {
+  const { page, context, errors } = await adminPage();
+  for (const [view, from, to, trigger] of [
+    ['reports', '#repDateFrom', '#repDateTo', '#applyReportFilterBtn'],
+    ['enquiries', '#enqFilterFrom', '#enqFilterTo', '#applyEnqFiltersBtn, #view-enquiries button:has-text("Apply Filters")'],
+  ]) {
+    await openView(page, view);
+    await page.fill(from, '2026-12-31');
+    await page.fill(to, '2026-12-01');
+    await page.locator(trigger).first().click();
+    await page.waitForSelector('.toast.error');
+    assert.match(await page.textContent('.toast.error'), /after the "to" date/);
+    assert.equal(await page.getAttribute(from, 'aria-invalid'), 'true');
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});

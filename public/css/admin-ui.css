@@ -50,3 +50,4 @@ body .side-link.active .side-count { background: var(--signal); color: #fff; }
 /* Toasts stay clear of drawers */
 body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 @media (max-width: 720px) { body .side-link.active::before { left: 0; } body:not(.pwa-body) .toast-container { left: 12px; right: 12px; } }
+.form-control[aria-invalid="true"] { border-color: var(--signal); background: #FFF5F6; }
