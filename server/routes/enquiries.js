@@ -679,6 +679,13 @@ router.post('/', requireAuth, async (req, res) => {
       }
     }
 
+    const textLimits = { contact_name: 120, company_name: 160, mobile: 32, whatsapp_number: 32, email: 254, designation: 120, website: 300, address: 400, city: 80, state: 80, country: 80, pincode: 20, notes: 2000 };
+    for (const [field, max] of Object.entries(textLimits)) {
+      const v = req.body[field];
+      if (v === undefined || v === null) continue;
+      if (typeof v !== 'string') return res.status(400).json({ error: `${field} must be text` });
+      if (v.length > max) return res.status(400).json({ error: `${field} is too long (max ${max} characters)` });
+    }
     if (!contact_name || !contact_name.trim() || !company_name || !company_name.trim() || !mobile || !mobile.trim()) {
       return res.status(400).json({ error: 'Contact name, company name, and mobile number are required' });
     }

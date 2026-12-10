@@ -23,6 +23,9 @@ router.get('/webhook', (req, res) => {
 // Public Meta Cloud API Delivery Webhook Receiver
 router.post('/webhook', async (req, res) => {
   try {
+    if (config.whatsapp.mode === 'cloud' && !config.whatsapp.appSecret) {
+      return res.status(401).json({ error: 'Webhook signing secret is not configured' });
+    }
     if (config.whatsapp.appSecret) {
       const sig = String(req.headers['x-hub-signature-256'] || '');
       const rawPayload = Buffer.isBuffer(req.rawBody)

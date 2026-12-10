@@ -75,11 +75,14 @@
 
   function showToast(message, isError = false) {
     const container = $('toastContainer');
+    // Replace older toasts so messages never pile up over the form
+    container.querySelectorAll('.toast').forEach((t) => t.remove());
     const toast = document.createElement('div');
+    toast.setAttribute('role', isError ? 'alert' : 'status');
     toast.className = `toast ${isError ? 'error' : ''}`;
     toast.textContent = message;
     container.appendChild(toast);
-    setTimeout(() => toast.remove(), 3500);
+    setTimeout(() => toast.remove(), isError ? 5000 : 3000);
   }
 
   async function api(path, options = {}) {
@@ -90,7 +93,14 @@
     if (!(options.body instanceof FormData) && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
-    const resp = await fetch(path, { ...options, headers });
+    let resp;
+    try {
+      resp = await fetch(path, { ...options, headers });
+    } catch (netErr) {
+      const err = new Error('No connection. Your entries are kept on this phone. Check the network and try again.');
+      err.offline = true;
+      throw err;
+    }
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 401 && state.token && !path.includes('/api/auth/login')) {
       saveStoredToken('', true);
@@ -1520,11 +1530,11 @@
           ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
           ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
         </div>
-        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Products</div>
+        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Products</div>
         <div style="margin-bottom:12px;">
           ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
         </div>
-        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
+        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
         <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
       `;
     } catch (err) {

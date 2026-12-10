@@ -44,11 +44,24 @@
 
   function showToast(msg, isError = false) {
     const box = $('toastContainer');
+    box.querySelectorAll('.toast').forEach((t) => t.remove());
     const el = document.createElement('div');
+    el.setAttribute('role', isError ? 'alert' : 'status');
     el.className = `toast ${isError ? 'error' : ''}`;
     el.textContent = msg;
     box.appendChild(el);
     setTimeout(() => el.remove(), 3500);
+  }
+
+  // A from-date after the to-date silently returned empty data; stop and say why.
+  function rangeIsInverted(fromId, toId) {
+    const from = $(fromId).value;
+    const to = $(toId).value;
+    const bad = Boolean(from && to && from > to);
+    $(fromId).setAttribute('aria-invalid', bad ? 'true' : 'false');
+    $(toId).setAttribute('aria-invalid', bad ? 'true' : 'false');
+    if (bad) showToast('The "from" date is after the "to" date. Please fix the date range.', true);
+    return bad;
   }
 
   function injectSidebarIcons() {
@@ -390,6 +403,7 @@
 
   // 1. DASHBOARD
   async function loadDashboard() {
+    if (rangeIsInverted('dashDateFrom', 'dashDateTo')) return;
     const params = new URLSearchParams();
     if ($('dashExhibitionFilter').value) params.set('exhibitionId', $('dashExhibitionFilter').value);
     if ($('dashDateFrom').value) params.set('dateFrom', $('dashDateFrom').value);
@@ -576,6 +590,7 @@
   }
 
   async function loadEnquiries() {
+    if (rangeIsInverted('enqFilterFrom', 'enqFilterTo')) return;
     const qs = getEnquiryQueryString(true);
     const data = await api(`/api/enquiries${qs ? '?' + qs : ''}`);
     state.enquiries = data.enquiries || [];
@@ -780,7 +795,7 @@
         </div>
 
         <form id="editEnquiryForm" style="margin-bottom:16px; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
           <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Company Name</label>
@@ -815,12 +830,12 @@
         </form>
 
         <div style="margin-bottom:16px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
           ${prodHtml}
         </div>
 
         <div>
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
           ${e.whatsapp ? `
             <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-canvas);">
               <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
@@ -836,7 +851,7 @@
 
       <div id="dtab-crm" class="hidden">
         <form id="addFollowupForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:14px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
           <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Channel</label>
@@ -864,7 +879,7 @@
         <div style="margin-bottom:18px;">${fuHtml}</div>
 
         <form id="addNoteForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:12px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
           <div style="display:flex; gap:8px;">
             <input type="text" id="noteText" class="form-control" placeholder="Internal team note..." required />
             <button type="submit" class="btn btn-secondary btn-sm">Add</button>
@@ -1316,11 +1331,11 @@
           <td><strong style="color:var(--text-primary);">${escapeHtml(p.name)}</strong><div class="tabular" style="font-size:12px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)}</div></td>
           <td><span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
           <td class="tabular">₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</td>
-          <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'ACTIVE' : 'ARCHIVED'}</span></td>
+          <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span></td>
           <td>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-secondary btn-sm edit-prod-btn" data-id="${p.id}">Edit</button>
-              <button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>
+              ${p.is_active ? `<button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>` : ''}
             </div>
           </td>
         </tr>
@@ -1804,6 +1819,7 @@
 
   // 7. REPORTS & ANALYTICS
   async function loadReports() {
+    if (rangeIsInverted('repDateFrom', 'repDateTo')) return;
     const params = new URLSearchParams();
     if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);
     if ($('repDateFrom').value) params.set('dateFrom', $('repDateFrom').value);

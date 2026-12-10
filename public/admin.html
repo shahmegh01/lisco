@@ -200,7 +200,7 @@
     .kpi-label {
       font-size: 11px;
       font-weight: 600;
-      text-transform: uppercase;
+      text-transform: none;
       letter-spacing: 0.04em;
       color: var(--text-muted);
     }
@@ -367,7 +367,13 @@
         padding: 14px;
       }
     }
+      @media (max-width: 720px) {
+      .topbar { padding: 10px 14px; gap: 8px; }
+      #pageTitle { font-size: 16px !important; white-space: nowrap; }
+      #pageSubtitle { display: none; }
+    }
   </style>
+  <link rel="stylesheet" href="/css/admin-ui.css" />
 </head>
 <body>
   <!-- ADMIN LOGIN -->
@@ -888,9 +894,9 @@
               <div class="card-header"><h3 class="card-title">Daily, Monthly &amp; Follow-up Trends</h3></div>
               <div class="card-body">
                 <div id="repFollowupSummary" style="margin-bottom:14px; font-size:12.5px; color:var(--text-secondary);"></div>
-                <h4 style="margin:0 0 8px; font-size:12.5px; text-transform:uppercase; color:var(--text-muted);">Daily Trend</h4>
+                <h4 style="margin:0 0 8px; font-size:12.5px;  color:var(--text-muted);">Daily Trend</h4>
                 <div id="repDailyBars" style="margin-bottom:16px;"></div>
-                <h4 style="margin:0 0 8px; font-size:12.5px; text-transform:uppercase; color:var(--text-muted);">Monthly Summary</h4>
+                <h4 style="margin:0 0 8px; font-size:12.5px;  color:var(--text-muted);">Monthly Summary</h4>
                 <div id="repMonthlyBars"></div>
               </div>
             </div>
