@@ -100,13 +100,15 @@ async function buildEnquiryFilter(queryParams, user) {
   }
 
   if (search && search.trim()) {
-    const q = `%${search.trim().toLowerCase()}%`;
+    // A search box is not a pattern box: % and _ typed by a person must match themselves.
+    const literal = search.trim().toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`);
+    const q = `%${literal}%`;
     where += ` AND (
-      LOWER(en.enquiry_code) LIKE ? OR
-      LOWER(en.company_name) LIKE ? OR
-      LOWER(en.contact_name) LIKE ? OR
-      LOWER(en.mobile) LIKE ? OR
-      LOWER(en.email) LIKE ?
+      LOWER(en.enquiry_code) LIKE ? ESCAPE '\\' OR
+      LOWER(en.company_name) LIKE ? ESCAPE '\\' OR
+      LOWER(en.contact_name) LIKE ? ESCAPE '\\' OR
+      LOWER(en.mobile) LIKE ? ESCAPE '\\' OR
+      LOWER(en.email) LIKE ? ESCAPE '\\'
     )`;
     params.push(q, q, q, q, q);
   }

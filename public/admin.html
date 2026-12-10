@@ -583,10 +583,10 @@
               </div>
               <div class="filter-bar">
                 <input type="search" id="enqFilterSearch" class="form-control" placeholder="Search ID, company, contact, mobile..." />
-                <select id="enqFilterSalesperson" class="form-control"><option value="">All Salespeople</option></select>
-                <select id="enqFilterProduct" class="form-control"><option value="">All Products</option></select>
-                <select id="enqFilterExhibition" class="form-control"><option value="">All Exhibitions</option></select>
-                <select id="enqFilterWaStatus" class="form-control">
+                <select id="enqFilterSalesperson" class="form-control" aria-label="Filter enquiries by salesperson"><option value="">All Salespeople</option></select>
+                <select id="enqFilterProduct" class="form-control" aria-label="Filter enquiries by product"><option value="">All Products</option></select>
+                <select id="enqFilterExhibition" class="form-control" aria-label="Filter enquiries by exhibition"><option value="">All Exhibitions</option></select>
+                <select id="enqFilterWaStatus" class="form-control" aria-label="Filter enquiries by WhatsApp status">
                   <option value="">All WhatsApp Statuses</option>
                   <option value="queued">Queued</option>
                   <option value="sent">Sent</option>
@@ -595,15 +595,15 @@
                   <option value="failed">Failed</option>
                   <option value="none">Not Sent</option>
                 </select>
-                <select id="enqFilterStatus" class="form-control">
+                <select id="enqFilterStatus" class="form-control" aria-label="Filter enquiries by lead status">
                   <option value="">All Lead Statuses</option>
                   <option value="new">New</option>
                   <option value="contacted">Contacted</option>
                   <option value="qualified">Qualified</option>
                   <option value="closed">Closed</option>
                 </select>
-                <input type="date" id="enqFilterFrom" class="form-control" title="From Date" />
-                <input type="date" id="enqFilterTo" class="form-control" title="To Date" />
+                <input type="date" id="enqFilterFrom" class="form-control" title="From Date" aria-label="Enquiries from date" />
+                <input type="date" id="enqFilterTo" class="form-control" title="To Date" aria-label="Enquiries to date" />
               </div>
               <div style="display:flex; gap:8px; align-items:center;">
                 <button type="button" class="btn btn-primary btn-sm" id="applyEnqFiltersBtn">Apply Filters</button>
@@ -634,7 +634,7 @@
             <div class="pagination-bar" id="enqPaginationBar">
               <div id="enqPaginationInfo">Showing 0 of 0</div>
               <div style="display:flex; gap:6px; align-items:center;">
-                <select id="enqPageSizeSelect" class="form-control" style="width:auto; padding:4px 8px; font-size:12px;">
+                <select id="enqPageSizeSelect" class="form-control" style="width:auto; padding:4px 8px; font-size:12px;" aria-label="Rows per page">
                   <option value="15">15 / page</option>
                   <option value="30">30 / page</option>
                   <option value="50">50 / page</option>
@@ -866,9 +866,9 @@
               <button type="button" class="btn btn-primary btn-sm" id="exportAnalyticsExcelBtn">Export Analytics (.xlsx)</button>
             </div>
             <div class="card-body" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-              <select id="repExhibitionFilter" class="form-control" style="max-width:260px;"><option value="">All Exhibitions</option></select>
-              <input type="date" id="repDateFrom" class="form-control" style="max-width:170px;" />
-              <input type="date" id="repDateTo" class="form-control" style="max-width:170px;" />
+              <select id="repExhibitionFilter" class="form-control" style="max-width:260px;" aria-label="Filter reports by exhibition"><option value="">All Exhibitions</option></select>
+              <input type="date" id="repDateFrom" class="form-control" style="max-width:170px;" aria-label="Report from date" />
+              <input type="date" id="repDateTo" class="form-control" style="max-width:170px;" aria-label="Report to date" />
               <button type="button" class="btn btn-primary btn-sm" id="applyReportFilterBtn">Generate Reports</button>
             </div>
           </div>
