@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -268,8 +269,12 @@ async function initDb(options = {}) {
     options.seed === true ||
     String(process.env.AUTO_SEED || '').toLowerCase() === 'true';
   if (shouldSeed) {
-    await seedInitialData();
+    if (config.nodeEnv === 'production' && !config.allowDemoSeed) {
+      throw new Error('Refusing to seed demo data with AUTO_SEED in production. Set ALLOW_DEMO_SEED=true only for a deliberate demo install.');
+    }
+    return await seedInitialData();
   }
+  return { seeded: false, reason: 'Seeding not requested' };
 }
 
 function generateProductSvg(title, badge, accentColor = '#DC2626') {
@@ -296,6 +301,21 @@ function generateProductSvg(title, badge, accentColor = '#DC2626') {
   <text x="200" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#1F2937" text-anchor="middle">${safeTitle}</text>
   <text x="200" y="244" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#6B7280" text-anchor="middle">Industrial Exhibition Catalog</text>
 </svg>`;
+}
+
+function generateSeedPassword() {
+  return crypto.randomBytes(18).toString('base64url');
+}
+
+function printSeedCredentials(credentials) {
+  if (!credentials.length) return;
+  const lines = credentials.map((c) => `  ${String(c.username).padEnd(8)} ${c.password}${c.mustChangePassword ? '   (must be changed at first sign-in)' : ''}`);
+  console.log(`\n${'='.repeat(74)}`);
+  console.log(' LeadPro first-run accounts. These passwords are printed once and never again.');
+  console.log(' Sign in with one, then set your own password when the app asks for it.');
+  console.log('-'.repeat(74));
+  console.log(lines.join('\n'));
+  console.log(`${'='.repeat(74)}\n`);
 }
 
 async function seedInitialData() {
@@ -383,13 +403,23 @@ async function seedInitialData() {
   );
 
   // 3. Users (Admin + 4 Salespeople)
-  const adminHash = bcrypt.hashSync('admin123', 10);
-  const salesHash = bcrypt.hashSync('sales123', 10);
+  // A generated password is printed once at the end of the seed and must be changed at first
+  // sign-in. A password supplied through INITIAL_ADMIN_PASSWORD / INITIAL_SALES_PASSWORD is
+  // the operator's own choice and is kept.
+  const generatedAdminPassword = config.initialAdminPassword ? '' : generateSeedPassword();
+  const generatedSalesPassword = config.initialSalesPassword ? '' : generateSeedPassword();
+  const adminPassword = config.initialAdminPassword || generatedAdminPassword;
+  const salesPassword = config.initialSalesPassword || generatedSalesPassword;
+  const adminMustChange = generatedAdminPassword ? 1 : 0;
+  const salesMustChange = generatedSalesPassword ? 1 : 0;
+  const adminHash = bcrypt.hashSync(adminPassword, 10);
+  const salesHash = bcrypt.hashSync(salesPassword, 10);
+  const seedCredentials = [{ username: 'admin', name: 'Vikram Mehta', role: 'admin', password: adminPassword, mustChangePassword: Boolean(adminMustChange) }];
 
   await run(
-    `INSERT INTO users (name, email, username, password_hash, phone, role, is_active, assigned_exhibition_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ['Vikram Mehta', 'admin@apexindustrial.com', 'admin', adminHash, '+919820010001', 'admin', 1, ex1.lastInsertRowid]
+    `INSERT INTO users (name, email, username, password_hash, phone, role, is_active, assigned_exhibition_id, must_change_password)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ['Vikram Mehta', 'admin@apexindustrial.com', 'admin', adminHash, '+919820010001', 'admin', 1, ex1.lastInsertRowid, adminMustChange]
   );
 
   const salesPeople = [
@@ -402,10 +432,11 @@ async function seedInitialData() {
   const salesIds = [];
   for (const sp of salesPeople) {
     const res = await run(
-      `INSERT INTO users (name, email, username, password_hash, phone, role, is_active, assigned_exhibition_id)
-       VALUES (?, ?, ?, ?, ?, 'salesperson', 1, ?)`,
-      [sp.name, sp.email, sp.username, salesHash, sp.phone, sp.exId]
+      `INSERT INTO users (name, email, username, password_hash, phone, role, is_active, assigned_exhibition_id, must_change_password)
+       VALUES (?, ?, ?, ?, ?, 'salesperson', 1, ?, ?)`,
+      [sp.name, sp.email, sp.username, salesHash, sp.phone, sp.exId, salesMustChange]
     );
+    seedCredentials.push({ username: sp.username, name: sp.name, role: 'salesperson', password: salesPassword, mustChangePassword: Boolean(salesMustChange) });
     salesIds.push(res.lastInsertRowid);
     await run(
       'INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)',
@@ -734,6 +765,9 @@ async function seedInitialData() {
       ]
     );
   }
+
+  printSeedCredentials(seedCredentials);
+  return { seeded: true, credentials: seedCredentials };
 }
 
 async function closeDb() {

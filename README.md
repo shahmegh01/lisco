@@ -91,7 +91,7 @@ An enterprise exhibition and trade-fair enquiry capture platform built with **No
    - **Salesperson PWA:** `http://localhost:3000/app`
    - **Health / Readiness:** `http://localhost:3000/api/health`
 
-*(When seeded with `npm run seed`, demo credentials in `server/db.js` are Admin `admin` / `admin123` and Salespeople `rahul`, `priya`, `arjun`, `neha` / `sales123`. Change or avoid seeding demo accounts in production.)*
+*(Seeded accounts never ship with a known password. `npm run seed` generates a random password for the admin account and one for the four salespeople (`rahul`, `priya`, `arjun`, `neha`), prints them once in the terminal, and every one of those accounts must set its own password at first sign-in. Set `INITIAL_ADMIN_PASSWORD` and `INITIAL_SALES_PASSWORD` to choose the first passwords yourself; accounts created that way keep them. Production refuses to start with the placeholder `JWT_SECRET`, and refuses to seed demo data unless `ALLOW_DEMO_SEED=true`.)*
 
 ---
 

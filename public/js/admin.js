@@ -272,6 +272,46 @@
     $('adminWorkspace').classList.add('hidden');
   }
 
+
+  function showForcePasswordChange(onDone) {
+    const overlay = $('forcePasswordOverlay');
+    overlay.classList.add('open');
+    $('forcePwError').classList.add('hidden');
+    $('forcePwForm').reset();
+    $('forcePwCurrent').focus();
+    $('forcePwForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const errBox = $('forcePwError');
+      errBox.classList.add('hidden');
+      const current = $('forcePwCurrent').value;
+      const next = $('forcePwNew').value;
+      const confirm = $('forcePwConfirm').value;
+      const fail = (msg) => {
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+      };
+      if (!current) return fail('Enter your current password.');
+      if (next.length < 10) return fail('The new password needs at least 10 characters.');
+      if (next !== confirm) return fail('The two new passwords do not match.');
+      const btn = $('forcePwSubmit');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      try {
+        await api('/api/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ current_password: current, new_password: next }),
+        });
+        overlay.classList.remove('open');
+        await onDone();
+      } catch (err) {
+        fail(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Set password and continue';
+      }
+    };
+  }
+
   async function onAuthenticated(data) {
     state.user = data.user;
     $('adminLoginView').classList.add('hidden');
@@ -302,6 +342,14 @@
       }
       state.token = data.token;
       localStorage.setItem(TOKEN_KEY, data.token);
+      if (data.user.must_change_password) {
+        showForcePasswordChange(async () => {
+          data.user.must_change_password = false;
+          await onAuthenticated(data);
+          showToast('Password updated. Signed in to Admin Dashboard');
+        });
+        return;
+      }
       await onAuthenticated(data);
       showToast('Signed in to Admin Dashboard');
     } catch (err) {

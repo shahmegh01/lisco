@@ -7,6 +7,9 @@ const { chromium } = require('playwright-core');
 const testDbPath = path.join(__dirname, '..', 'data', `ui-test-${Date.now()}.db`);
 process.env.SQLITE_PATH = testDbPath;
 process.env.DB_CLIENT = 'sqlite';
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
 process.env.PORT = '0';
 
 const db = require('../server/db');

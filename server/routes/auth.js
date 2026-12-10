@@ -137,9 +137,54 @@ router.post('/login', async (req, res) => {
         role: user.role,
         assigned_exhibition_id: user.assigned_exhibition_id,
         last_login_at: nowStr,
+        must_change_password: Number(user.must_change_password || 0) === 1,
       },
       exhibitions,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/change-password', requireAuth, async (req, res) => {
+  try {
+    const current = typeof req.body?.current_password === 'string' ? req.body.current_password : '';
+    const next = typeof req.body?.new_password === 'string' ? req.body.new_password : '';
+    if (!current || !next) {
+      return res.status(400).json({ error: 'Current and new password are required' });
+    }
+    if (next.length < 10) {
+      return res.status(400).json({ error: 'The new password needs at least 10 characters' });
+    }
+    if (next.length > 200) {
+      return res.status(400).json({ error: 'The new password is too long (max 200 characters)' });
+    }
+    if (!/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
+      return res.status(400).json({ error: 'The new password needs at least one letter and one number' });
+    }
+    if (next === current) {
+      return res.status(400).json({ error: 'The new password must be different from the current one' });
+    }
+
+    const row = await db.get('SELECT id, password_hash FROM users WHERE id = ?', [req.user.id]);
+    if (!row) return res.status(404).json({ error: 'Account not found' });
+    const match = await bcrypt.compare(current, row.password_hash);
+    if (!match) return res.status(401).json({ error: 'The current password is incorrect' });
+
+    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const hash = await bcrypt.hash(next, 10);
+    await db.run(
+      'UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ?, updated_at = ? WHERE id = ?',
+      [hash, nowStr, nowStr, req.user.id]
+    );
+    await logActivity({
+      actorUserId: req.user.id,
+      entityType: 'user',
+      entityId: req.user.id,
+      action: 'auth.password_change',
+      ipAddress: req.ip || '',
+    });
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
