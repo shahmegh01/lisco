@@ -780,7 +780,7 @@
         </div>
 
         <form id="editEnquiryForm" style="margin-bottom:16px; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
           <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Company Name</label>
@@ -815,12 +815,12 @@
         </form>
 
         <div style="margin-bottom:16px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
           ${prodHtml}
         </div>
 
         <div>
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
           ${e.whatsapp ? `
             <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-canvas);">
               <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
@@ -836,7 +836,7 @@
 
       <div id="dtab-crm" class="hidden">
         <form id="addFollowupForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:14px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
           <div class="grid-2">
             <div class="form-group">
               <label class="form-label">Channel</label>
@@ -864,7 +864,7 @@
         <div style="margin-bottom:18px;">${fuHtml}</div>
 
         <form id="addNoteForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:12px;">
-          <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
           <div style="display:flex; gap:8px;">
             <input type="text" id="noteText" class="form-control" placeholder="Internal team note..." required />
             <button type="submit" class="btn btn-secondary btn-sm">Add</button>

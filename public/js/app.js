@@ -1530,11 +1530,11 @@
           ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
           ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
         </div>
-        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">Products</div>
+        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Products</div>
         <div style="margin-bottom:12px;">
           ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
         </div>
-        <div style="font-size:12px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
+        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
         <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
       `;
     } catch (err) {
