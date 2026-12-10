@@ -602,8 +602,14 @@
                   <option value="qualified">Qualified</option>
                   <option value="closed">Closed</option>
                 </select>
-                <input type="date" id="enqFilterFrom" class="form-control" title="From Date" aria-label="Enquiries from date" />
-                <input type="date" id="enqFilterTo" class="form-control" title="To Date" aria-label="Enquiries to date" />
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label" for="enqFilterFrom">Start date</label>
+                  <input type="date" id="enqFilterFrom" class="form-control" title="Start date" aria-label="Enquiries start date" />
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label class="form-label" for="enqFilterTo">End date</label>
+                  <input type="date" id="enqFilterTo" class="form-control" title="End date" aria-label="Enquiries end date" />
+                </div>
               </div>
               <div style="display:flex; gap:8px; align-items:center;">
                 <button type="button" class="btn btn-primary btn-sm" id="applyEnqFiltersBtn">Apply Filters</button>
@@ -867,8 +873,14 @@
             </div>
             <div class="card-body" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
               <select id="repExhibitionFilter" class="form-control" style="max-width:260px;" aria-label="Filter reports by exhibition"><option value="">All Exhibitions</option></select>
-              <input type="date" id="repDateFrom" class="form-control" style="max-width:170px;" aria-label="Report from date" />
-              <input type="date" id="repDateTo" class="form-control" style="max-width:170px;" aria-label="Report to date" />
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="repDateFrom">Start date</label>
+                <input type="date" id="repDateFrom" class="form-control" style="max-width:170px;" aria-label="Report start date" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="repDateTo">End date</label>
+                <input type="date" id="repDateTo" class="form-control" style="max-width:170px;" aria-label="Report end date" />
+              </div>
               <button type="button" class="btn btn-primary btn-sm" id="applyReportFilterBtn">Generate Reports</button>
             </div>
           </div>

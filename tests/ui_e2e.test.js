@@ -117,8 +117,12 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   assert.equal(await page.inputValue('#vContactName'), 'Sneha Deshpande');
   assert.equal(await page.inputValue('#vCompanyName'), 'Mechatronix Automation Systems');
   assert.equal(await page.inputValue('#vMobile'), '+919845112299');
-  assert.equal(await page.inputValue('#vCity'), 'Bengaluru');
-  assert.equal(await page.inputValue('#vPincode'), '560100');
+  // One address box holds the whole address now, including city and pincode.
+  const addr = await page.inputValue('#vAddress');
+  assert.match(addr, /Bengaluru/);
+  assert.match(addr, /560100/);
+  assert.equal(await page.$('#vCity'), null, 'the separate city box is gone');
+  assert.equal(await page.$('#vPincode'), null, 'the separate pincode box is gone');
   // Extracted data must show EXTRACTED badge, never silently VERIFIED
   assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Extracted/i);
 

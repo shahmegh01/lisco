@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const { createWorker } = require('tesseract.js');
 const { requireAuth } = require('../middleware/auth');
-const { parseRawText, isSingleUrl, detectQrFormat } = require('../utils/cardParser');
+const { parseRawText, validateExtractedFields, isSingleUrl, detectQrFormat } = require('../utils/cardParser');
 const { crawlQrUrl } = require('../utils/urlCrawler');
 
 const ALLOWED_OCR_MIME = new Set([
@@ -80,6 +80,7 @@ router.post('/parse-text', requireAuth, async (req, res) => {
     qrFormat,
     fields,
     fieldSources,
+    fieldWarnings: validateExtractedFields(fields),
     crawled,
     sourceType,
     crawlWarning,
@@ -127,12 +128,14 @@ router.post('/ocr-image', requireAuth, (req, res, next) => {
     const confidence = Number(data?.confidence || 0);
     const fields = parseRawText(rawText);
     const fieldSources = buildExtractedFieldSources(fields);
+    // Below 80% the read is a draft, not an answer: the app says so and asks for a check.
     res.json({
       rawText,
       confidence,
-      lowConfidence: confidence > 0 && confidence < 65,
+      lowConfidence: confidence > 0 && confidence < 80,
       fields,
       fieldSources,
+      fieldWarnings: validateExtractedFields(fields),
     });
   } catch (err) {
     res.status(400).json({ error: `OCR could not process this image: ${err.message}` });
