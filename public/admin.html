@@ -765,7 +765,23 @@
               <p style="margin:0; color:var(--text-muted); font-size:13px;">Only templates marked Approved are eligible for automated WhatsApp dispatch.</p>
               <button type="button" class="btn btn-primary" id="openNewTemplateBtn">+ New Template</button>
             </div>
-            <div id="waTemplatesGrid" class="grid-2"></div>
+            <div class="card">
+              <div class="table-wrap">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>Template</th>
+                      <th>Meta code</th>
+                      <th>Language</th>
+                      <th>Approval</th>
+                      <th>Default</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="waTemplatesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
 
           <div id="waLogsPane" class="hidden">

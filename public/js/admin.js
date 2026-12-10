@@ -36,6 +36,35 @@
       .replace(/"/g, '&quot;');
   }
 
+  // A table cell can hold a long list (100 products, 12 exhibitions). Show a couple and count
+  // the rest so the row keeps a stable height; the full list lives in the drawer.
+  function cellListHtml(items, renderItem, max) {
+    const list = items || [];
+    if (!list.length) return '';
+    const limit = max || 2;
+    const shown = list.slice(0, limit).map(renderItem).join('');
+    const rest = list.length - limit;
+    return `<div class="cell-list">${shown}${rest > 0 ? `<span class="cell-more">+${rest} more</span>` : ''}</div>`;
+  }
+
+  // Whole-row click: the row opens the record, inner controls keep their own behaviour.
+  function wireRowClicks(tbody, open) {
+    tbody.querySelectorAll('tr[data-row-id]').forEach((tr) => {
+      const id = Number(tr.dataset.rowId);
+      tr.addEventListener('click', (ev) => {
+        if (ev.target.closest('button, a, input, select, textarea, label')) return;
+        open(id);
+      });
+      tr.addEventListener('keydown', (ev) => {
+        if (ev.target !== tr) return;
+        if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
+          ev.preventDefault();
+          open(id);
+        }
+      });
+    });
+  }
+
   function safeImgUrl(url) {
     const s = String(url || '').trim();
     if (s.startsWith('/') || /^https?:\/\//i.test(s)) return escapeHtml(s);
@@ -605,14 +634,14 @@
     const tbody = $('enquiriesTableBody');
     tbody.innerHTML = state.enquiries
       .map((e) => {
-        const prods = (e.products || []).map((p) => `${escapeHtml(p.product_name)} (${Number(p.quantity)})`).join('<br>');
+        const prods = cellListHtml(e.products, (p) => `<span class="cell-chip" title="${escapeHtml(p.product_name)} × ${Number(p.quantity)}"><span class="cell-chip-name">${escapeHtml(p.product_name)}</span><b>${Number(p.quantity)}</b></span>`, 1);
         const waSt = e.whatsapp ? e.whatsapp.delivery_status : 'none';
         return `
-          <tr>
+          <tr class="row-open" data-row-id="${e.id}" tabindex="0" aria-label="Open enquiry ${escapeHtml(e.enquiry_code)} for ${escapeHtml(e.company_name)}">
             <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
             <td><strong style="color:var(--text-primary);">${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}${e.designation ? ` / ${escapeHtml(e.designation)}` : ''}</div></td>
             <td class="tabular" style="font-size:12px;">${escapeHtml(e.mobile)}<div style="color:var(--text-muted);">${escapeHtml(e.email || '')}</div></td>
-            <td style="font-size:12px;">${prods || '-'}</td>
+            <td style="font-size:12px;">${prods || '<span class="cell-empty">None</span>'}</td>
             <td>${escapeHtml(e.salesperson_name)}</td>
             <td style="font-size:12px;">${escapeHtml(e.exhibition_name)}</td>
             <td><span class="badge ${waBadgeClass(waSt)}">${escapeHtml(waSt.toUpperCase())}</span></td>
@@ -626,6 +655,7 @@
     document.querySelectorAll('.view-enq-btn').forEach((btn) => {
       btn.addEventListener('click', () => openEnquiryDrawer(Number(btn.dataset.id)));
     });
+    wireRowClicks(tbody, openEnquiryDrawer);
   }
 
   let enqSearchTimer = null;
@@ -830,8 +860,11 @@
         </form>
 
         <div style="margin-bottom:16px;">
-          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Selected Products</div>
-          ${prodHtml}
+          <div class="section-head">
+            <span>Selected Products (${(e.products || []).length})</span>
+            ${(e.products || []).length > 6 ? `<button type="button" class="btn btn-outline btn-sm" id="toggleProductsBtn" aria-expanded="false" aria-controls="drawerProducts">Show all ${(e.products || []).length}</button>` : ''}
+          </div>
+          <div id="drawerProducts" class="product-list${(e.products || []).length > 6 ? ' is-collapsed' : ''}">${prodHtml || '<div class="cell-empty">No products recorded.</div>'}</div>
         </div>
 
         <div>
@@ -892,6 +925,16 @@
         ${histHtml}
       </div>
     `);
+
+    const toggleProductsBtn = $('toggleProductsBtn');
+    if (toggleProductsBtn) {
+      toggleProductsBtn.addEventListener('click', () => {
+        const list = $('drawerProducts');
+        const collapsed = list.classList.toggle('is-collapsed');
+        toggleProductsBtn.setAttribute('aria-expanded', String(!collapsed));
+        toggleProductsBtn.textContent = collapsed ? `Show all ${(e.products || []).length}` : 'Show first 6';
+      });
+    }
 
     document.querySelectorAll('.drawer-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -997,9 +1040,9 @@
     const tbody = $('salespeopleTableBody');
     tbody.innerHTML = filtered
       .map((sp) => {
-        const exNames = (sp.exhibitions || []).map((ex) => `<span class="badge badge-gray" style="margin:2px;">${escapeHtml(ex.name)}</span>`).join('') || '<span style="color:var(--text-muted);">None</span>';
+        const exNames = cellListHtml(sp.exhibitions, (ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}">${escapeHtml(ex.name)}</span>`, 2) || '<span class="cell-empty">None</span>';
         return `
-          <tr>
+          <tr class="row-open" data-row-id="${sp.id}" tabindex="0" aria-label="Open salesperson ${escapeHtml(sp.name)}">
             <td><strong style="color:var(--text-primary);">${escapeHtml(sp.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.phone || '')}</div></td>
             <td><code>${escapeHtml(sp.username)}</code><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.email)}</div></td>
             <td>${exNames}</td>
@@ -1021,6 +1064,7 @@
     document.querySelectorAll('.perf-sp-btn').forEach((b) => {
       b.addEventListener('click', () => openSalespersonDrawer(Number(b.dataset.id)));
     });
+    wireRowClicks(tbody, openSalespersonDrawer);
     document.querySelectorAll('.edit-sp-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const sp = state.salespeople.find((x) => x.id === Number(b.dataset.id));
@@ -1059,6 +1103,12 @@
       <div style="margin-bottom:16px; font-size:12.5px;">
         <strong>Capture Split:</strong> QR ${p.qr_count} &bull; OCR ${p.ocr_count} &bull; Manual ${p.manual_count}<br>
         <strong>Last Login:</strong> <span class="tabular">${escapeHtml(sp.last_login_at || 'Never')}</span>
+      </div>
+      <div style="margin-bottom:16px;">
+        <div class="form-label">Assigned Exhibitions</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          ${(sp.exhibitions || []).map((ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}">${escapeHtml(ex.name)}</span>`).join('') || '<span class="cell-empty">None assigned</span>'}
+        </div>
       </div>
       <div style="margin-bottom:16px;">
         <div class="form-label">Recent Enquiries</div>
@@ -1158,7 +1208,7 @@
     const tbody = $('exhibitionsTableBody');
     tbody.innerHTML = state.exhibitions
       .map((ex) => `
-        <tr>
+        <tr class="row-open" data-row-id="${ex.id}" tabindex="0" aria-label="Open exhibition ${escapeHtml(ex.name)}">
           <td><strong style="color:var(--text-primary);">${escapeHtml(ex.name)}</strong><div style="font-size:12px; color:var(--brand-600);">${escapeHtml(ex.code)}</div></td>
           <td>${escapeHtml(ex.venue)}<div style="font-size:12px; color:var(--text-muted);">${[ex.city, ex.country, ex.hall_stall].filter(Boolean).map(escapeHtml).join(' • ')}</div></td>
           <td class="tabular" style="font-size:12px;">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</td>
@@ -1181,6 +1231,10 @@
         if (ex) openExhibitionModal(ex);
       });
     });
+    wireRowClicks(tbody, (id) => {
+      const ex = state.exhibitions.find((x) => x.id === id);
+      if (ex) openExhibitionDrawer(ex);
+    });
     document.querySelectorAll('.arch-ex-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const ex = state.exhibitions.find((x) => x.id === Number(b.dataset.id));
@@ -1200,6 +1254,33 @@
   }
 
   $('openNewExhibitionBtn').addEventListener('click', () => openExhibitionModal(null));
+
+  function openExhibitionDrawer(ex) {
+    const reps = state.salespeople.filter((sp) => (sp.exhibitions || []).some((x) => x.id === ex.id));
+    const statusClass = ex.status === 'active' ? 'badge-green' : (ex.status === 'cancelled' ? 'badge-soft-red' : 'badge-gray');
+    openDrawer(ex.name, `${ex.code} \u2022 ${ex.venue || ''}`, `
+      <div class="detail-rows">
+        <div><span>Status</span><b><span class="badge ${statusClass}">${escapeHtml(ex.status)}</span></b></div>
+        <div><span>Dates</span><b class="tabular">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</b></div>
+        <div><span>Venue</span><b>${escapeHtml([ex.venue, ex.city, ex.country].filter(Boolean).join(', '))}</b></div>
+        <div><span>Hall / stall</span><b>${escapeHtml(ex.hall_stall || 'Not set')}</b></div>
+        <div><span>Enquiries captured</span><b class="tabular">${Number(ex.enquiry_count || 0)}</b></div>
+      </div>
+      <div class="section-head"><span>Assigned team (${reps.length})</span></div>
+      ${cellListHtml(reps, (r) => `<span class="cell-chip">${escapeHtml(r.name)}</span>`, 8) || '<div class="cell-empty">No salespeople assigned yet.</div>'}
+      <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="exDrawerEditBtn">Edit exhibition</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="exDrawerEnqBtn">View its enquiries</button>
+      </div>
+    `);
+    $('exDrawerEditBtn').addEventListener('click', () => openExhibitionModal(ex));
+    $('exDrawerEnqBtn').addEventListener('click', () => {
+      closeDrawer();
+      switchView('enquiries');
+      $('enqFilterExhibition').value = String(ex.id);
+      loadEnquiries();
+    });
+  }
 
   function openExhibitionModal(ex) {
     const isEdit = !!ex;
@@ -1326,7 +1407,7 @@
 
     $('productsTableBody').innerHTML = list
       .map((p) => `
-        <tr>
+        <tr class="row-open" data-row-id="${p.id}" tabindex="0" aria-label="Open product ${escapeHtml(p.name)}">
           <td><img src="${safeImgUrl(p.image_url)}" alt="" style="width:52px; height:38px; object-fit:cover; border-radius:4px; border:1px solid var(--border-subtle);" /></td>
           <td><strong style="color:var(--text-primary);">${escapeHtml(p.name)}</strong><div class="tabular" style="font-size:12px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)}</div></td>
           <td><span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
@@ -1342,6 +1423,7 @@
       `)
       .join('') || '<tr><td colspan="6" class="empty-state">No products found.</td></tr>';
 
+    wireRowClicks($('productsTableBody'), openProductDrawer);
     document.querySelectorAll('.edit-prod-btn').forEach((b) => {
       b.addEventListener('click', () => {
         const prod = state.products.find((x) => x.id === Number(b.dataset.id));
@@ -1368,6 +1450,46 @@
   }
 
   $('openNewProductBtn').addEventListener('click', () => openProductModal(null));
+
+  async function openProductDrawer(id) {
+    try {
+      const data = await api(`/api/products/${id}`);
+      const p = data.product;
+      openDrawer(p.name, `${p.sku} \u2022 ${p.category_name || 'Uncategorized'}`, `
+        <div style="display:flex; gap:14px; align-items:flex-start; margin-bottom:16px;">
+          <img src="${safeImgUrl(p.image_url)}" alt="" style="width:120px; height:88px; object-fit:cover; border-radius:4px; border:1px solid var(--border-subtle);" />
+          <div class="detail-rows" style="flex:1;">
+            <div><span>Status</span><b><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span></b></div>
+            <div><span>Price</span><b class="tabular">\u20b9${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</b></div>
+            <div><span>Category</span><b>${escapeHtml(p.category_name || 'Uncategorized')}</b></div>
+          </div>
+        </div>
+        ${p.description ? `<div class="section-head"><span>Description</span></div><p style="font-size:13px; color:var(--text-secondary); margin:0 0 14px;">${escapeHtml(p.description)}</p>` : ''}
+        <div class="detail-rows">
+          <div><span>SKU</span><b class="tabular">${escapeHtml(p.sku)}</b></div>
+          <div><span>Added</span><b class="tabular">${escapeHtml((p.created_at || '').slice(0, 16) || 'Unknown')}</b></div>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="prodDrawerEditBtn">Edit product</button>
+          ${p.is_active ? '<button type="button" class="btn btn-outline btn-sm" id="prodDrawerRemoveBtn">Remove from catalog</button>' : ''}
+        </div>
+      `);
+      $('prodDrawerEditBtn').addEventListener('click', () => openProductModal(p));
+      const removeBtn = $('prodDrawerRemoveBtn');
+      if (removeBtn) {
+        removeBtn.addEventListener('click', () => {
+          confirmAction('Remove Product', `Remove "${p.name}" from the catalog? (Products linked to existing enquiries will be archived while preserving snapshots.)`, 'Remove', async () => {
+            const res = await api(`/api/products/${p.id}`, { method: 'DELETE' });
+            showToast(res.message || 'Product removed');
+            closeDrawer();
+            loadProductsAndCategories();
+          });
+        });
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
 
   function openProductModal(prod) {
     const isEdit = !!prod;
@@ -1569,29 +1691,26 @@
       $('waNextPageBtn').disabled = waPg.page >= waPg.totalPages;
     }
 
-    $('waTemplatesGrid').innerHTML = state.templates
-      .map((t) => `
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <strong>${escapeHtml(t.name)}</strong>
-              <div style="font-size:11.5px; color:var(--text-muted);">Meta Code: <code>${escapeHtml(t.meta_template_name)}</code></div>
-            </div>
+    $('waTemplatesTableBody').innerHTML = state.templates
+      .map((t) => {
+        const preview = String(t.body || '').replace(/\s+/g, ' ').trim();
+        return `
+        <tr class="row-open" data-row-id="${t.id}" tabindex="0" aria-label="Open template ${escapeHtml(t.name)}">
+          <td><strong style="color:var(--text-primary);">${escapeHtml(t.name)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(preview.slice(0, 64))}${preview.length > 64 ? '...' : ''}</div></td>
+          <td class="tabular" style="font-size:12px;"><code>${escapeHtml(t.meta_template_name)}</code></td>
+          <td style="font-size:12px;">${escapeHtml(t.language_code || 'en')}</td>
+          <td><span class="badge ${t.approval_status === 'approved' ? 'badge-green' : (t.approval_status === 'rejected' ? 'badge-soft-red' : 'badge-amber')}">${escapeHtml(t.approval_status)}</span></td>
+          <td>${t.is_default ? '<span class="badge badge-red">Default</span>' : '<span class="cell-empty">-</span>'}</td>
+          <td>
             <div style="display:flex; gap:6px;">
-              ${t.is_default ? '<span class="badge badge-red">DEFAULT</span>' : ''}
-              <span class="badge ${t.approval_status === 'approved' ? 'badge-green' : 'badge-amber'}">${escapeHtml(t.approval_status.toUpperCase())}</span>
+              <button type="button" class="btn btn-secondary btn-sm edit-tpl-btn" data-id="${t.id}">Edit</button>
+              ${!t.is_default ? `<button type="button" class="btn btn-outline btn-sm set-default-tpl-btn" data-id="${t.id}">Set default</button>` : ''}
             </div>
-          </div>
-          <div class="card-body">
-            <div style="white-space:pre-wrap; font-size:12.5px; background:var(--bg-canvas); padding:12px; border-radius:var(--radius-sm); border:1px solid var(--border-subtle); margin-bottom:12px;">${escapeHtml(t.body)}</div>
-            <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-secondary btn-sm edit-tpl-btn" data-id="${t.id}">Edit Template</button>
-              ${!t.is_default ? `<button type="button" class="btn btn-outline btn-sm set-default-tpl-btn" data-id="${t.id}">Set Default</button>` : ''}
-            </div>
-          </div>
-        </div>
-      `)
-      .join('');
+          </td>
+        </tr>
+      `;
+      })
+      .join('') || '<tr><td colspan="6" class="empty-state">No templates yet. Create one to automate WhatsApp replies.</td></tr>';
 
     document.querySelectorAll('.edit-tpl-btn').forEach((b) => {
       b.addEventListener('click', () => {
@@ -1602,18 +1721,24 @@
 
     document.querySelectorAll('.set-default-tpl-btn').forEach((b) => {
       b.addEventListener('click', async () => {
-        await api(`/api/whatsapp/templates/${b.dataset.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ is_default: true }),
-        });
-        showToast('Default WhatsApp template updated');
-        loadWhatsAppCenter();
+        try {
+          await api(`/api/whatsapp/templates/${b.dataset.id}`, { method: 'PUT', body: JSON.stringify({ is_default: true }) });
+          showToast('Default WhatsApp template updated');
+          loadWhatsAppCenter();
+        } catch (err) {
+          showToast(err.message, true);
+        }
       });
+    });
+
+    wireRowClicks($('waTemplatesTableBody'), (id) => {
+      const tpl = state.templates.find((x) => x.id === id);
+      if (tpl) openTemplateDrawer(tpl);
     });
 
     $('waLogsTableBody').innerHTML = state.waLogs
       .map((l) => `
-        <tr>
+        <tr class="row-open" data-row-id="${l.id}" tabindex="0" aria-label="Open WhatsApp log for ${escapeHtml(l.enquiry_code)}">
           <td class="tabular"><strong>${escapeHtml(l.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(l.company_name)}</div></td>
           <td><strong>${escapeHtml(l.recipient_name)}</strong><div class="tabular" style="font-size:12px;">${escapeHtml(l.recipient_phone)}</div></td>
           <td style="max-width:340px;">
@@ -1632,6 +1757,11 @@
         </tr>
       `)
       .join('') || '<tr><td colspan="7" class="empty-state">No WhatsApp messages logged yet.</td></tr>';
+
+    wireRowClicks($('waLogsTableBody'), (id) => {
+      const log = state.waLogs.find((x) => x.id === id);
+      if (log) openWaLogDrawer(log);
+    });
 
     document.querySelectorAll('.wa-retry-btn').forEach((b) => {
       b.addEventListener('click', async () => {
@@ -1684,6 +1814,92 @@
     }
   });
   $('openNewTemplateBtn').addEventListener('click', () => openTemplateModal(null));
+
+  function templateVars(body) {
+    const found = String(body || '').match(/\{\{[a-z_]+\}\}/gi) || [];
+    return [...new Set(found)];
+  }
+
+  function openTemplateDrawer(t) {
+    const vars = templateVars(t.body);
+    openDrawer(t.name, `Meta code ${t.meta_template_name}`, `
+      <div class="detail-rows">
+        <div><span>Approval</span><b><span class="badge ${t.approval_status === 'approved' ? 'badge-green' : (t.approval_status === 'rejected' ? 'badge-soft-red' : 'badge-amber')}">${escapeHtml(t.approval_status)}</span></b></div>
+        <div><span>Default template</span><b>${t.is_default ? 'Yes, used for automated sends' : 'No'}</b></div>
+        <div><span>Language</span><b>${escapeHtml(t.language_code || 'en')}</b></div>
+        <div><span>Variables used</span><b>${vars.length ? vars.map((v) => `<code>${escapeHtml(v)}</code>`).join(' ') : 'None'}</b></div>
+      </div>
+      <div class="section-head"><span>Message body</span></div>
+      <div class="code-block">${escapeHtml(t.body)}</div>
+      ${t.is_default ? '' : '<p style="font-size:12px; color:var(--text-muted); margin:12px 0 0;">Only the default template is used for automated sends. Set this one as default to switch.</p>'}
+      <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="tplDrawerEditBtn">Edit template</button>
+        ${!t.is_default ? '<button type="button" class="btn btn-secondary btn-sm" id="tplDrawerDefaultBtn">Set as default</button>' : ''}
+        ${!t.is_default ? '<button type="button" class="btn btn-outline btn-sm" id="tplDrawerDeleteBtn">Delete template</button>' : ''}
+      </div>
+    `);
+    $('tplDrawerEditBtn').addEventListener('click', () => openTemplateModal(t));
+    const defBtn = $('tplDrawerDefaultBtn');
+    if (defBtn) {
+      defBtn.addEventListener('click', async () => {
+        try {
+          await api(`/api/whatsapp/templates/${t.id}`, { method: 'PUT', body: JSON.stringify({ is_default: true }) });
+          showToast('Default WhatsApp template updated');
+          closeDrawer();
+          loadWhatsAppCenter();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    }
+    const delBtn = $('tplDrawerDeleteBtn');
+    if (delBtn) {
+      delBtn.addEventListener('click', () => {
+        confirmAction('Delete Template', `Delete the template "${t.name}"? Automated sends keep using the default template.`, 'Delete', async () => {
+          try {
+            await api(`/api/whatsapp/templates/${t.id}`, { method: 'DELETE' });
+            showToast('Template deleted');
+            closeDrawer();
+            loadWhatsAppCenter();
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+      });
+    }
+  }
+
+  function openWaLogDrawer(l) {
+    openDrawer(`Message to ${l.recipient_name}`, `${l.enquiry_code} \u2022 ${l.delivery_status}`, `
+      <div class="detail-rows">
+        <div><span>Status</span><b><span class="badge ${waBadgeClass(l.delivery_status)}">${escapeHtml(l.delivery_status)}</span></b></div>
+        <div><span>Recipient</span><b class="tabular">${escapeHtml(l.recipient_phone)}</b></div>
+        <div><span>Template</span><b>${escapeHtml(l.template_name || 'Default')}</b></div>
+        <div><span>Mode</span><b>${escapeHtml(l.mode)}</b></div>
+        <div><span>Sent</span><b class="tabular">${escapeHtml(l.sent_at || 'Not sent')}</b></div>
+        <div><span>Retries</span><b class="tabular">${Number(l.retry_count || 0)}</b></div>
+      </div>
+      ${l.error_message ? `<div class="alert-error">${escapeHtml(l.error_message)}</div>` : ''}
+      <div class="section-head"><span>Message body</span></div>
+      <div class="code-block">${escapeHtml(l.message_body)}</div>
+      ${l.delivery_status === 'failed' ? '<button type="button" class="btn btn-primary btn-sm" id="logDrawerRetryBtn" style="margin-top:16px;">Retry send</button>' : ''}
+    `);
+    const retryBtn = $('logDrawerRetryBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', async () => {
+        retryBtn.disabled = true;
+        try {
+          const res = await api(`/api/whatsapp/logs/${l.id}/retry`, { method: 'POST' });
+          showToast(`Retry status: ${res.log.delivery_status.toUpperCase()}`);
+          closeDrawer();
+          loadWhatsAppCenter();
+        } catch (err) {
+          showToast(err.message, true);
+          retryBtn.disabled = false;
+        }
+      });
+    }
+  }
 
   function openTemplateModal(tpl) {
     const isEdit = !!tpl;
