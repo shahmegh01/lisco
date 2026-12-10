@@ -81,6 +81,31 @@ async function sendViaMetaCloud({ phoneNumberId, accessToken, toPhone, template,
   };
 }
 
+const FALLBACK_MESSAGE_BODY =
+  'Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products. Our team will contact you shortly.\n\nRegards,\n{{company_name}}';
+
+// Build the message text for an enquiry without sending anything. Used on create, and again
+// whenever an edit changes something the message mentions.
+async function renderEnquiryMessageBody({
+  enquiryCode,
+  customerName,
+  exhibitionName,
+  salespersonName,
+  productsText,
+}) {
+  const companyName = await getSetting('company_name', config.companyName);
+  const template = (await db.get('SELECT * FROM whatsapp_templates WHERE is_default = 1 AND is_active = 1 LIMIT 1'))
+    || (await db.get('SELECT * FROM whatsapp_templates WHERE is_active = 1 ORDER BY id ASC LIMIT 1'));
+  return renderTemplate(template ? template.body : FALLBACK_MESSAGE_BODY, {
+    customerName,
+    companyName,
+    exhibitionName,
+    enquiryCode,
+    salespersonName,
+    productsText,
+  });
+}
+
 async function dispatchEnquiryWhatsApp({
   enquiryId,
   enquiryCode,
@@ -117,10 +142,7 @@ async function dispatchEnquiryWhatsApp({
   const phoneNumberId = (await getSetting('whatsapp_phone_number_id', '')) || config.whatsapp.phoneNumberId;
   const accessToken = config.whatsapp.accessToken;
 
-  const fallbackBody =
-    'Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products. Our team will contact you shortly.\n\nRegards,\n{{company_name}}';
-
-  const renderedBody = renderTemplate(template ? template.body : fallbackBody, {
+  const renderedBody = renderTemplate(template ? template.body : FALLBACK_MESSAGE_BODY, {
     customerName,
     companyName,
     exhibitionName,
@@ -324,6 +346,7 @@ async function processWebhookStatusUpdate({ providerMessageId, status, errorMess
 module.exports = {
   renderTemplate,
   dispatchEnquiryWhatsApp,
+  renderEnquiryMessageBody,
   retryWhatsAppLog,
   processWebhookStatusUpdate,
 };

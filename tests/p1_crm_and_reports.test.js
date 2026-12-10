@@ -53,8 +53,9 @@ test.after(async () => {
 });
 
 test('P1-1: Migration 002 applied and catalog PUT negative-price validation + GET /products/:id work', async () => {
+  const { MIGRATIONS } = require('../server/migrations');
   const migs = await db.query('SELECT version, name FROM schema_migrations ORDER BY version');
-  assert.deepEqual(migs.map((m) => m.version), ['001', '002', '003']);
+  assert.deepEqual(migs.map((m) => m.version), MIGRATIONS.map((m) => m.version));
 
   const prodRes = await fetch(`${baseUrl}/api/products/1`, {
     headers: { Authorization: `Bearer ${rahulToken}` },
