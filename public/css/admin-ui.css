@@ -51,3 +51,13 @@ body .side-link.active .side-count { background: var(--signal); color: #fff; }
 body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 @media (max-width: 720px) { body .side-link.active::before { left: 0; } body:not(.pwa-body) .toast-container { left: 12px; right: 12px; } }
 .form-control[aria-invalid="true"] { border-color: var(--signal); background: #FFF5F6; }
+
+/* Narrow screens: keep the page title on one line and move the header actions below it */
+@media (max-width: 720px) {
+  body .topbar { flex-wrap: wrap; padding: 10px 14px; }
+  body .topbar > div:first-child { flex: 1 1 100%; min-width: 0; }
+  body #pageTitle { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body #pageSubtitle { display: none; }
+  body .topbar > div:last-child { flex: 1 1 100%; justify-content: flex-start; }
+  body .page-body { padding: 14px 14px 32px; }
+}
