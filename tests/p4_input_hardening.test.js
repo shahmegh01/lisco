@@ -47,3 +47,17 @@ test('unauthenticated and rep access to admin endpoints is blocked', async () =>
     assert.equal((await fetch(base + u, { headers: { authorization: `Bearer ${repToken}` } })).status, 403, u);
   }
 });
+
+test('whatsapp templates: default cannot be deleted, others delete once, repeat/unknown give 404', async () => {
+  const adminToken = (await (await post('/api/auth/login', { username: 'admin', password: 'admin123' })).json()).token;
+  const h = { authorization: `Bearer ${adminToken}` };
+  const list = async () => (await (await fetch(base + '/api/whatsapp/templates', { headers: h })).json()).templates;
+  const def = (await list()).find((t) => t.is_default);
+  assert.equal((await fetch(base + `/api/whatsapp/templates/${def.id}`, { method: 'DELETE', headers: h })).status, 400);
+  const created = await post('/api/whatsapp/templates', { name: 'Tmp delete me', body: 'Hi {{customer_name}}' }, adminToken);
+  assert.equal(created.status, 201);
+  const tmp = (await list()).find((t) => t.name === 'Tmp delete me');
+  assert.equal((await fetch(base + `/api/whatsapp/templates/${tmp.id}`, { method: 'DELETE', headers: h })).status, 200);
+  assert.equal((await fetch(base + `/api/whatsapp/templates/${tmp.id}`, { method: 'DELETE', headers: h })).status, 404);
+  assert.equal((await fetch(base + '/api/whatsapp/templates/99999', { method: 'DELETE', headers: h })).status, 404);
+});
