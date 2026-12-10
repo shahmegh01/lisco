@@ -678,9 +678,41 @@
     $('captureOcrBtn').classList.add('hidden');
     if ($('previewImage').classList.contains('hidden')) {
       $('cameraPlaceholder').classList.remove('hidden');
+      applyFrameAspect(0, 0);
     }
     $('startCameraBtn').textContent = 'Start Camera';
   }
+
+  // Grab the camera's own frame. The canvas is sized from the video track, never from the
+  // on-screen preview, which is styled with object-fit and can be a different shape.
+  function grabFullFrame(video) {
+    const w = Number(video.videoWidth) || 0;
+    const h = Number(video.videoHeight) || 0;
+    if (!w || !h) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+    return canvas;
+  }
+
+  // Show the whole frame in the viewfinder: match the box to the stream's shape instead of cropping it.
+  function applyFrameAspect(width, height) {
+    const box = $('cameraBox');
+    if (!box) return;
+    if (width && height) {
+      box.style.aspectRatio = `${width} / ${height}`;
+      box.style.minHeight = '0';
+    } else {
+      box.style.aspectRatio = '';
+      box.style.minHeight = '';
+    }
+  }
+
+  $('previewImage').addEventListener('load', () => {
+    const img = $('previewImage');
+    if (img.naturalWidth && img.naturalHeight) applyFrameAspect(img.naturalWidth, img.naturalHeight);
+  });
 
   $('startCameraBtn').addEventListener('click', async () => {
     if (state.cameraStream) {
@@ -691,13 +723,17 @@
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Browser camera API unavailable');
       }
+      // Ask for the rear camera only. Requesting a specific resolution makes many phones hand back a
+      // cropped sensor mode (16:9 from a 4:3 sensor), so the frame shape stays whatever the camera gives.
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' } },
       });
       state.cameraStream = stream;
       const video = $('cameraVideo');
       video.srcObject = stream;
       await video.play();
+      if (video.videoWidth) applyFrameAspect(video.videoWidth, video.videoHeight);
+      else video.addEventListener('loadedmetadata', () => applyFrameAspect(video.videoWidth, video.videoHeight), { once: true });
       $('cameraPlaceholder').classList.add('hidden');
       $('previewImage').classList.add('hidden');
       video.classList.remove('hidden');
@@ -746,15 +782,13 @@
 
   $('captureOcrBtn').addEventListener('click', async () => {
     const video = $('cameraVideo');
-    if (!video.videoWidth) return;
-    const canvas = $('scanCanvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const canvas = grabFullFrame(video);
+    if (!canvas) return;
 
     const dataUrl = canvas.toDataURL('image/png');
     $('previewImage').src = dataUrl;
     $('previewImage').classList.remove('hidden');
+    applyFrameAspect(canvas.width, canvas.height);
     stopCamera();
 
     canvas.toBlob(async (blob) => {
@@ -1492,7 +1526,7 @@
             <strong>Products:</strong> ${(e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ')}
           </div>
           <div style="margin-top:8px; display:flex; justify-content:flex-end;">
-            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}">Inspect Details</button>
+            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">Inspect Details</button>
           </div>
         </div>
       `;
@@ -1503,13 +1537,15 @@
   $('myEnquiriesList').addEventListener('click', (ev) => {
     const btn = ev.target.closest('.inspect-my-enq-btn');
     if (btn && btn.dataset.enqId) {
-      openMyEnquiryDetail(Number(btn.dataset.enqId));
+      openMyEnquiryDetail(Number(btn.dataset.enqId), btn.dataset.enqCode);
     }
   });
 
-  async function openMyEnquiryDetail(id) {
+  async function openMyEnquiryDetail(id, code) {
     const backdrop = $('spDetailModalBackdrop');
     const body = $('spDetailModalBody');
+    // Name the record straight away so the sheet never shows the previous enquiry's code while loading.
+    $('spDetailModalTitle').textContent = code ? `Enquiry ${code}` : 'Enquiry Details';
     body.innerHTML = '<div class="skeleton-line"></div><div class="skeleton-line" style="width:70%;"></div>';
     backdrop.classList.add('open');
     try {
