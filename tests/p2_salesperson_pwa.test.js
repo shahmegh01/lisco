@@ -4,18 +4,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { execFile } = require('node:child_process');
-// Tests choose the first password; a real first run generates a random one.
-process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
-process.env.INITIAL_SALES_PASSWORD = 'sales123';
-const { parseRawText, detectQrFormat } = require('../server/utils/cardParser');
-const db = require('../server/db');
-const { createApp } = require('../server/index');
 
 const mainTestDbPath = path.join(__dirname, '..', 'data', `p2-test-${Date.now()}.db`);
 const cleanSeedDbPath = path.join(__dirname, '..', 'data', `p2-seed-${Date.now()}.db`);
-// Point the config at this file's own database before anything loads it.
+// Point the config at this file's own database before anything loads it, or the suite
+// silently uses data/exhibition.db and every login fails.
 process.env.SQLITE_PATH = mainTestDbPath;
 process.env.DB_CLIENT = 'sqlite';
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
+
+const { parseRawText, detectQrFormat } = require('../server/utils/cardParser');
+const db = require('../server/db');
+const { createApp } = require('../server/index');
 
 let server;
 let baseUrl;
@@ -106,7 +108,7 @@ test('P2-1: Seeding separation - default startup skips seed, seedInitialData nev
 
   const parsed = JSON.parse(output.split('\n').pop());
   assert.equal(parsed.unseededUsers, 0, 'Fresh DB with AUTO_SEED=false must not auto-seed demo users');
-  assert.deepEqual(parsed.migrations, ['001', '002', '003'], 'Migrations must still run without seeding');
+  assert.deepEqual(parsed.migrations, require('../server/migrations').MIGRATIONS.map((m) => m.version), 'Migrations must still run without seeding');
   assert.ok(parsed.afterUsers >= 4, 'Explicit seedInitialData should populate demo accounts');
   assert.equal(parsed.secondSeed.seeded, false, 'Re-seeding when data exists must skip safely');
   assert.equal(parsed.marker, 'keep-me', 'Existing records must never be overwritten');

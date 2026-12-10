@@ -4,7 +4,7 @@ const ExcelJS = require('exceljs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { isSalespersonAssignedToExhibition } = require('./auth');
-const { dispatchEnquiryWhatsApp } = require('../utils/whatsapp');
+const { dispatchEnquiryWhatsApp, renderEnquiryMessageBody } = require('../utils/whatsapp');
 const { logActivity } = require('../utils/activity');
 
 const router = express.Router();
@@ -16,6 +16,10 @@ const SORT_ALLOWLIST = {
   company_name: 'en.company_name',
   contact_name: 'en.contact_name',
   status: 'en.status',
+  salesperson_name: 'u.name',
+  exhibition_name: 'ex.name',
+  products_count: '(SELECT COUNT(*) FROM enquiry_products ep WHERE ep.enquiry_id = en.id)',
+  whatsapp_status: '(SELECT wl.delivery_status FROM whatsapp_logs wl WHERE wl.enquiry_id = en.id ORDER BY wl.id DESC LIMIT 1)',
 };
 
 function safeExcelCell(val) {
@@ -417,6 +421,55 @@ router.get('/:id', requireAuth, async (req, res) => {
   }
 });
 
+
+// The WhatsApp message mentions the visitor's name and the products, so an edit to either one
+// regenerates it. The text that was actually sent is kept on the same log row so the record of
+// what went out is never lost.
+async function regenerateEnquiryWhatsApp(enquiryId, actorUserId, reason) {
+  const en = await db.get(
+    `SELECT en.id, en.enquiry_code, en.contact_name, u.name AS salesperson_name, ex.name AS exhibition_name
+     FROM enquiries en
+     JOIN users u ON u.id = en.salesperson_id
+     JOIN exhibitions ex ON ex.id = en.exhibition_id
+     WHERE en.id = ?`,
+    [enquiryId]
+  );
+  if (!en) return null;
+  const log = await db.get('SELECT * FROM whatsapp_logs WHERE enquiry_id = ? ORDER BY id DESC LIMIT 1', [enquiryId]);
+  if (!log) return null;
+
+  const lines = await db.query(
+    `SELECT COALESCE(NULLIF(ep.product_name, ''), p.name) AS product_name
+     FROM enquiry_products ep LEFT JOIN products p ON p.id = ep.product_id
+     WHERE ep.enquiry_id = ? ORDER BY ep.id`,
+    [enquiryId]
+  );
+  const productsText = lines.map((l) => l.product_name).filter(Boolean).join(', ') || 'our products';
+
+  const body = await renderEnquiryMessageBody({
+    enquiryCode: en.enquiry_code,
+    customerName: en.contact_name,
+    exhibitionName: en.exhibition_name,
+    salespersonName: en.salesperson_name,
+    productsText,
+  });
+  if (!body || body === log.message_body) return null;
+
+  const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  await db.run(
+    'UPDATE whatsapp_logs SET message_body = ?, body_superseded = ?, regenerated_at = ?, updated_at = ? WHERE id = ?',
+    [body, log.message_body, nowStr, nowStr, log.id]
+  );
+  await logActivity({
+    actorUserId,
+    entityType: 'enquiry',
+    entityId: enquiryId,
+    action: 'enquiry.whatsapp.regenerated',
+    details: { log_id: log.id, reason, from: log.message_body, to: body },
+  });
+  return { logId: log.id, body };
+}
+
 router.put('/:id', requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -484,6 +537,10 @@ router.put('/:id', requireAuth, async (req, res) => {
       ipAddress: req.ip || '',
     });
 
+    if (Object.keys(changedFields).length) {
+      await regenerateEnquiryWhatsApp(id, req.user.id, 'visitor_details');
+    }
+
     const refreshed = await authorizeEnquiryAccess(id, req.user);
     await hydrateEnquiries([refreshed.row]);
     res.json({ enquiry: refreshed.row });
@@ -544,7 +601,8 @@ router.put('/:id/products', requireAuth, async (req, res) => {
     const beforeLines = before.map((b) => ({ product_id: Number(b.product_id), quantity: Number(b.quantity), requirement_notes: b.requirement_notes || '' }));
     const afterLines = lines.map((l) => ({ product_id: l.prodId, quantity: l.qty, requirement_notes: l.notes }));
 
-    if (JSON.stringify(beforeLines) !== JSON.stringify(afterLines)) {
+    const changed = JSON.stringify(beforeLines) !== JSON.stringify(afterLines);
+    if (changed) {
       await db.transaction(async () => {
         await db.run('DELETE FROM enquiry_products WHERE enquiry_id = ?', [id]);
         for (const l of lines) {
@@ -569,6 +627,10 @@ router.put('/:id/products', requireAuth, async (req, res) => {
         details: { products: { from: beforeLines, to: afterLines } },
         ipAddress: req.ip || '',
       });
+    }
+
+    if (changed) {
+      await regenerateEnquiryWhatsApp(id, req.user.id, 'product_lines');
     }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);

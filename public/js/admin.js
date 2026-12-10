@@ -47,6 +47,106 @@
     return `<div class="cell-list">${shown}${rest > 0 ? `<span class="cell-more">+${rest} more</span>` : ''}</div>`;
   }
 
+  // ---- Sortable columns ----
+  // Every table header gets a sort control. Sorting reorders the rendered rows, so it works the
+  // same for tables built from API data and from cached state, and it survives a re-render
+  // because a mutation observer re-applies the stored choice.
+  const tableSortState = new Map();
+  let sortKeyCounter = 0;
+
+  function tableKey(table) {
+    if (!table.dataset.sortKey) {
+      sortKeyCounter += 1;
+      table.dataset.sortKey = `sortable-${sortKeyCounter}`;
+    }
+    return table.dataset.sortKey;
+  }
+
+  function cellSortValue(td) {
+    if (!td) return { kind: 'empty', value: '' };
+    const raw = String(td.dataset.sortValue !== undefined ? td.dataset.sortValue : td.textContent).trim();
+    if (!raw) return { kind: 'empty', value: '' };
+    const dateMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+    if (dateMatch) {
+      const t = Date.parse(`${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${dateMatch[4] || '00'}:${dateMatch[5] || '00'}:00`);
+      if (!Number.isNaN(t)) return { kind: 'date', value: t };
+    }
+    const numeric = raw.replace(/[^0-9.\-]/g, '');
+    if (numeric && !/[a-z]/i.test(raw.replace(/[\u20B9$%\s]/g, ''))) {
+      const n = Number(numeric);
+      if (Number.isFinite(n)) return { kind: 'number', value: n };
+    }
+    return { kind: 'text', value: raw.toLowerCase() };
+  }
+
+  function compareSortValues(a, b, dir) {
+    if (a.kind === 'empty' && b.kind === 'empty') return 0;
+    if (a.kind === 'empty') return 1;
+    if (b.kind === 'empty') return -1;
+    let res;
+    if (a.kind === b.kind) {
+      if (a.value < b.value) res = -1;
+      else if (a.value > b.value) res = 1;
+      else res = 0;
+    } else {
+      res = String(a.value).localeCompare(String(b.value), undefined, { numeric: true, sensitivity: 'base' });
+    }
+    return dir === 'desc' ? -res : res;
+  }
+
+  function applyTableSort(table) {
+    const stateForTable = tableSortState.get(tableKey(table));
+    const tbody = table.tBodies && table.tBodies[0];
+    if (!stateForTable || !tbody) return;
+    const rows = Array.from(tbody.rows).filter((r) => !r.querySelector('.empty-state') && r.dataset.sortIgnore === undefined);
+    if (rows.length < 2) return;
+    const sorted = rows.slice().sort((ra, rb) => compareSortValues(
+      cellSortValue(ra.cells[stateForTable.index]),
+      cellSortValue(rb.cells[stateForTable.index]),
+      stateForTable.dir
+    ));
+    const current = Array.from(tbody.rows);
+    const already = current.length === sorted.length && current.every((r, i) => r === sorted[i]);
+    if (!already) sorted.forEach((r) => tbody.appendChild(r));
+    const headCells = Array.from((table.tHead && table.tHead.rows[0] ? table.tHead.rows[0].cells : []));
+    headCells.forEach((th, i) => {
+      if (i === stateForTable.index) th.setAttribute('aria-sort', stateForTable.dir === 'asc' ? 'ascending' : 'descending');
+      else th.setAttribute('aria-sort', 'none');
+    });
+  }
+
+  function decorateTableHead(table) {
+    const headRow = table.tHead && table.tHead.rows[0];
+    if (!headRow) return;
+    Array.from(headRow.cells).forEach((th, i) => {
+      if (th.dataset.nosort !== undefined) return;
+      if (th.querySelector('.sort-btn')) return;
+      const label = th.textContent.trim();
+      if (!label || /^(actions?|operations?)$/i.test(label)) return;
+      th.innerHTML = `<button type="button" class="sort-btn" data-col="${i}" title="Sort by ${escapeHtml(label)}">${escapeHtml(label)}<span class="sort-arrow" aria-hidden="true"></span></button>`;
+      th.querySelector('.sort-btn').addEventListener('click', () => {
+        const key = tableKey(table);
+        const prev = tableSortState.get(key);
+        const dir = prev && prev.index === i && prev.dir === 'asc' ? 'desc' : 'asc';
+        tableSortState.set(key, { index: i, dir });
+        applyTableSort(table);
+      });
+    });
+  }
+
+  function refreshSortableTables() {
+    document.querySelectorAll('table.table').forEach((table) => {
+      decorateTableHead(table);
+      applyTableSort(table);
+    });
+  }
+
+  function initSortableTables() {
+    refreshSortableTables();
+    const observer = new MutationObserver(() => refreshSortableTables());
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
   // Whole-row click: the row opens the record, inner controls keep their own behaviour.
   function wireRowClicks(tbody, open) {
     tbody.querySelectorAll('tr[data-row-id]').forEach((tr) => {
@@ -704,6 +804,7 @@
       btn.addEventListener('click', () => openEnquiryDrawer(Number(btn.dataset.id)));
     });
     wireRowClicks(tbody, openEnquiryDrawer);
+    syncEnquirySortIndicators();
   }
 
   let enqSearchTimer = null;
@@ -715,9 +816,21 @@
   ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWaStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
     $(id).addEventListener('change', () => {
       state.enqPage = 1;
+      syncEnquirySortIndicators();
       loadEnquiries();
     });
   });
+
+  // The enquiry list is paginated, so its sort runs on the server. The header control looks and
+  // behaves like every other sortable column and shows the direction it is using.
+  function syncEnquirySortIndicators() {
+    document.querySelectorAll('#view-enquiries thead th').forEach((th) => {
+      const btn = th.querySelector('.sort-btn[data-sort]');
+      if (!btn) return;
+      const active = btn.dataset.sort === state.enqSortBy;
+      th.setAttribute('aria-sort', active ? (state.enqSortDir === 'ASC' ? 'ascending' : 'descending') : 'none');
+    });
+  }
 
   document.querySelectorAll('.sort-btn[data-sort]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1088,7 +1201,9 @@
                 <span class="tabular" style="font-size:11.5px; color:var(--text-muted);">Mode: ${escapeHtml(e.whatsapp.mode)} &bull; ${escapeHtml(e.whatsapp.sent_at)}</span>
               </div>
               ${e.whatsapp.error_message ? `<div style="font-size:12px; color:var(--brand-600); margin-bottom:6px;">${escapeHtml(e.whatsapp.error_message)}</div>` : ''}
+              ${e.whatsapp.regenerated_at ? `<div class="wa-note">Message rewritten ${escapeHtml(e.whatsapp.regenerated_at)} to match the current enquiry.</div>` : ''}
               <div style="white-space:pre-wrap; font-size:12.5px;">${escapeHtml(e.whatsapp.message_body)}</div>
+              ${e.whatsapp.body_superseded ? `<details class="wa-sent"><summary>Text that was actually sent</summary><div class="code-block" style="white-space:pre-wrap;">${escapeHtml(e.whatsapp.body_superseded)}</div></details>` : ''}
             </div>
           ` : '<div style="font-size:12.5px; color:var(--text-muted);">No WhatsApp message logged.</div>'}
         </div>
@@ -2098,7 +2213,9 @@
       </div>
       ${l.error_message ? `<div class="alert-error">${escapeHtml(l.error_message)}</div>` : ''}
       <div class="section-head"><span>Message body</span></div>
+      ${l.regenerated_at ? `<div class="wa-note">Rewritten ${escapeHtml(l.regenerated_at)} to match the current enquiry.</div>` : ''}
       <div class="code-block">${escapeHtml(l.message_body)}</div>
+      ${l.body_superseded ? `<details class="wa-sent"><summary>Text that was actually sent</summary><div class="code-block" style="white-space:pre-wrap;">${escapeHtml(l.body_superseded)}</div></details>` : ''}
       ${l.delivery_status === 'failed' ? '<button type="button" class="btn btn-primary btn-sm" id="logDrawerRetryBtn" style="margin-top:16px;">Retry send</button>' : ''}
     `);
     const retryBtn = $('logDrawerRetryBtn');
@@ -2297,5 +2414,6 @@
     downloadFile(`/api/reports/export/excel${qs ? '?' + qs : ''}`, `exhibition-analytics-${new Date().toISOString().slice(0, 10)}.xlsx`);
   });
 
+  initSortableTables();
   bootstrap();
 })();
