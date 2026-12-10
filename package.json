@@ -7,9 +7,9 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/p7_whatsapp_regeneration.test.js tests/ui_sort.test.js",
+    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/p7_whatsapp_regeneration.test.js tests/ui_sort.test.js tests/p8_qa_fixes.test.js",
     "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js",
-    "test:ui": "node --test tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js"
+    "test:ui": "node --test tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/p8_qa_fixes.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
