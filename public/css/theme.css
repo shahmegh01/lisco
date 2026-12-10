@@ -997,3 +997,8 @@ table.table {
 /* Rep app: toasts sit under the header so they never cover the action buttons */
 .pwa-body .toast-container { top: 70px; bottom: auto; width: min(92vw, 380px); }
 .pwa-body .toast { max-width: none; width: 100%; }
+
+/* Rep app: the detail sheet opens below the top bar and toasts drop out of its way */
+.pwa-body .modal-backdrop { padding: 68px 12px 12px; align-items: flex-start; }
+.pwa-body .modal { max-height: calc(100vh - 80px); }
+.pwa-body:has(.modal-backdrop.open) .toast-container { top: auto; bottom: 84px; }

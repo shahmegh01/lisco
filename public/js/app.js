@@ -1541,6 +1541,136 @@
     }
   });
 
+  const EDITABLE_ENQUIRY_FIELDS = [
+    { key: 'contact_name', label: 'Contact Person Name', type: 'text', required: true, placeholder: 'e.g. Rajesh Verma' },
+    { key: 'company_name', label: 'Company Name', type: 'text', required: true, placeholder: 'e.g. Precision Controls Pvt Ltd' },
+    { key: 'mobile', label: 'Mobile Number', type: 'tel', required: true, placeholder: '+91 98XXXXXXXX' },
+    { key: 'whatsapp_number', label: 'WhatsApp Number', type: 'tel', placeholder: 'Defaults to mobile' },
+    { key: 'email', label: 'Email Address', type: 'email', placeholder: 'visitor@company.com' },
+    { key: 'designation', label: 'Designation', type: 'text', placeholder: 'e.g. Plant Director' },
+    { key: 'website', label: 'Website URL', type: 'text', placeholder: 'https://company.com' },
+    { key: 'address', label: 'Address', type: 'text', placeholder: 'Street, area' },
+    { key: 'city', label: 'City', type: 'text' },
+    { key: 'state', label: 'State', type: 'text' },
+    { key: 'country', label: 'Country', type: 'text' },
+    { key: 'pincode', label: 'Pincode', type: 'text' },
+    { key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'Anything the next person should know' },
+  ];
+
+  function enquiryDetailHtml(en) {
+    const loc = [en.address, en.city, en.state, en.country, en.pincode].filter(Boolean).join(', ');
+    return `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:15px; font-weight:700;">${escapeHtml(en.contact_name)}</div>
+        <div style="font-size:13.5px; color:var(--brand-600); font-weight:600;">${escapeHtml(en.company_name)}</div>
+        <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(en.designation || '')}</div>
+      </div>
+      <div style="font-size:13px; display:grid; gap:4px; margin-bottom:12px;">
+        <div>Mobile: <strong>${escapeHtml(en.mobile)}</strong></div>
+        <div>WhatsApp: <strong>${escapeHtml(en.whatsapp_number || en.mobile)}</strong></div>
+        ${en.email ? `<div>Email: ${escapeHtml(en.email)}</div>` : ''}
+        ${en.website ? `<div>Website: ${escapeHtml(en.website)}</div>` : ''}
+        ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
+        ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
+      </div>
+      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Products</div>
+      <div style="margin-bottom:12px;">
+        ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
+      </div>
+      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
+      <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
+    `;
+  }
+
+  function renderMyEnquiryDetail(en) {
+    $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
+    const body = $('spDetailModalBody');
+    body.innerHTML = `${enquiryDetailHtml(en)}
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" class="btn btn-primary btn-sm" id="editMyEnqBtn">Edit details</button>
+      </div>`;
+    body.querySelector('#editMyEnqBtn').addEventListener('click', () => renderMyEnquiryEditForm(en));
+  }
+
+  function renderMyEnquiryEditForm(en) {
+    $('spDetailModalTitle').textContent = `Edit ${en.enquiry_code}`;
+    const body = $('spDetailModalBody');
+    body.innerHTML = `
+      <form id="editEnqForm" novalidate>
+        <div id="editEnqError" class="hidden" role="alert" style="margin-bottom:12px; padding:10px 12px; border-radius:var(--radius-sm); background:var(--status-danger-bg); color:var(--status-danger-text); border:1px solid var(--status-danger-border); font-size:12.5px;"></div>
+        ${EDITABLE_ENQUIRY_FIELDS.map((f) => `
+          <div class="form-group">
+            <label class="form-label" for="ed_${f.key}">${f.label}${f.required ? ' <span class="req">*</span>' : ''}</label>
+            ${f.type === 'textarea'
+              ? `<textarea id="ed_${f.key}" class="form-control" rows="3" placeholder="${f.placeholder || ''}">${escapeHtml(en[f.key] || '')}</textarea>`
+              : `<input type="${f.type}" id="ed_${f.key}" class="form-control" placeholder="${f.placeholder || ''}" value="${escapeHtml(en[f.key] || '')}" />`}
+            <div class="field-error hidden" id="err_${f.key}" style="font-size:11.5px; color:var(--status-danger-text); margin-top:3px;"></div>
+          </div>`).join('')}
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <button type="submit" class="btn btn-primary" id="saveEnqEditsBtn">Save changes</button>
+          <button type="button" class="btn btn-secondary" id="cancelEnqEditsBtn">Cancel</button>
+        </div>
+      </form>`;
+    $('cancelEnqEditsBtn').addEventListener('click', () => renderMyEnquiryDetail(en));
+    $('editEnqForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveEnquiryEdits(en);
+    });
+  }
+
+  async function saveEnquiryEdits(en) {
+    const payload = {};
+    let firstInvalid = null;
+    EDITABLE_ENQUIRY_FIELDS.forEach((f) => {
+      const input = $(`ed_${f.key}`);
+      const errEl = $(`err_${f.key}`);
+      const val = input.value.trim();
+      errEl.classList.add('hidden');
+      input.removeAttribute('aria-invalid');
+      let msg = '';
+      if (f.required && !val) {
+        msg = `${f.label} is required`;
+      } else if (f.key === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)) {
+        msg = 'Enter a valid email address';
+      } else if ((f.key === 'mobile' || f.key === 'whatsapp_number') && val) {
+        const digits = val.replace(/\D/g, '');
+        if (digits.length < 7 || digits.length > 15) msg = 'Enter 7 to 15 digits';
+      }
+      if (msg) {
+        errEl.textContent = msg;
+        errEl.classList.remove('hidden');
+        input.setAttribute('aria-invalid', 'true');
+        if (!firstInvalid) firstInvalid = input;
+      }
+      payload[f.key] = val;
+    });
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
+
+    const btn = $('saveEnqEditsBtn');
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    try {
+      const { enquiry: updated } = await api(`/api/enquiries/${en.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      const idx = state.myEnquiries.findIndex((x) => x.id === en.id);
+      if (idx >= 0) state.myEnquiries[idx] = { ...state.myEnquiries[idx], ...updated };
+      renderMyEnquiriesList();
+      renderMyEnquiryDetail(updated);
+      showToast('Enquiry updated');
+    } catch (err) {
+      const box = $('editEnqError');
+      if (box) {
+        box.textContent = err.message;
+        box.classList.remove('hidden');
+      }
+      showToast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = 'Save changes';
+    }
+  }
+
   async function openMyEnquiryDetail(id, code) {
     const backdrop = $('spDetailModalBackdrop');
     const body = $('spDetailModalBody');
@@ -1550,29 +1680,7 @@
     backdrop.classList.add('open');
     try {
       const { enquiry: en } = await api(`/api/enquiries/${id}`);
-      $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
-      const loc = [en.address, en.city, en.state, en.country, en.pincode].filter(Boolean).join(', ');
-      body.innerHTML = `
-        <div style="margin-bottom:12px;">
-          <div style="font-size:15px; font-weight:700;">${escapeHtml(en.contact_name)}</div>
-          <div style="font-size:13.5px; color:var(--brand-600); font-weight:600;">${escapeHtml(en.company_name)}</div>
-          <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(en.designation || '')}</div>
-        </div>
-        <div style="font-size:13px; display:grid; gap:4px; margin-bottom:12px;">
-          <div>Mobile: <strong>${escapeHtml(en.mobile)}</strong></div>
-          <div>WhatsApp: <strong>${escapeHtml(en.whatsapp_number || en.mobile)}</strong></div>
-          ${en.email ? `<div>Email: ${escapeHtml(en.email)}</div>` : ''}
-          ${en.website ? `<div>Website: ${escapeHtml(en.website)}</div>` : ''}
-          ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
-          ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
-        </div>
-        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">Products</div>
-        <div style="margin-bottom:12px;">
-          ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
-        </div>
-        <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
-        <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
-      `;
+      renderMyEnquiryDetail(en);
     } catch (err) {
       body.innerHTML = `<div style="color:var(--status-danger-text); font-size:13px;">${escapeHtml(err.message)}</div>`;
     }
