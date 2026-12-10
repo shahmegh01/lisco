@@ -4,12 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { execFile } = require('node:child_process');
+// Tests choose the first password; a real first run generates a random one.
+process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
+process.env.INITIAL_SALES_PASSWORD = 'sales123';
 const { parseRawText, detectQrFormat } = require('../server/utils/cardParser');
 const db = require('../server/db');
 const { createApp } = require('../server/index');
 
 const mainTestDbPath = path.join(__dirname, '..', 'data', `p2-test-${Date.now()}.db`);
 const cleanSeedDbPath = path.join(__dirname, '..', 'data', `p2-seed-${Date.now()}.db`);
+// Point the config at this file's own database before anything loads it.
+process.env.SQLITE_PATH = mainTestDbPath;
+process.env.DB_CLIENT = 'sqlite';
 
 let server;
 let baseUrl;
@@ -21,9 +27,6 @@ let arjunToken;
 test.before(async () => {
   process.env.SQLITE_PATH = mainTestDbPath;
   process.env.DB_CLIENT = 'sqlite';
-// Tests choose the first password; a real first run generates a random one.
-process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
-process.env.INITIAL_SALES_PASSWORD = 'sales123';
   process.env.PORT = '0';
   await db.initDb({ seed: true });
 
