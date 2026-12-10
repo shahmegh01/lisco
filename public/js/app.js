@@ -1586,10 +1586,12 @@
     $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
     const body = $('spDetailModalBody');
     body.innerHTML = `${enquiryDetailHtml(en)}
-      <div style="display:flex; gap:8px; margin-top:14px;">
+      <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
         <button type="button" class="btn btn-primary btn-sm" id="editMyEnqBtn">Edit details</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="editMyEnqProductsBtn">Edit products</button>
       </div>`;
     body.querySelector('#editMyEnqBtn').addEventListener('click', () => renderMyEnquiryEditForm(en));
+    body.querySelector('#editMyEnqProductsBtn').addEventListener('click', () => renderMyEnquiryProductsForm(en));
   }
 
   function renderMyEnquiryEditForm(en) {
@@ -1669,6 +1671,171 @@
       btn.disabled = false;
       btn.textContent = 'Save changes';
     }
+  }
+
+  function repProductLinesHtml(lines) {
+    const chosen = new Set(lines.map((l) => Number(l.product_id)));
+    const options = (state.products || [])
+      .filter((p) => p.is_active !== false && !chosen.has(Number(p.id)))
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.name)}${p.sku ? ` (${escapeHtml(p.sku)})` : ''}</option>`)
+      .join('');
+    return `
+      <form id="repProdForm" novalidate>
+        <div id="repProdError" class="hidden" role="alert" style="margin-bottom:10px; padding:9px 11px; border-radius:var(--radius-sm); background:var(--status-danger-bg); color:var(--status-danger-text); border:1px solid var(--status-danger-border); font-size:12.5px;"></div>
+        <div id="repProdLines">
+          ${lines.length ? lines.map((l, i) => `
+            <div class="rep-prod-line" data-idx="${i}">
+              <div class="rep-prod-name">${escapeHtml(l.product_name)}</div>
+              <div class="rep-prod-meta">${escapeHtml(l.sku || '')} &middot; &#8377;${Number(l.unit_price || 0).toLocaleString()} / ${escapeHtml(l.unit_label || 'Unit')}</div>
+              <div class="rep-prod-controls">
+                <button type="button" class="rep-qty-btn rep-qty-minus" data-idx="${i}" aria-label="Decrease quantity for ${escapeHtml(l.product_name)}">&minus;</button>
+                <input type="number" class="form-control rep-prod-qty" data-idx="${i}" min="1" max="100000" step="1" value="${Number(l.quantity)}" aria-label="Quantity for ${escapeHtml(l.product_name)}" />
+                <button type="button" class="rep-qty-btn rep-qty-plus" data-idx="${i}" aria-label="Increase quantity for ${escapeHtml(l.product_name)}">+</button>
+                <button type="button" class="btn btn-outline btn-sm rep-prod-remove" data-idx="${i}">Remove</button>
+              </div>
+            </div>`).join('') : '<div style="font-size:12.5px; color:var(--text-muted);">No products on this enquiry yet.</div>'}
+        </div>
+        <div class="rep-prod-add">
+          <select id="repProdAddSelect" class="form-control" aria-label="Product to add">${options || '<option value="">No more products available</option>'}</select>
+          <input type="number" id="repProdAddQty" class="form-control" min="1" max="100000" step="1" value="1" aria-label="Quantity to add" />
+          <button type="button" class="btn btn-secondary btn-sm" id="repProdAddBtn">Add</button>
+        </div>
+        <div class="prod-total" id="repProdTotal"></div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button type="submit" class="btn btn-primary" id="saveRepProdBtn">Save products</button>
+          <button type="button" class="btn btn-secondary" id="cancelRepProdBtn">Cancel</button>
+        </div>
+      </form>`;
+  }
+
+  function repProductTotals(lines) {
+    const qty = lines.reduce((sum, l) => sum + Number(l.quantity || 0), 0);
+    const value = lines.reduce((sum, l) => sum + Number(l.unit_price || 0) * Number(l.quantity || 0), 0);
+    return `${lines.length} product${lines.length === 1 ? '' : 's'} &middot; ${qty} units &middot; &#8377;${value.toLocaleString()} catalog value`;
+  }
+
+  function renderMyEnquiryProductsForm(en) {
+    $('spDetailModalTitle').textContent = `Products on ${en.enquiry_code}`;
+    const body = $('spDetailModalBody');
+    const lines = (en.products || []).map((p) => ({
+      product_id: Number(p.product_id),
+      product_name: p.product_name,
+      sku: p.sku,
+      unit_price: Number(p.unit_price || 0),
+      unit_label: p.unit_label,
+      quantity: Number(p.quantity),
+      requirement_notes: p.requirement_notes || '',
+    }));
+
+    const render = () => {
+      body.innerHTML = repProductLinesHtml(lines);
+      $('repProdTotal').innerHTML = repProductTotals(lines);
+
+      const clampQty = (idx, value) => {
+        const line = lines[idx];
+        if (!line) return;
+        const v = Math.round(Number(value));
+        line.quantity = Number.isFinite(v) && v >= 1 ? Math.min(v, 100000) : 1;
+        const input = body.querySelector(`.rep-prod-qty[data-idx="${idx}"]`);
+        if (input) input.value = line.quantity;
+        $('repProdTotal').innerHTML = repProductTotals(lines);
+      };
+
+      body.querySelectorAll('.rep-qty-minus').forEach((b) => b.addEventListener('click', () => {
+        const i = Number(b.dataset.idx);
+        clampQty(i, Number(lines[i].quantity) - 1);
+      }));
+      body.querySelectorAll('.rep-qty-plus').forEach((b) => b.addEventListener('click', () => {
+        const i = Number(b.dataset.idx);
+        clampQty(i, Number(lines[i].quantity) + 1);
+      }));
+      body.querySelectorAll('.rep-prod-qty').forEach((inp) => inp.addEventListener('input', () => {
+        const i = Number(inp.dataset.idx);
+        const v = Number(inp.value);
+        if (Number.isInteger(v) && v >= 1 && v <= 100000) {
+          lines[i].quantity = v;
+          $('repProdTotal').innerHTML = repProductTotals(lines);
+        }
+      }));
+      body.querySelectorAll('.rep-prod-remove').forEach((b) => b.addEventListener('click', () => {
+        lines.splice(Number(b.dataset.idx), 1);
+        render();
+      }));
+
+      $('repProdAddBtn').addEventListener('click', () => {
+        const errBox = $('repProdError');
+        errBox.classList.add('hidden');
+        const prodId = Number($('repProdAddSelect').value);
+        const qty = Number($('repProdAddQty').value);
+        const prod = (state.products || []).find((p) => Number(p.id) === prodId);
+        if (!prod) {
+          errBox.textContent = 'Pick a product from the list first.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
+          errBox.textContent = 'Quantity must be a whole number between 1 and 100000.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        lines.push({
+          product_id: prodId,
+          product_name: prod.name,
+          sku: prod.sku,
+          unit_price: Number(prod.unit_price || 0),
+          unit_label: prod.unit_label || 'Unit',
+          quantity: qty,
+          requirement_notes: '',
+        });
+        render();
+      });
+
+      $('cancelRepProdBtn').addEventListener('click', () => renderMyEnquiryDetail(en));
+
+      $('repProdForm').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const errBox = $('repProdError');
+        errBox.classList.add('hidden');
+        if (!lines.length) {
+          errBox.textContent = 'An enquiry needs at least one product.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const bad = lines.find((l) => !Number.isInteger(Number(l.quantity)) || Number(l.quantity) < 1);
+        if (bad) {
+          errBox.textContent = `Check the quantity for ${bad.product_name}.`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const btn = $('saveRepProdBtn');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        try {
+          const { enquiry: updated } = await api(`/api/enquiries/${en.id}/products`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              products: lines.map((l) => ({
+                product_id: l.product_id,
+                quantity: Number(l.quantity),
+                requirement_notes: l.requirement_notes || '',
+              })),
+            }),
+          });
+          const idx = state.myEnquiries.findIndex((x) => x.id === en.id);
+          if (idx >= 0) state.myEnquiries[idx] = { ...state.myEnquiries[idx], ...updated };
+          renderMyEnquiriesList();
+          renderMyEnquiryDetail(updated);
+          showToast('Products updated');
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+          btn.disabled = false;
+          btn.textContent = 'Save products';
+        }
+      });
+    };
+
+    render();
   }
 
   async function openMyEnquiryDetail(id, code) {

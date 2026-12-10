@@ -1002,3 +1002,16 @@ table.table {
 .pwa-body .modal-backdrop { padding: 68px 12px 12px; align-items: flex-start; }
 .pwa-body .modal { max-height: calc(100vh - 80px); }
 .pwa-body:has(.modal-backdrop.open) .toast-container { top: auto; bottom: 84px; }
+
+/* Rep app: editing the product lines on an enquiry */
+.rep-prod-line { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-canvas); padding: 10px 12px; margin-bottom: 8px; }
+.rep-prod-name { font-weight: 600; font-size: 13px; color: var(--text-primary); }
+.rep-prod-meta { font-size: 11.5px; color: var(--text-muted); margin-bottom: 8px; }
+.rep-prod-controls { display: flex; align-items: center; gap: 6px; }
+.rep-prod-qty { width: 64px; text-align: center; padding: 5px 6px; font-size: 13px; }
+.rep-qty-btn { width: 32px; height: 32px; flex: 0 0 auto; border: 1px solid var(--border-strong, var(--border-subtle)); background: var(--bg-surface); border-radius: var(--radius-sm); font-size: 16px; line-height: 1; color: var(--text-primary); cursor: pointer; }
+.rep-qty-btn:active { background: var(--bg-subtle); }
+.rep-prod-remove { margin-left: auto; }
+.rep-prod-add { display: flex; gap: 6px; margin-top: 4px; }
+.rep-prod-add select { flex: 1 1 auto; min-width: 0; font-size: 12.5px; }
+.rep-prod-add input { width: 64px; flex: 0 0 auto; text-align: center; }
