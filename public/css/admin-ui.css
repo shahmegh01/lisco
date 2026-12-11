@@ -1,26 +1,26 @@
 /* Admin design language: ink sidebar, signal-red used only for the current location and primary actions,
    flat bordered surfaces, tabular numbers, sentence-case labels. Loaded after page styles. */
-:root { --ink: #16181D; --signal: #C8102E; }
+:root { --ink: #1F1E1C; --signal: #B3261E; }
 body .sidebar { background: var(--ink); border-right: 0; }
-body .sidebar-brand { border-bottom-color: #2A2E36; }
-body .sidebar-footer { border-top-color: #2A2E36; }
-body .side-link { border-radius: 4px; color: #B6BCC7; position: relative; }
-body .side-link:hover { background: #22262E; }
-body .side-link.active { background: #22262E; color: #fff; }
+body .sidebar-brand { border-bottom-color: #33312D; }
+body .sidebar-footer { border-top-color: #33312D; }
+body .side-link { border-radius: 4px; color: #BDB8AF; position: relative; }
+body .side-link:hover { background: #2A2926; }
+body .side-link.active { background: #2A2926; color: #fff; }
 body .side-link.active::before { content: ''; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; background: var(--signal); border-radius: 0 3px 3px 0; }
-body .side-count { background: #2A2E36; color: #9AA1AE; }
+body .side-count { background: #33312D; color: #B0AAA0; }
 body .side-link.active .side-count { background: var(--signal); color: #fff; }
 
 /* Surfaces: flat, bordered, no shadow stack */
 .card, .modal, .drawer { box-shadow: none; }
 .card { border: 1px solid var(--border-subtle); border-radius: 6px; }
-.modal { border-radius: 8px; box-shadow: 0 24px 48px rgba(22, 24, 29, 0.28); }
-.drawer { box-shadow: -16px 0 40px rgba(22, 24, 29, 0.22); }
+.modal { border-radius: 8px; box-shadow: 0 24px 48px rgba(31, 30, 28, 0.28); }
+.drawer { box-shadow: -16px 0 40px rgba(31, 30, 28, 0.22); }
 .card-title { letter-spacing: 0; }
 
 /* Tables: quieter header, identifiers in mono, actions never wrap */
-.table th { background: #F4F5F7; color: var(--text-secondary); font-weight: 600; font-size: 12.5px; }
-.table td { border-bottom-color: #ECEEF1; }
+.table th { background: #F2F0EC; color: var(--text-secondary); font-weight: 600; font-size: 12.5px; }
+.table td { border-bottom-color: #ECE9E4; }
 .table td:first-child strong, .table td:first-child .tabular { font-variant-numeric: tabular-nums; }
 .table td:first-child { white-space: nowrap; }
 .table td:last-child > div { flex-wrap: nowrap !important; }
@@ -38,9 +38,9 @@ body .side-link.active .side-count { background: var(--signal); color: #fff; }
 /* Buttons and fields */
 .btn { border-radius: 4px; font-weight: 600; }
 .btn-primary { background: var(--signal); border-color: var(--signal); }
-.btn-primary:hover { background: #A60D26; border-color: #A60D26; }
+.btn-primary:hover { background: #8F1D17; border-color: #8F1D17; }
 .form-control { border-radius: 4px; border-color: var(--border-strong); }
-.form-control:focus { border-color: var(--signal); box-shadow: 0 0 0 3px rgba(200, 16, 46, 0.14); outline: none; }
+.form-control:focus { border-color: var(--signal); box-shadow: 0 0 0 3px rgba(179, 38, 30, 0.14); outline: none; }
 .form-label { font-weight: 600; color: var(--text-secondary); }
 .subtab.active, .drawer-tab.active { color: var(--signal); border-color: var(--signal); }
 .subtab.active { background: #fff; }
@@ -48,7 +48,7 @@ body .side-link.active .side-count { background: var(--signal); color: #fff; }
 /* Toasts stay clear of drawers */
 body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 @media (max-width: 720px) { body .side-link.active::before { left: 0; } body:not(.pwa-body) .toast-container { left: 12px; right: 12px; } }
-.form-control[aria-invalid="true"] { border-color: var(--signal); background: #FFF5F6; }
+.form-control[aria-invalid="true"] { border-color: var(--signal); background: #FBF0EE; }
 
 /* Narrow screens: keep the page title on one line and move the header actions below it */
 @media (max-width: 720px) {
@@ -62,7 +62,7 @@ body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 
 /* Long lists in a table cell: a couple of chips plus a count, so the row height stays put */
 .cell-list { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.cell-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12px; line-height: 1.5; color: var(--text-secondary); background: #F4F5F7; border: 1px solid var(--border-subtle); border-radius: 3px; padding: 1px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12px; line-height: 1.5; color: var(--text-secondary); background: #F2F0EC; border: 1px solid var(--border-subtle); border-radius: 3px; padding: 1px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cell-chip b { flex: 0 0 auto; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .cell-more { font-size: 11.5px; font-weight: 600; color: var(--signal); padding: 1px 0; }
@@ -71,9 +71,9 @@ body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 
 /* Whole-row click target */
 .row-open { cursor: pointer; }
-.row-open:hover td { background: #FAFAFB; }
+.row-open:hover td { background: #FAF9F7; }
 .row-open:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
-.row-open:focus-visible td { background: #FFF7F8; }
+.row-open:focus-visible td { background: #FBF3F1; }
 
 /* Drawer building blocks */
 .detail-rows { display: flex; flex-direction: column; gap: 0; margin-bottom: 16px; border: 1px solid var(--border-subtle); border-radius: 4px; overflow: hidden; }
@@ -81,10 +81,10 @@ body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 .detail-rows > div:last-child { border-bottom: 0; }
 .detail-rows span { color: var(--text-muted); }
 .detail-rows b { font-weight: 600; text-align: right; color: var(--text-primary); }
-.detail-rows code { font-size: 11.5px; background: #F4F5F7; border-radius: 3px; padding: 1px 5px; margin-left: 4px; }
+.detail-rows code { font-size: 11.5px; background: #F2F0EC; border-radius: 3px; padding: 1px 5px; margin-left: 4px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 8px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
-.code-block { white-space: pre-wrap; font-size: 12.5px; line-height: 1.55; background: #F7F8FA; border: 1px solid var(--border-subtle); border-radius: 4px; padding: 12px; color: var(--text-primary); }
-.alert-error { margin-top: 14px; padding: 10px 12px; font-size: 12.5px; color: #8A0B20; background: #FFF5F6; border: 1px solid #F3C7CE; border-radius: 4px; }
+.code-block { white-space: pre-wrap; font-size: 12.5px; line-height: 1.55; background: #F9F8F6; border: 1px solid var(--border-subtle); border-radius: 4px; padding: 12px; color: var(--text-primary); }
+.alert-error { margin-top: 14px; padding: 10px 12px; font-size: 12.5px; color: #8F1D17; background: #FBF0EE; border: 1px solid #EDC3BD; border-radius: 4px; }
 .product-list.is-collapsed > *:nth-child(n+7) { display: none; }
 
 /* Enquiry table is wide; tighter cells keep every column visible at 1366px without sideways scrolling */
@@ -135,7 +135,7 @@ body:not(.pwa-body) .toast-container { bottom: 16px; left: 276px; right: auto; }
 }
 
 /* Regenerated WhatsApp message: current text plus the text that was actually sent */
-.wa-note { font-size: 11.5px; color: var(--text-muted); background: #F4F5F7; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 5px 8px; margin-bottom: 6px; }
+.wa-note { font-size: 11.5px; color: var(--text-muted); background: #F2F0EC; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 5px 8px; margin-bottom: 6px; }
 .wa-sent { margin-top: 8px; font-size: 11.5px; color: var(--text-muted); }
 .wa-sent > summary { cursor: pointer; font-weight: 600; }
 .wa-sent .code-block { margin-top: 6px; }
@@ -151,7 +151,7 @@ th[aria-sort='ascending'] .sort-arrow,
 th[aria-sort='descending'] .sort-arrow { opacity: 1; color: var(--signal); }
 
 /* The products column sorts by how many lines an enquiry has, so it says the count out loud. */
-.cell-count { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2, #f1f3f6); color: var(--text-muted); font-size: 11px; font-weight: 600; vertical-align: middle; white-space: nowrap; }
+.cell-count { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2, #EFEDE9); color: var(--text-muted); font-size: 11px; font-weight: 600; vertical-align: middle; white-space: nowrap; }
 
 /* UI pass */
 /* Enquiry table: give the status pills and the View button enough room, so they are not cut off at 1366px */
@@ -171,8 +171,12 @@ th[aria-sort='descending'] .sort-arrow { opacity: 1; color: var(--signal); }
 /* Filter rows: fields with and without a label line up on the same baseline */
 .filter-bar { align-items: end; }
 .inline-date { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-weight: 600; }
-/* Long values never widen a table cell */
-.table td { overflow-wrap: anywhere; }
+/* Long values wrap at the cell edge. "anywhere" is avoided here: it lets the table squeeze
+   short words and badges letter by letter (it was breaking "manual" and phone numbers). */
+.table td { overflow-wrap: break-word; }
+.table .badge { white-space: nowrap; }
+/* Long codes like template names may break at any point, so the table fits and the pinned Actions column covers nothing */
+.table code { overflow-wrap: anywhere; }
 /* Phones: filter controls use the full width instead of ragged half-widths */
 @media (max-width: 640px) {
   #view-dashboard .toolbar-bar > div:first-child { width: 100%; }
@@ -186,3 +190,12 @@ th[aria-sort='descending'] .sort-arrow { opacity: 1; color: var(--signal); }
 .bar-label-row { gap: 10px; }
 .bar-row:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; border-radius: 4px; }
 .bar-more { margin-top: 4px; width: 100%; justify-content: center; }
+/* Enquiry numbers keep their capitals and carry no status dot */
+.table .badge-code { text-transform: none; border-radius: 4px; }
+.table .badge-code::first-letter { text-transform: none; }
+.table .badge-code::before { display: none; }
+/* Emails, usernames and machine-made names are single long words: let only those cells break inside a word */
+#view-salespeople .table td:nth-child(2), #view-reports .table td:first-child { overflow-wrap: anywhere; }
+#view-reports .table td:first-child { white-space: normal; }
+#view-salespeople .cell-chip { max-width: 200px; }
+#view-salespeople .table th, #view-salespeople .table td { padding-left: 12px; padding-right: 12px; }

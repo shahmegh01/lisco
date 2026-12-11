@@ -262,3 +262,30 @@ A usability pass over every screen at 390 px and 1366 px. The design was kept as
 | Admin › Products, phone app product list | A picture that failed to load showed the browser's broken-image icon | The app icon is shown on a plain tile instead |
 
 After the changes: `npm run test:qa` passed 60 of 60, and `npm test` passed 81 of 82. The one failure is the intermittent UI PROD20 timeout from earlier; that test file passed 3 runs out of 3 on its own. `tests/ui_e2e.test.js` now opens the folded section before it clicks the sample-card buttons. The service-worker cache name was raised to `exhibition-leadpro-v3`, so phones pick up the new CSS.
+
+## Colour refresh (2026-12-11, branch `ui/colour-refresh`)
+
+The site used two reds (`#B91C1C` and `#C8102E`), two dark colours (a navy and a near-black) and Tailwind's stock slate greys and status colours. It now uses one palette, applied everywhere. Before and after screenshots are in `screenshots/colour/`.
+
+| Role | Colour |
+|---|---|
+| Graphite (sidebar, phone header) | `#1F1E1C`; lines `#33312D` |
+| Brand red (primary buttons, current page, real failures only) | `#B3261E`; hover `#8F1D17` |
+| Text | `#1C1B19` primary, `#44413C` secondary, `#6B675F` muted |
+| Surfaces and lines | `#F7F6F3` page, `#FFFFFF` cards, `#EFEDE9` subtle, `#E4E1DC` and `#CFCAC3` borders |
+| Status | green `#2F5D3A`, ochre `#7A5212`, brick `#8F1D17`, steel blue `#2D4A66` (each on a pale tint) |
+
+Red is now kept for actions:
+- Dashboard bars are graphite.
+- Enquiry numbers are neutral code badges.
+- Lead status has its own colour: new is blue, contacted is ochre, qualified is green, closed is grey.
+- The "WhatsApp failed" figure turns red only when it is above zero.
+- The template "Default" label is blue.
+
+Every text colour meets WCAG AA (4.5:1). The lowest ratio is muted text on the subtle background, at 4.8:1.
+
+### Layout fix found during this pass
+
+The UI pass let table text break at any letter (`overflow-wrap: anywhere`). On the dashboard's recent-enquiries table, that split badges ("ma/nua/l") and phone numbers across lines. The rule now breaks only long words, and only salesperson emails and report product names may break inside a word. The WhatsApp template table and the salespeople table were also slightly too wide at 1366 px, so the pinned Actions column covered the "Default" column. Both tables now fit at 1366 px and 1920 px.
+
+Tests: `npm test` passed 82 of 82 and `npm run test:qa` passed 60 of 60. One check in `tests/ui_e2e.test.js` expected the old sidebar colour and was updated.

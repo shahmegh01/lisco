@@ -606,6 +606,8 @@
     $('kpiActiveExhibitions').textContent = data.kpis.activeExhibitions;
     $('kpiWaSent').textContent = data.kpis.whatsappSent;
     $('kpiWaFailed').textContent = data.kpis.whatsappFailed || 0;
+    // Red only when something actually failed; a red zero reads as an alarm.
+    $('kpiCardWaFailed').classList.toggle('kpi-alert', Number(data.kpis.whatsappFailed || 0) > 0);
     $('navCountEnquiries').textContent = data.kpis.totalEnquiries;
 
     renderBars(
@@ -669,8 +671,8 @@
     tbody.innerHTML = (data.recentEnquiries || [])
       .map((e) => `
         <tr>
-          <td class="tabular"><span class="badge badge-soft-red">${escapeHtml(e.enquiry_code)}</span></td>
-          <td><strong style="color:var(--text-primary);">${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}</div></td>
+          <td class="tabular"><span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span></td>
+          <td><strong class="clamp-2" style="color:var(--text-primary);" title="${escapeHtml(e.company_name)}">${escapeHtml(e.company_name)}</strong><div class="clamp-2" style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}</div></td>
           <td class="tabular">${escapeHtml(e.mobile)}</td>
           <td>${escapeHtml(e.exhibition_name)}</td>
           <td>${escapeHtml(e.salesperson_name)}</td>
@@ -764,6 +766,15 @@
     }
   }
 
+  // Lead status colours: new = steel blue, contacted = ochre, qualified = green, closed = grey.
+  function leadStatusBadgeClass(status) {
+    const s = String(status || 'new').toLowerCase();
+    if (s === 'qualified') return 'badge-green';
+    if (s === 'contacted') return 'badge-amber';
+    if (s === 'closed') return 'badge-gray';
+    return 'badge-blue';
+  }
+
   function waBadgeClass(status) {
     if (status === 'read' || status === 'delivered') return 'badge-green';
     if (status === 'sent') return 'badge-blue';
@@ -822,7 +833,7 @@
             <td>${escapeHtml(e.salesperson_name)}</td>
             <td style="font-size:12px;"><span class="clamp-2">${escapeHtml(e.exhibition_name)}</span></td>
             <td><span class="badge ${waBadgeClass(waSt)}">${escapeHtml(waSt.toUpperCase())}</span></td>
-            <td><span class="badge badge-soft-red">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
+            <td><span class="badge ${leadStatusBadgeClass(e.status)}">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
             <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}" aria-label="View enquiry ${escapeHtml(e.enquiry_code)}">View</button></td>
           </tr>
         `;
@@ -1490,7 +1501,7 @@
     const exCheckboxes = state.exhibitions
       .map((ex) => `
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" ${assignedIds.has(ex.id) ? 'checked' : ''} style="accent-color:#B91C1C;" />
+          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" ${assignedIds.has(ex.id) ? 'checked' : ''} style="accent-color:#B3261E;" />
           <span>${escapeHtml(ex.name)} (${escapeHtml(ex.status)})</span>
         </label>
       `)
@@ -1650,7 +1661,7 @@
     const spChecks = state.salespeople
       .map((sp) => `
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} style="accent-color:#B91C1C;" />
+          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} style="accent-color:#B3261E;" />
           <span>${escapeHtml(sp.name)} (${escapeHtml(sp.username)})</span>
         </label>
       `)
@@ -1895,7 +1906,7 @@
         </div>
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
-            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} style="accent-color:#B91C1C;" />
+            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} style="accent-color:#B3261E;" />
             <span>Active in Salesperson Catalog</span>
           </label>
         </div>
@@ -2062,7 +2073,7 @@
           <td class="tabular" style="font-size:12px;"><code>${escapeHtml(t.meta_template_name)}</code></td>
           <td style="font-size:12px;">${escapeHtml(t.language_code || 'en')}</td>
           <td><span class="badge ${t.approval_status === 'approved' ? 'badge-green' : (t.approval_status === 'rejected' ? 'badge-soft-red' : 'badge-amber')}">${escapeHtml(t.approval_status)}</span></td>
-          <td>${t.is_default ? '<span class="badge badge-red">Default</span>' : '<span class="cell-empty">-</span>'}</td>
+          <td>${t.is_default ? '<span class="badge badge-blue">Default</span>' : '<span class="cell-empty">-</span>'}</td>
           <td>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-secondary btn-sm edit-tpl-btn" data-id="${t.id}">Edit</button>
@@ -2312,7 +2323,7 @@
         </div>
         <div class="form-group">
           <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
-            <input type="checkbox" id="tplDefault" ${tpl?.is_default ? 'checked' : ''} style="accent-color:#B91C1C;" />
+            <input type="checkbox" id="tplDefault" ${tpl?.is_default ? 'checked' : ''} style="accent-color:#B3261E;" />
             <span>Set as Default Auto-Send Template</span>
           </label>
         </div>
