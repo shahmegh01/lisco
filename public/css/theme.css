@@ -219,6 +219,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  /* A long unbroken name, email or URL wraps inside the card instead of widening the page. */
+  overflow-wrap: break-word;
+}
+
+/* Filter chips are used by both the admin CRM and the stall app, so they live in the shared theme. */
+.filter-chip {
+  padding: 5px 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.filter-chip.active {
+  background: var(--brand-600);
+  color: var(--white);
+  border-color: var(--brand-600);
 }
 
 .card-header {
@@ -587,7 +607,8 @@ table.table {
 
 @media (max-width: 720px) {
   .grid-2 {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) lets a wide table scroll inside its .table-wrap instead of widening the page. */
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

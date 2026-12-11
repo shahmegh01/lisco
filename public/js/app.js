@@ -21,8 +21,11 @@
     return String(value || '').replace(/\D/g, '').length;
   }
   function phoneProblem(value) {
-    const digits = String(value || '').replace(/\D/g, '');
-    if (!digits) return '';
+    const raw = String(value || '').trim();
+    if (!raw) return 'This number is required.';
+    if (/\p{L}/u.test(raw)) return 'Use digits only (spaces, +, - and brackets are fine); letters are not allowed.';
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return 'This number has no digits. Check it against the card.';
     let national = digits;
     if (digits.length === 12 && digits.startsWith('91')) national = digits.slice(2);
     else if (digits.length === 11 && digits.startsWith('0')) national = digits.slice(1);
@@ -1180,7 +1183,9 @@
     if (!company) errs.push('Company Name is required.');
     const mobileIssue = phoneProblem(mobile);
     if (mobileIssue) errs.push(`Mobile Number: ${mobileIssue}`);
-    const waIssue = phoneProblem(waNum);
+    // An empty WhatsApp box, or one copied from the mobile, is the mobile number already checked above.
+    const waOwn = $('vWhatsappNumber').value.trim();
+    const waIssue = waOwn && !($('vSameAsMobile').checked && waOwn === mobile) ? phoneProblem(waNum) : '';
     if (waIssue) errs.push(`WhatsApp Number: ${waIssue}`);
     if (email && !EMAIL_RE.test(email)) errs.push('Email format is invalid.');
 
@@ -1714,7 +1719,8 @@
         msg = 'Enter a valid email address';
       } else if ((f.key === 'mobile' || f.key === 'whatsapp_number') && val) {
         const digits = val.replace(/\D/g, '');
-        if (digits.length < 7 || digits.length > 15) msg = 'Enter 7 to 15 digits';
+        if (/\p{L}/u.test(val)) msg = 'Letters are not allowed in a phone number';
+        else if (digits.length < 7 || digits.length > 15) msg = 'Enter 7 to 15 digits';
       }
       if (msg) {
         errEl.textContent = msg;

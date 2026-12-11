@@ -495,6 +495,7 @@
     });
     $('adminSidebar').classList.remove('open');
     $('sidebarOverlay').classList.remove('open');
+    $('mobileMenuBtn').setAttribute('aria-expanded', 'false');
     loadViewData(viewName);
   }
   window.adminNav = switchView;
@@ -504,12 +505,14 @@
   });
 
   $('mobileMenuBtn').addEventListener('click', () => {
-    $('adminSidebar').classList.toggle('open');
-    $('sidebarOverlay').classList.toggle('open');
+    const open = $('adminSidebar').classList.toggle('open');
+    $('sidebarOverlay').classList.toggle('open', open);
+    $('mobileMenuBtn').setAttribute('aria-expanded', String(open));
   });
   $('sidebarOverlay').addEventListener('click', () => {
     $('adminSidebar').classList.remove('open');
     $('sidebarOverlay').classList.remove('open');
+    $('mobileMenuBtn').setAttribute('aria-expanded', 'false');
   });
 
   $('refreshCurrentViewBtn').addEventListener('click', () => {
@@ -1491,7 +1494,8 @@
         </div>
         <div class="form-group">
           <label class="form-label">${isEdit ? 'Reset Password (leave blank to keep existing)' : 'Password *'}</label>
-          <input type="password" id="spPassword" class="form-control" ${isEdit ? '' : 'required'} />
+          <input type="password" id="spPassword" class="form-control" minlength="10" maxlength="200" autocomplete="new-password" ${isEdit ? '' : 'required'} />
+          <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">At least 10 characters, with a letter and a number.</div>
         </div>
         <div class="form-group">
           <label class="form-label">Assign to Exhibitions</label>

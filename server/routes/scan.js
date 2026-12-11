@@ -56,6 +56,10 @@ router.post('/parse-text', requireAuth, async (req, res) => {
   if (!rawText || typeof rawText !== 'string') {
     return res.status(400).json({ error: 'rawText is required' });
   }
+  // A QR code holds at most about 4 KB; anything far beyond that is not a scan.
+  if (rawText.length > 10000) {
+    return res.status(400).json({ error: 'Scanned text is too long (max 10000 characters)' });
+  }
 
   const qrFormat = detectQrFormat(rawText);
   let fields = parseRawText(rawText);
