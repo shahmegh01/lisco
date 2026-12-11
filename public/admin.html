@@ -442,8 +442,8 @@
           <div class="toolbar-bar">
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <select id="dashExhibitionFilter" class="form-control" style="width:auto; min-width:210px;" aria-label="Filter dashboard by exhibition"><option value="">All Exhibitions</option></select>
-              <input type="date" id="dashDateFrom" class="form-control" style="width:auto;" aria-label="Dashboard from date" />
-              <input type="date" id="dashDateTo" class="form-control" style="width:auto;" aria-label="Dashboard to date" />
+              <label class="inline-date"><span>From</span><input type="date" id="dashDateFrom" class="form-control" style="width:auto;" aria-label="Dashboard from date" /></label>
+              <label class="inline-date"><span>To</span><input type="date" id="dashDateTo" class="form-control" style="width:auto;" aria-label="Dashboard to date" /></label>
               <button type="button" class="btn btn-secondary btn-sm" id="dashResetFilterBtn">Clear</button>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -857,7 +857,7 @@
               <h3 class="card-title">Analytics Filters</h3>
               <button type="button" class="btn btn-primary btn-sm" id="exportAnalyticsExcelBtn">Export Analytics (.xlsx)</button>
             </div>
-            <div class="card-body" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <div class="card-body report-filters" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
               <select id="repExhibitionFilter" class="form-control" style="max-width:260px;" aria-label="Filter reports by exhibition"><option value="">All Exhibitions</option></select>
               <div class="form-group" style="margin:0;">
                 <label class="form-label" for="repDateFrom">Start date</label>
@@ -937,7 +937,7 @@
       <div class="drawer-header">
         <div>
           <h3 id="drawerTitle" style="margin:0; font-size:16px; font-weight:700;">Details</h3>
-          <div id="drawerSubtitle" style="font-size:12px; color:var(--text-muted);"></div>
+          <div id="drawerSubtitle" class="clamp-2" style="font-size:12px; color:var(--text-muted);"></div>
         </div>
         <button type="button" class="modal-close" id="drawerCloseBtn" aria-label="Close detail drawer">&times;</button>
       </div>

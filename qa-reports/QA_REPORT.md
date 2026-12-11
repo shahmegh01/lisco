@@ -245,3 +245,20 @@ It needs the seeded accounts (`admin`, `rahul`, `priya`, `arjun`, `neha`) and **
 2. WhatsApp runs in `cloud` mode with `WHATSAPP_APP_SECRET` set,
 3. you decide QA-R04 (force password change for admin-created reps) and QA-R05 (international numbers in the stall app), and
 4. the MySQL and live WhatsApp paths, which this audit could not run, get a smoke test in the target environment.
+
+## UI pass (2026-12-11)
+
+A usability pass over every screen at 390 px and 1366 px. The design was kept as it was. Before and after screenshots are in `screenshots/ui-pass/`.
+
+| Screen | Problem | Change |
+|---|---|---|
+| Admin › Enquiries table | At 1366 px the WhatsApp and Status pills were cut off and the Inspect button sat half outside the table | Column widths rebalanced; the button is now labelled "View" |
+| Admin tables, enquiry drawer | One long company or visitor name made a row hundreds of pixels tall | Names show at most two lines and end in "…"; the full text is still in the drawer and the cell's tooltip |
+| Phone app › My Enquiries, Home | Long names filled the whole card | Same two-line limit; "Inspect Details" is now "View details" |
+| Phone app › Scan step | The paste-QR-text box and the sample-card buttons were always open, between the camera and the Continue button | Folded under "Paste QR text or try a sample card"; one tap opens them |
+| Admin › Dashboard | The salesperson list showed every account ever made (19 rows), so the card filled the page | The first 8 rows are shown, with "Show all 19" and "Show fewer" buttons; the rows also work with the keyboard |
+| Admin › Dashboard | The two date boxes had no labels, so you couldn't tell which was the start date | They are now labelled "From" and "To"; on phones each gets a full row, so the date isn't cut off |
+| Admin › Enquiries and Reports filters | Fields with a label above them sat lower than fields without one | All fields line up at the bottom; on phones the Reports filters use the full width |
+| Admin › Products, phone app product list | A picture that failed to load showed the browser's broken-image icon | The app icon is shown on a plain tile instead |
+
+After the changes: `npm run test:qa` passed 60 of 60, and `npm test` passed 81 of 82. The one failure is the intermittent UI PROD20 timeout from earlier; that test file passed 3 runs out of 3 on its own. `tests/ui_e2e.test.js` now opens the folded section before it clicks the sample-card buttons. The service-worker cache name was raised to `exhibition-leadpro-v3`, so phones pick up the new CSS.

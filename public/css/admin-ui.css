@@ -152,3 +152,37 @@ th[aria-sort='descending'] .sort-arrow { opacity: 1; color: var(--signal); }
 
 /* The products column sorts by how many lines an enquiry has, so it says the count out loud. */
 .cell-count { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2, #f1f3f6); color: var(--text-muted); font-size: 11px; font-weight: 600; vertical-align: middle; white-space: nowrap; }
+
+/* UI pass */
+/* Enquiry table: give the status pills and the View button enough room, so they are not cut off at 1366px */
+@media (min-width: 900px) {
+  #view-enquiries .table th:nth-child(1) { width: 12%; }
+  #view-enquiries .table th:nth-child(2) { width: 15%; }
+  #view-enquiries .table th:nth-child(3) { width: 14%; }
+  #view-enquiries .table th:nth-child(4) { width: 15%; }
+  #view-enquiries .table th:nth-child(5) { width: 9%; }
+  #view-enquiries .table th:nth-child(6) { width: 11%; }
+  #view-enquiries .table th:nth-child(7) { width: 9%; }
+  #view-enquiries .table th:nth-child(8) { width: 8%; }
+  #view-enquiries .table th:nth-child(9) { width: 7%; }
+  #view-enquiries .cell-chip { max-width: 100%; }
+}
+#view-enquiries .table td:last-child, #view-enquiries .table th:last-child { padding-right: 16px; }
+/* Filter rows: fields with and without a label line up on the same baseline */
+.filter-bar { align-items: end; }
+.inline-date { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+/* Long values never widen a table cell */
+.table td { overflow-wrap: anywhere; }
+/* Phones: filter controls use the full width instead of ragged half-widths */
+@media (max-width: 640px) {
+  #view-dashboard .toolbar-bar > div:first-child { width: 100%; }
+  #view-dashboard .toolbar-bar > div:first-child > select { flex: 1 1 100%; min-width: 0 !important; width: 100% !important; }
+  #view-dashboard .inline-date { flex: 1 1 100%; min-width: 0; }
+  #view-dashboard .inline-date span { width: 34px; flex-shrink: 0; }
+  #view-dashboard .inline-date input { flex: 1 1 auto; min-width: 0; width: 100% !important; }
+  .report-filters > * { flex: 1 1 100%; max-width: none !important; }
+  .report-filters input, .report-filters select { max-width: none !important; width: 100%; }
+}
+.bar-label-row { gap: 10px; }
+.bar-row:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; border-radius: 4px; }
+.bar-more { margin-top: 4px; width: 100%; justify-content: center; }

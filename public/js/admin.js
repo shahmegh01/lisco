@@ -165,6 +165,15 @@
     });
   }
 
+  // A product picture that fails to load shows the app icon instead of a broken-image box.
+  document.addEventListener('error', (ev) => {
+    const img = ev.target;
+    if (!(img instanceof HTMLImageElement) || img.dataset.fallback || !img.getAttribute('src')) return;
+    img.dataset.fallback = '1';
+    img.classList.add('img-fallback');
+    img.src = '/assets/icon-192.svg';
+  }, true);
+
   function safeImgUrl(url) {
     const s = String(url || '').trim();
     if (s.startsWith('/') || /^https?:\/\//i.test(s)) return escapeHtml(s);
@@ -714,28 +723,45 @@
     loadWhatsAppCenter();
   });
 
-  function renderBars(container, items) {
+  // Long lists show the first BAR_LIMIT rows with a button for the rest, so one card cannot fill the page.
+  const BAR_LIMIT = 8;
+  function renderBars(container, items, showAll = false) {
     if (!items.length) {
       container.innerHTML = '<div class="empty-state" style="padding:18px;">No records available for this selection.</div>';
       return;
     }
     const maxVal = Math.max(1, ...items.map((i) => i.value));
     container.innerHTML = '';
-    items.forEach((item) => {
+    const shown = showAll ? items : items.slice(0, BAR_LIMIT);
+    shown.forEach((item) => {
       const pct = Math.round((item.value / maxVal) * 100);
       const row = document.createElement('div');
       row.className = 'bar-row';
-      if (item.onClick) row.style.cursor = 'pointer';
       row.innerHTML = `
         <div class="bar-label-row">
-          <span style="color:var(--text-primary);">${escapeHtml(item.label)}</span>
-          <span class="tabular" style="color:var(--text-muted); font-size:12px;">${escapeHtml(item.extra)}</span>
+          <span style="color:var(--text-primary); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
+          <span class="tabular" style="color:var(--text-muted); font-size:12px; flex-shrink:0;">${escapeHtml(item.extra)}</span>
         </div>
         <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
       `;
-      if (item.onClick) row.addEventListener('click', item.onClick);
+      if (item.onClick) {
+        row.style.cursor = 'pointer';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', `${item.label}: ${item.extra}. Show these enquiries`);
+        row.addEventListener('click', item.onClick);
+        row.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); item.onClick(); } });
+      }
       container.appendChild(row);
     });
+    if (items.length > BAR_LIMIT) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn btn-ghost btn-sm bar-more';
+      more.textContent = showAll ? 'Show fewer' : `Show all ${items.length}`;
+      more.addEventListener('click', () => renderBars(container, items, !showAll));
+      container.appendChild(more);
+    }
   }
 
   function waBadgeClass(status) {
@@ -790,14 +816,14 @@
         return `
           <tr class="row-open" data-row-id="${e.id}" tabindex="0" aria-label="Open enquiry ${escapeHtml(e.enquiry_code)} for ${escapeHtml(e.company_name)}">
             <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
-            <td><strong style="color:var(--text-primary);">${escapeHtml(e.company_name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}${e.designation ? ` / ${escapeHtml(e.designation)}` : ''}</div></td>
+            <td><strong class="clamp-2" style="color:var(--text-primary);" title="${escapeHtml(e.company_name)}">${escapeHtml(e.company_name)}</strong><div class="clamp-2" style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}${e.designation ? ` / ${escapeHtml(e.designation)}` : ''}</div></td>
             <td class="tabular" style="font-size:12px;">${escapeHtml(e.mobile)}<div style="color:var(--text-muted);">${escapeHtml(e.email || '')}</div></td>
             <td style="font-size:12px;">${prods ? `<span class="cell-count" title="This column sorts by number of product lines">${e.products.length} line${e.products.length === 1 ? '' : 's'}</span>${prods}` : '<span class="cell-empty">None</span>'}</td>
             <td>${escapeHtml(e.salesperson_name)}</td>
-            <td style="font-size:12px;">${escapeHtml(e.exhibition_name)}</td>
+            <td style="font-size:12px;"><span class="clamp-2">${escapeHtml(e.exhibition_name)}</span></td>
             <td><span class="badge ${waBadgeClass(waSt)}">${escapeHtml(waSt.toUpperCase())}</span></td>
             <td><span class="badge badge-soft-red">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
-            <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}">Inspect</button></td>
+            <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}" aria-label="View enquiry ${escapeHtml(e.enquiry_code)}">View</button></td>
           </tr>
         `;
       })

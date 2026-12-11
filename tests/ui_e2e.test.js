@@ -114,6 +114,8 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   await page.waitForSelector('#stepScanPane:not(.hidden)');
 
   // Screen 3a: Test Sample vCard QR -> Screen 4 (Visitor Review)
+  // The paste/sample tools are folded away; open them first.
+  await page.click('#moreCaptureOptions > summary');
   await page.click('#demoQrCardBtn');
   await page.waitForSelector('#stepReviewPane:not(.hidden)');
   assert.equal(await page.inputValue('#vContactName'), 'Sneha Deshpande');
@@ -131,6 +133,7 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   // Screen 3b: Rescan -> Test Sample Visiting Card (real Tesseract OCR)
   await page.click('#backToScanBtn');
   await page.waitForSelector('#stepScanPane:not(.hidden)');
+  await page.$eval('#moreCaptureOptions', (d) => { d.open = true; });
   await page.click('#demoOcrCardBtn');
   await page.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 25000 });
 
