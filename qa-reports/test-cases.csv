@@ -1,0 +1,224 @@
+id,suite,area,title,steps,expected,result_before_fixes,result_after_fixes,bug,evidence
+EX-AUTH-01,exploratory (manual API + browser scripts),Authentication,Admin and salesperson login with valid credentials,POST /api/auth/login admin & rahul,200 + token,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-02,exploratory (manual API + browser scripts),Authentication,Wrong password / unknown user,login with bad password and unknown username,401 generic message,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-03,exploratory (manual API + browser scripts),Authentication,SQL injection in login identifier,identifier admin' OR '1'='1,401,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-04,exploratory (manual API + browser scripts),Authentication,NoSQL-style object password,password: {$ne:1},400,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-05,exploratory (manual API + browser scripts),Authentication,Malformed JSON body,POST '{bad',400 without parser internals,fail,pass,QA-021,qa-reports/QA_REPORT.md
+EX-AUTH-06,exploratory (manual API + browser scripts),Authentication,Forged and alg:none JWT,GET /api/auth/me with forged tokens,401,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-07,exploratory (manual API + browser scripts),Authentication,Login rate limiting,22 failed logins from one IP,429 after 20,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-08,exploratory (manual API + browser scripts),Authentication,Logout revokes token,logout then reuse token,401,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-09,exploratory (manual API + browser scripts),Authorization,Salesperson blocked from 9 admin endpoints,GET/POST admin routes with rep token,403,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-10,exploratory (manual API + browser scripts),Authorization,Salesperson reads/edits another rep's enquiry (IDOR),rahul GET/PUT/notes/followups on priya's enquiry,403,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-11,exploratory (manual API + browser scripts),Authorization,Salesperson list ignores salespersonId filter,GET /api/enquiries?salespersonId=4 as rahul,only own enquiries,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-12,exploratory (manual API + browser scripts),Authorization,Replaying another rep's idempotency key,neha POSTs enquiry with rahul's idempotency_key,"409, no data returned",fail,pass,QA-001,qa-reports/QA_REPORT.md
+EX-AUTH-13,exploratory (manual API + browser scripts),Authorization,Enquiry at unassigned exhibition,neha POST to exhibition 1,403,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-14,exploratory (manual API + browser scripts),Authentication,Deactivated account,"toggle off, reuse token, re-login",401 / 403,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-15,exploratory (manual API + browser scripts),Authentication,Admin password reset ends old sessions,"reset priya's password, reuse old token",401,fail,pass,QA-003,qa-reports/QA_REPORT.md
+EX-AUTH-16,exploratory (manual API + browser scripts),Authentication,Admin-set password strength,create rep with password '1',400 (policy),fail,pass,QA-002,qa-reports/QA_REPORT.md
+EX-AUTH-17,exploratory (manual API + browser scripts),Authentication,change-password policy,short / no digit / wrong current,400 / 400 / 401,pass,pass,,qa-reports/QA_REPORT.md
+EX-AUTH-18,exploratory (manual API + browser scripts),Authentication,change-password brute force,30 wrong current passwords,429 after 10,fail,pass,QA-019,qa-reports/QA_REPORT.md
+EX-ENQ-01,exploratory (manual API + browser scripts),Enquiry API,Create valid enquiry,POST /api/enquiries,"201, persisted, WhatsApp queued",pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-02,exploratory (manual API + browser scripts),Enquiry API,Duplicate visitor (phone/email) at same exhibition,POST twice same mobile,409 requiresConfirmation,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-03,exploratory (manual API + browser scripts),Enquiry API,Same idempotency key by same user,POST twice same key,200 replay of same enquiry,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-04,exploratory (manual API + browser scripts),Enquiry API,Upcoming exhibition,POST to upcoming exhibition,400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-05,exploratory (manual API + browser scripts),Enquiry API,Missing required fields,POST without names/mobile,400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-06,exploratory (manual API + browser scripts),Enquiry API,Invalid email,email 'not-an-email',400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-07,exploratory (manual API + browser scripts),Enquiry API,Phone with letters,mobile 'call me 9000000002 thanks',400,fail,pass,QA-005,qa-reports/QA_REPORT.md
+EX-ENQ-08,exploratory (manual API + browser scripts),Enquiry API,No products / qty 0,products [] / quantity 0,400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-09,exploratory (manual API + browser scripts),Enquiry API,"Fractional qty, duplicate lines, 100k requirement notes",qty 1.5; same product twice; huge notes,400,fail,pass,QA-009,qa-reports/QA_REPORT.md
+EX-ENQ-10,exploratory (manual API + browser scripts),Enquiry API,Over-long and non-text fields on create,contact_name 5000 chars; company_name number,400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-11,exploratory (manual API + browser scripts),Enquiry API,Over-long fields on edit,PUT contact_name 10000 chars; notes 1 MB,400,fail,pass,QA-006,qa-reports/QA_REPORT.md
+EX-ENQ-12,exploratory (manual API + browser scripts),Enquiry API,Salesperson tries to change status via PUT,PUT {status:'closed'} as rep,ignored,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-13,exploratory (manual API + browser scripts),Enquiry API,2 MB internal note,POST /notes,400,fail,pass,QA-008,qa-reports/QA_REPORT.md
+EX-ENQ-14,exploratory (manual API + browser scripts),Enquiry API,Follow-up with invalid date / numeric outcome,scheduled_at 'not-a-date'; PATCH outcome 5,400 clean message,fail,pass,QA-008,qa-reports/QA_REPORT.md
+EX-ENQ-15,exploratory (manual API + browser scripts),Enquiry API,Status change on missing enquiry,PATCH /enquiries/99999/status,404,fail,pass,QA-014,qa-reports/QA_REPORT.md
+EX-ENQ-16,exploratory (manual API + browser scripts),Enquiry API,Pagination limits,limit=100000&page=-5,"limit clamped to 100, page 1",pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-17,exploratory (manual API + browser scripts),Enquiry API,SQL injection in sortBy/sortDir/search,sortBy='id;DROP TABLE users',"ignored, no injection",pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-18,exploratory (manual API + browser scripts),Enquiry API,Literal % in search,search=%,matches only literal %,pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-19,exploratory (manual API + browser scripts),Enquiry API,Repeated search parameter,search=a&search=b on enquiries & products,200,fail,pass,QA-013,qa-reports/QA_REPORT.md
+EX-ENQ-20,exploratory (manual API + browser scripts),Exports,CSV formula injection = @,company '=HYPERLINK(...)',prefixed with ',pass,pass,,qa-reports/QA_REPORT.md
+EX-ENQ-21,exploratory (manual API + browser scripts),Exports,CSV formula injection + -,"designation '-2+3+cmd|...', notes '+SUM(1,2)'",prefixed with ',fail,pass,QA-010,qa-reports/QA_REPORT.md
+EX-ADM-01,exploratory (manual API + browser scripts),Salespeople,Invalid email / username with spaces & HTML,POST /api/salespeople,400,fail,pass,QA-011,qa-reports/QA_REPORT.md
+EX-ADM-02,exploratory (manual API + browser scripts),Salespeople,Username equal to another account's email,username 'vikram@...',409,fail,pass,QA-011,qa-reports/QA_REPORT.md
+EX-ADM-03,exploratory (manual API + browser scripts),Salespeople,Unknown exhibition id,exhibition_ids [9999],400 friendly,fail,pass,QA-017,qa-reports/QA_REPORT.md
+EX-ADM-04,exploratory (manual API + browser scripts),Salespeople,Duplicate username,username 'rahul',409,pass,pass,,qa-reports/QA_REPORT.md
+EX-ADM-05,exploratory (manual API + browser scripts),Admin forms,Non-text names,name: 42 on category/exhibition/template/salesperson,400 clean message,fail,pass,QA-012,qa-reports/QA_REPORT.md
+EX-ADM-06,exploratory (manual API + browser scripts),Catalog,Empty name on category/product edit,PUT name '',400,fail,pass,QA-012,qa-reports/QA_REPORT.md
+EX-ADM-07,exploratory (manual API + browser scripts),Catalog,Duplicate category name / SKU,POST duplicates,409 friendly,fail,pass,QA-017,qa-reports/QA_REPORT.md
+EX-ADM-08,exploratory (manual API + browser scripts),Catalog,Negative / non-numeric price,unit_price -1 / 'abc',400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ADM-09,exploratory (manual API + browser scripts),Catalog,Delete missing category / product,DELETE /99999,404,fail,pass,QA-014,qa-reports/QA_REPORT.md
+EX-ADM-10,exploratory (manual API + browser scripts),Uploads,SVG/script disguised as PNG,upload evil.png with SVG bytes,400,fail,pass,QA-018,qa-reports/QA_REPORT.md
+EX-ADM-11,exploratory (manual API + browser scripts),Uploads,.html extension,upload evil.html,400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ADM-12,exploratory (manual API + browser scripts),Exhibitions,End before start,"start 12-10, end 12-01",400,pass,pass,,qa-reports/QA_REPORT.md
+EX-ADM-13,exploratory (manual API + browser scripts),Exhibitions,Impossible date 2026-02-31,POST exhibition,400,fail,pass,QA-015,qa-reports/QA_REPORT.md
+EX-ADM-14,exploratory (manual API + browser scripts),Exhibitions,Delete missing exhibition,DELETE /99999,404,fail,pass,QA-014,qa-reports/QA_REPORT.md
+EX-ADM-15,exploratory (manual API + browser scripts),WhatsApp,Settings mode 'garbage' / 100k company name,PUT /api/whatsapp/settings,400,fail,pass,QA-016,qa-reports/QA_REPORT.md
+EX-ADM-16,exploratory (manual API + browser scripts),WhatsApp,Webhook verify with empty token,GET /webhook?hub.verify_token=,403,pass,pass,,qa-reports/QA_REPORT.md
+EX-ADM-17,exploratory (manual API + browser scripts),API,11 MB JSON body,POST oversized body,413,fail,pass,QA-021,qa-reports/QA_REPORT.md
+EX-SEC-01,exploratory (manual API + browser scripts),Security,SSRF via QR URL crawler,"127.0.0.1, ::1, 169.254.169.254, 0x7f000001, 2130706433, localtest.me, file://",not crawled,pass,pass,,qa-reports/QA_REPORT.md
+EX-SEC-02,exploratory (manual API + browser scripts),Security,5 MB QR text,POST /api/scan/parse-text,400,fail,pass,QA-020,qa-reports/QA_REPORT.md
+EX-SEC-03,exploratory (manual API + browser scripts),Security,"Stored XSS rendering (admin drawer, PWA list)","<img onerror> in contact name, <script> in template","rendered as text, no dialog",pass,pass,,qa-reports/QA_REPORT.md
+EX-SEC-04,exploratory (manual API + browser scripts),Security,Source / env files over HTTP,"GET /.env, /server/config.js, /package.json",404,pass,pass,,qa-reports/QA_REPORT.md
+EX-SEC-05,exploratory (manual API + browser scripts),Security,Security headers,inspect response headers,"nosniff, frame, referrer, permissions present; CSP missing",fail,fail,QA-R02,qa-reports/QA_REPORT.md
+EX-UI-01,exploratory (manual API + browser scripts),PWA,Login errors shown,wrong / empty credentials,"error message, stays on login",pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-02,exploratory (manual API + browser scripts),PWA,Session survives refresh,reload after login,still signed in,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-03,exploratory (manual API + browser scripts),PWA,Review step: empty mobile,"leave mobile blank, Continue",blocked with message,fail,pass,QA-004,qa-reports/QA_REPORT.md
+EX-UI-04,exploratory (manual API + browser scripts),PWA,Review step: letters in mobile,mobile 'abc' / 'call 98.. now',blocked with message,fail,pass,QA-004,qa-reports/QA_REPORT.md
+EX-UI-05,exploratory (manual API + browser scripts),PWA,Review step: invalid email,bad-email,blocked,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-06,exploratory (manual API + browser scripts),PWA,Draft restored after refresh mid-flow,reload on products step,Resume Draft restores data,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-07,exploratory (manual API + browser scripts),PWA,No product selected,Continue on products step,blocked,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-08,exploratory (manual API + browser scripts),PWA,Negative quantity,type -5,clamped to 1,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-09,exploratory (manual API + browser scripts),PWA,Triple-click submit,click Submit 3x,"1 POST, 1 enquiry",pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-10,exploratory (manual API + browser scripts),PWA,Data persisted with emoji/unicode,check via API,"stored intact, qty 3",pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-11,exploratory (manual API + browser scripts),PWA,Back/forward after logout,"logout, back, forward",login screen,pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-12,exploratory (manual API + browser scripts),PWA,Long unbroken text on phones,"10,000-char name in My Enquiries at 320-430px","wraps, no sideways scroll",fail,pass,QA-007,qa-reports/QA_REPORT.md
+EX-UI-13,exploratory (manual API + browser scripts),PWA,Today Only chip styling,My Enquiries filters,styled like other chips,fail,pass,QA-022,qa-reports/QA_REPORT.md
+EX-UI-14,exploratory (manual API + browser scripts),Admin,All 7 views open on desktop and mobile menu,sidebar + Menu button,"views switch, no errors",pass,pass,,qa-reports/QA_REPORT.md
+EX-UI-15,exploratory (manual API + browser scripts),Admin,Menu button state for screen readers,aria-expanded,present and accurate,fail,pass,QA-023,qa-reports/QA_REPORT.md
+EX-UI-16,exploratory (manual API + browser scripts),Admin,Reports view at 320-430px,open Reports on phone,no sideways scroll,fail,pass,QA-024,qa-reports/QA_REPORT.md
+EX-UI-17,exploratory (manual API + browser scripts),Responsive,Portal/admin/app login at 8 widths,320..1920,"no overflow, no console errors",pass,pass,,qa-reports/QA_REPORT.md
+EX-PERF-01,exploratory (manual API + browser scripts),Performance,Lighthouse portal mobile/desktop,lighthouse 12,100/100/100/100,pass,pass,,qa-reports/QA_REPORT.md
+EX-PERF-02,exploratory (manual API + browser scripts),Performance,Lighthouse app mobile,lighthouse 12,perf >= 90,fail,pass,QA-025,qa-reports/QA_REPORT.md
+EX-PERF-03,exploratory (manual API + browser scripts),Performance,Text compression,Accept-Encoding gzip,compressed,fail,fail,QA-R01,qa-reports/QA_REPORT.md
+EX-SEO-01,exploratory (manual API + browser scripts),SEO,Meta description on /admin and /app,lighthouse meta-description,present,fail,pass,QA-025,qa-reports/QA_REPORT.md
+EX-SEO-02,exploratory (manual API + browser scripts),SEO,robots.txt,GET /robots.txt,present,fail,pass,QA-025,qa-reports/QA_REPORT.md
+EX-SEO-03,exploratory (manual API + browser scripts),SEO,sitemap.xml,GET /sitemap.xml,present,fail,fail,QA-R06,qa-reports/QA_REPORT.md
+EX-TOOL-01,exploratory (manual API + browser scripts),Tooling,Existing UI tests run on macOS,npm test without CHROME_PATH,UI tests find Chrome,fail,pass,QA-026,qa-reports/QA_REPORT.md
+EX-TOOL-02,exploratory (manual API + browser scripts),Tooling,PROD20 stability under full-suite load,npm test,pass,fail,pass,QA-R07,qa-reports/QA_REPORT.md
+Card Parser extracts vCard QR and raw OCR visiting card fields accurately,existing project suite (npm test),automated,Card Parser extracts vCard QR and raw OCR visiting card fields accurately,,pass,pass,pass,,npm test
+Admin and Salesperson authentication works and enforces role & active state,existing project suite (npm test),automated,Admin and Salesperson authentication works and enforces role & active state,,pass,pass,pass,,npm test
+"Admin can create category, product, salesperson, and deactivate salesperson",existing project suite (npm test),automated,"Admin can create category, product, salesperson, and deactivate salesperson",,pass,pass,pass,,npm test
+Salesperson submits enquiry -> triggers WhatsApp log -> Admin filters & exports Excel,existing project suite (npm test),automated,Salesperson submits enquiry -> triggers WhatsApp log -> Admin filters & exports Excel,,pass,pass,pass,,npm test
+H-1,existing project suite (npm test),automated,"H-1: Demo quick sign-in & hardcoded sales123 removed from /app, normal login & enquiry create still work",,pass,pass,pass,,npm test
+H-2,existing project suite (npm test),automated,"H-2: Enquiries & WhatsApp logs enforce max limit=100, pagination metadata, and admin-only access",,pass,pass,pass,,npm test
+H-3,existing project suite (npm test),automated,H-3: Express trust proxy enables per-client-IP login rate limiting from trusted proxy without global lockout,,pass,pass,pass,,npm test
+H-4,existing project suite (npm test),automated,H-4: WhatsApp webhook HMAC verifies exact raw request bytes and rejects invalid or tampered payloads,,pass,pass,pass,,npm test
+H-5,existing project suite (npm test),automated,H-5: /api/health verifies SELECT 1 and returns safe 503 without secret/internal leak when DB fails,,pass,pass,pass,,npm test
+P0-1,existing project suite (npm test),automated,"P0-1: Additive migrations, schema_migrations, roles, and idempotent initDb",,pass,pass,pass,,npm test
+P0-2,existing project suite (npm test),automated,"P0-2: Server-side session tracking, last_login_at, and POST /api/auth/logout revocation",,pass,pass,pass,,npm test
+P0-3,existing project suite (npm test),automated,P0-3: Exhibition-level access restrictions & exhibition date/status validation,,pass,pass,pass,,npm test
+P0-4,existing project suite (npm test),automated,"P0-4: Concurrent enquiry submissions, idempotency replay, duplicate detection & product snapshot preservation",,pass,pass,pass,,npm test
+P0-5,existing project suite (npm test),automated,"P0-5: WhatsApp truthfulness, approval enforcement, failure resilience, retry & webhook idempotency",,pass,pass,pass,,npm test
+P1-1,existing project suite (npm test),automated,P1-1: Migration 002 applied and catalog PUT negative-price validation + GET /products/:id work,,pass,pass,pass,,npm test
+P1-2,existing project suite (npm test),automated,"P1-2: Enquiry pagination, sorting, WhatsApp status filter, and RFC-4180 CSV export",,pass,pass,pass,,npm test
+P1-3,existing project suite (npm test),automated,"P1-3: Enquiry editing, follow-ups, internal notes, edit history & cross-salesperson authorization",,pass,pass,pass,,npm test
+P1-4,existing project suite (npm test),automated,P1-4: Salesperson detail API & Dashboard/Reports SQL consistency check,,pass,pass,pass,,npm test
+P2-1,existing project suite (npm test),automated,"P2-1: Seeding separation - default startup skips seed, seedInitialData never overwrites existing records",,pass,pass,pass,,npm test
+P2-2,existing project suite (npm test),automated,P2-2: QR/OCR parser extracts structured city/state/country/pincode and returns extracted provenance,,pass,pass,pass,,npm test
+P2-3,existing project suite (npm test),automated,"P2-3: Idempotent submission, structured address + provenance persistence, and duplicate prevention",,pass,pass,pass,,npm test
+P2-4,existing project suite (npm test),automated,P2-4: Salesperson assigned exhibition scoping and My Enquiries cross-user isolation,,pass,pass,pass,,npm test
+P3-1,existing project suite (npm test),automated,P3-1: OCR Labeled Corpus Benchmark & File Failure Boundary Checks (Module F),,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+P3-2,existing project suite (npm test),automated,"P3-2: QR edge cases - incomplete, damaged, empty, unsupported payloads & SSRF URL blocking (Module E)",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+P3-3,existing project suite (npm test),automated,"P3-3: Pagination boundaries, invalid inputs, Unicode safety & empty report boundaries (Modules G, H, K, L, M)",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+P3-4,existing project suite (npm test),automated,"P3-4: Accessibility audit - labels, ARIA dialogs, keyboard navigation, Escape focus restore & alt attributes (Module N)",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+P3-5,existing project suite (npm test),automated,"P3-5: Offline resilience - draft preservation across disconnect, honest submit failure, reconnect retry & zero duplicate (Module I)",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+P3-6,existing project suite (npm test),automated,P3-6: Performance latency budgets & controlled 10-worker concurrent reads/writes (Module O),,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+login,existing project suite (npm test),automated,"login: non-string credentials return 400, never 500",,pass,pass,pass,,npm test
+enquiry create,existing project suite (npm test),automated,enquiry create: oversized and non-text fields are rejected with 400,,pass,pass,pass,,npm test
+unauthenticated and rep access to admin endpoints is blocked,existing project suite (npm test),automated,unauthenticated and rep access to admin endpoints is blocked,,pass,pass,pass,,npm test
+whatsapp templates,existing project suite (npm test),automated,"whatsapp templates: default cannot be deleted, others delete once, repeat/unknown give 404",,pass,pass,pass,,npm test
+P5-1,existing project suite (npm test),automated,"P5-1: a rep can add, change quantity and remove products on their own enquiry",,pass,pass,pass,,npm test
+P5-2,existing project suite (npm test),automated,"P5-2: permissions - own enquiry yes, another rep no, admin yes",,pass,pass,pass,,npm test
+P5-3,existing project suite (npm test),automated,P5-3: bad input is rejected and leaves the lines untouched,,pass,pass,pass,,npm test
+P5-4,existing project suite (npm test),automated,"P5-4: an archived product cannot be added, and the snapshot price follows the catalog",,pass,pass,pass,,npm test
+P6-1,existing project suite (npm test),automated,P6-1: a fresh install has no known password,,pass,pass,pass,,npm test
+P6-2,existing project suite (npm test),automated,"P6-2: the generated password signs in, is blocked everywhere until changed, then works",,pass,pass,pass,,npm test
+P6-3,existing project suite (npm test),automated,"P6-3: production refuses to start with the shipped JWT secret, and refuses to seed demo data",,pass,pass,pass,,npm test
+P7-1,existing project suite (npm test),automated,P7-1: changing the product lines rewrites the message and keeps the sent text,,pass,pass,pass,,npm test
+P7-2,existing project suite (npm test),automated,"P7-2: changing the visitor name rewrites the greeting, other edits leave the message alone",,pass,pass,pass,,npm test
+P7-3,existing project suite (npm test),automated,P7-3: an enquiry with no message log is left alone,,pass,pass,pass,,npm test
+QA-1,existing project suite (npm test),automated,"QA-1: the enquiry search treats % and _ as characters, not as wildcards",,pass,pass,pass,,npm test
+QA-2,existing project suite (npm test),automated,QA-2: every filter control has an accessible name and sort controls are 24px tall,,pass,pass,pass,,npm test
+OCR-1,existing project suite (npm test),automated,"OCR-1: email and website lines never end up in the address, even when OCR mangles them",,pass,pass,pass,,npm test
+OCR-2,existing project suite (npm test),automated,"OCR-2: a phone number with the wrong digit count is flagged, a good one is not",,pass,pass,pass,,npm test
+OCR-3,existing project suite (npm test),automated,OCR-3: a broken email is reported rather than passed through as good,,pass,pass,pass,,npm test
+L10,existing project suite (npm test),automated,L10: Security headers are enforced and X-Powered-By is stripped,,pass,pass,pass,,npm test
+L15,existing project suite (npm test),automated,L15: Malformed JSON returns 400 JSON without stack trace leakage,,pass,pass,pass,,npm test
+L25,existing project suite (npm test),automated,L25: Unauthenticated requests to protected routes return 401,,pass,pass,pass,,npm test
+L30,existing project suite (npm test),automated,L30: Login succeeds for Admin & Salespeople and enforces RBAC on Admin endpoints,,pass,pass,pass,,npm test
+L35,existing project suite (npm test),automated,L35: IDOR prevention - Salesperson cannot inspect another salesperson enquiry & invalid IDs return 400,,pass,pass,pass,,npm test
+L40,existing project suite (npm test),automated,L40: Deactivated salesperson existing JWT is immediately rejected & Login rate-limiter triggers 429,,pass,pass,pass,,npm test
+L50,existing project suite (npm test),automated,L50: File upload rejects SVG XSS / HTML and accepts safe PNG; rejects negative prices & invalid enquiries,,pass,pass,pass,,npm test
+L60,existing project suite (npm test),automated,L60: SQL injection payloads do not bypass search & Excel export neutralizes formula injection,,pass,pass,pass,,npm test
+L80,existing project suite (npm test),automated,"L80: Card Parser handles MECARD, JSON, and messy OCR text",,pass,pass,pass,,npm test
+L100,existing project suite (npm test),automated,"L100: WhatsApp template CRUD, status lifecycle, and multi-sheet Analytics Excel export",,pass,pass,pass,,npm test
+L100+,existing project suite (npm test),automated,"L100+: QR Auto-Crawler parses digital card HTML, vCard URLs, delimited QR text & blocks SSRF",,pass,pass,pass,,npm test
+UI CAM10,existing project suite (npm test),automated,UI CAM10: camera capture keeps the full landscape frame on a phone viewport,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI CAM20,existing project suite (npm test),automated,UI CAM20: camera capture keeps the full portrait frame on a phone viewport,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+Destructive buttons,existing project suite (npm test),automated,"Destructive buttons: Archive exhibition, Delete category, Remove product - cancel, Escape and confirm paths",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+Salesperson Deactivate,existing project suite (npm test),automated,"Salesperson Deactivate: cancel keeps active, confirm flips to Activate, and Activate restores",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+"Inverted date ranges are refused with a message in Reports, Enquiries and Dashboard",existing project suite (npm test),automated,"Inverted date ranges are refused with a message in Reports, Enquiries and Dashboard",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI L20,existing project suite (npm test),automated,UI L20: Landing Portal renders Red & White UI cleanly on desktop & mobile,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI L60,existing project suite (npm test),automated,"UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft preservation & multi-viewport responsiveness",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI L100,existing project suite (npm test),automated,"UI L100: Admin Dashboard full workflow, user-friendly features, modals, XSS safety & mobile menu",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI PW10,existing project suite (npm test),automated,UI PW10: admin is asked for a new password on the first sign-in and gets in afterwards,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI PW20,existing project suite (npm test),automated,UI PW20: a rep sees the same prompt in the phone app,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI PROD10,existing project suite (npm test),automated,"UI PROD10: admin drawer adds, removes and re-quantifies product lines",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI PROD20,existing project suite (npm test),automated,UI PROD20: the rep app edits product lines on their own enquiry,,pass,"fail (macOS: fail, Chrome not found)",pass,,npm test
+UI REP10,existing project suite (npm test),automated,UI REP10: a rep can correct their own enquiry from the phone app,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI SORT10,existing project suite (npm test),automated,"UI SORT10: text columns sort both ways from the header, by mouse and by keyboard",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI SORT20,existing project suite (npm test),automated,"UI SORT20: numbers sort numerically, dates chronologically, and the choice survives a re-render",,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI SORT30,existing project suite (npm test),automated,UI SORT30: the rep-facing tables are untouched and the admin tables work on a phone,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI TBL10,existing project suite (npm test),automated,UI TBL10: long product lists stay short in the enquiries table and open the full list in the drawer,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI TBL20,existing project suite (npm test),automated,UI TBL20: salespeople and products tables open records from the row and keep long cells short,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+UI TBL30,existing project suite (npm test),automated,UI TBL30: enquiries table stays usable on a phone viewport,,pass,"pass (macOS: fail, Chrome not found)",pass,,npm test
+AUTH01,QA audit suite (npm run test:qa),automated,"AUTH01 valid admin and salesperson sign-in; email works as identifier, any case",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH02,QA audit suite (npm run test:qa),automated,"AUTH02 wrong, unknown, empty, injected and non-text credentials are refused",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH03,QA audit suite (npm run test:qa),automated,AUTH03 malformed JSON gets a clean 400 without parser internals,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH04,QA audit suite (npm run test:qa),automated,"AUTH04 missing, forged and alg:none tokens are refused",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH05,QA audit suite (npm run test:qa),automated,AUTH05 logout revokes the token,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH06,QA audit suite (npm run test:qa),automated,AUTH06 salespeople get 403 on every admin endpoint,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH07,QA audit suite (npm run test:qa),automated,AUTH07 a salesperson cannot read or change another salesperson's enquiry,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH08,QA audit suite (npm run test:qa),automated,AUTH08 a salesperson cannot file an enquiry at an exhibition they are not assigned to,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH09,QA audit suite (npm run test:qa),automated,AUTH09 deactivated accounts are signed out and cannot sign in,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+AUTH10,QA audit suite (npm run test:qa),automated,AUTH10 change-password enforces the policy and checks the current password,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FORM01,QA audit suite (npm run test:qa),automated,FORM01 stall app sign-in shows errors for wrong and empty credentials,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FORM02,QA audit suite (npm run test:qa),automated,"FORM02 visitor review blocks missing, malformed and non-numeric details (QA-004)",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FUNC01,QA audit suite (npm run test:qa),automated,"FUNC01 manual capture end to end: draft survives refresh, one submit, saved with the right data",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FUNC02,QA audit suite (npm run test:qa),automated,FUNC02 stored XSS payloads render as text in the admin CRM and the stall app,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FUNC03,QA audit suite (npm run test:qa),automated,"FUNC03 admin creates a salesperson through the form, and the policy is shown and enforced",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+FUNC04,QA audit suite (npm run test:qa),automated,FUNC04 admin exports download real files,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV01,QA audit suite (npm run test:qa),automated,NAV01 page routes and static files respond,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV02,QA audit suite (npm run test:qa),automated,"NAV02 source, env and database files are not served",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV03,QA audit suite (npm run test:qa),automated,NAV03 unknown API paths answer 404 in JSON,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV04,QA audit suite (npm run test:qa),automated,NAV04 every link on the portal resolves,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV05,QA audit suite (npm run test:qa),automated,NAV05 admin sidebar opens every view on desktop,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV06,QA audit suite (npm run test:qa),automated,NAV06 admin mobile menu opens every view and reports its state,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV07,QA audit suite (npm run test:qa),automated,NAV07 stall app bottom tabs switch screens,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+NAV08,QA audit suite (npm run test:qa),automated,NAV08 back and forward after logout never show signed-in screens,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-001,QA audit suite (npm run test:qa),automated,QA-001 an idempotency key replay never returns another salesperson's enquiry,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-002,QA audit suite (npm run test:qa),automated,QA-002 admin-set passwords follow the password policy,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-003,QA audit suite (npm run test:qa),automated,QA-003 an admin password reset signs the salesperson out everywhere,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-005,QA audit suite (npm run test:qa),automated,QA-005 phone numbers with letters are refused on create and edit,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-006,QA audit suite (npm run test:qa),automated,QA-006 editing an enquiry enforces the same length limits as creating one,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-008,QA audit suite (npm run test:qa),automated,QA-008 notes and follow-ups have limits and follow-up dates are validated,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-009,QA audit suite (npm run test:qa),automated,"QA-009 a new enquiry refuses duplicate product lines, fractional quantities and oversized notes",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-010,QA audit suite (npm run test:qa),automated,"QA-010 CSV export neutralises formulas that start with + or -, but keeps phone numbers readable",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-011,QA audit suite (npm run test:qa),automated,QA-011 salesperson accounts need a real email and a clean username that does not clash with another login,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-012,QA audit suite (npm run test:qa),automated,QA-012 non-text and empty names get a clear 400 on every admin form,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-013,QA audit suite (npm run test:qa),automated,QA-013 repeated query parameters do not crash list endpoints,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-014,QA audit suite (npm run test:qa),automated,QA-014 operations on records that do not exist answer 404,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-015,QA audit suite (npm run test:qa),automated,QA-015 exhibitions refuse dates that are not on the calendar,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-016,QA audit suite (npm run test:qa),automated,QA-016 WhatsApp settings only accept known modes and sane company names,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-017,QA audit suite (npm run test:qa),automated,QA-017 duplicates get a friendly 409 instead of a raw database message,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-018,QA audit suite (npm run test:qa),automated,QA-018 product uploads must really be images,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-019,QA audit suite (npm run test:qa),automated,QA-019 change-password locks out after repeated wrong current passwords,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-020,QA audit suite (npm run test:qa),automated,QA-020 scanned text is capped,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-021,QA audit suite (npm run test:qa),automated,QA-021 oversized bodies answer 413,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-SEC,QA audit suite (npm run test:qa),automated,QA-SEC SSRF: the QR link crawler refuses private and local addresses,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+QA-SEC,QA audit suite (npm run test:qa),automated,QA-SEC sorting and searching cannot inject SQL,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-320,QA audit suite (npm run test:qa),automated,RESP-320 public pages and sign-in screens fit 320px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-375,QA audit suite (npm run test:qa),automated,RESP-375 public pages and sign-in screens fit 375px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-390,QA audit suite (npm run test:qa),automated,RESP-390 public pages and sign-in screens fit 390px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-430,QA audit suite (npm run test:qa),automated,RESP-430 public pages and sign-in screens fit 430px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-768,QA audit suite (npm run test:qa),automated,RESP-768 public pages and sign-in screens fit 768px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-1024,QA audit suite (npm run test:qa),automated,RESP-1024 public pages and sign-in screens fit 1024px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-1366,QA audit suite (npm run test:qa),automated,RESP-1366 public pages and sign-in screens fit 1366px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-1920,QA audit suite (npm run test:qa),automated,RESP-1920 public pages and sign-in screens fit 1920px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-ADMIN-375,QA audit suite (npm run test:qa),automated,RESP-ADMIN-375 every admin view fits 375px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-ADMIN-768,QA audit suite (npm run test:qa),automated,RESP-ADMIN-768 every admin view fits 768px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-ADMIN-1366,QA audit suite (npm run test:qa),automated,RESP-ADMIN-1366 every admin view fits 1366px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-ADMIN-1920,QA audit suite (npm run test:qa),automated,RESP-ADMIN-1920 every admin view fits 1920px,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-PWA,QA audit suite (npm run test:qa),automated,RESP-PWA long unbroken visitor text wraps inside its card on phones (QA-007),,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+RESP-PWA,QA audit suite (npm run test:qa),automated,"RESP-PWA the ""Today Only"" filter chip is styled like the other chips (QA-022)",,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
+A11Y,QA audit suite (npm run test:qa),automated,A11Y keyboard focus is visible on the sign-in forms,,pass,n/a (written with the fixes),live:pass isolated:pass,,tests/qa/
