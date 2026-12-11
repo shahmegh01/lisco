@@ -21,8 +21,11 @@
     return String(value || '').replace(/\D/g, '').length;
   }
   function phoneProblem(value) {
-    const digits = String(value || '').replace(/\D/g, '');
-    if (!digits) return '';
+    const raw = String(value || '').trim();
+    if (!raw) return 'This number is required.';
+    if (/\p{L}/u.test(raw)) return 'Use digits only (spaces, +, - and brackets are fine); letters are not allowed.';
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return 'This number has no digits. Check it against the card.';
     let national = digits;
     if (digits.length === 12 && digits.startsWith('91')) national = digits.slice(2);
     else if (digits.length === 11 && digits.startsWith('0')) national = digits.slice(1);
@@ -826,12 +829,34 @@
     const canvas = $('scanCanvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    const tick = async () => {
+    // Each check runs on the page's main thread. A full 1080p frame took a mid-range phone about a
+    // third of a second, so the screen stuttered. Checks now take at most 960 px of picture, a few
+    // times a second, alternating between the whole frame shrunk (a code held close) and the middle
+    // of the frame at full sharpness (a code further away, which shrinking would blur out).
+    const MAX_FRAME_SIDE = 960;
+    const FRAME_INTERVAL_MS = 120;
+    let lastCheck = 0;
+    let checkCentre = false;
+
+    const tick = async (now) => {
       if (!state.cameraStream || state.scanMode !== 'qr') return;
-      if (video.readyState === video.HAVE_ENOUGH_DATA) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (now - lastCheck >= FRAME_INTERVAL_MS && video.readyState === video.HAVE_ENOUGH_DATA) {
+        lastCheck = now;
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const scale = Math.min(1, MAX_FRAME_SIDE / Math.max(vw, vh));
+        checkCentre = scale < 1 && !checkCentre;
+        if (checkCentre) {
+          const cw = Math.min(vw, Math.round(MAX_FRAME_SIDE * (vw >= vh ? 1 : vw / vh)));
+          const ch = Math.min(vh, Math.round(MAX_FRAME_SIDE * (vw >= vh ? vh / vw : 1)));
+          canvas.width = cw;
+          canvas.height = ch;
+          ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, cw, ch);
+        } else {
+          canvas.width = Math.round(vw * scale);
+          canvas.height = Math.round(vh * scale);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        }
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         if (typeof window.jsQR === 'function') {
           const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
@@ -899,7 +924,9 @@
       const canvas = $('scanCanvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const maxDim = Math.max(img.width, img.height);
-      const targetSizes = maxDim > 1400 ? [1200, 800, maxDim] : [maxDim, 800];
+      // A last pass at the photo's full 12 MP took 2.6 s on a mid-range phone and found nothing
+      // the 1200 px pass had missed; 2000 px keeps a far-away code readable at a third of the cost.
+      const targetSizes = maxDim > 1400 ? [1200, 800, Math.min(maxDim, 2000)] : [maxDim, 800];
 
       for (const limit of targetSizes) {
         const scale = limit < maxDim ? limit / maxDim : 1;
@@ -930,7 +957,17 @@
       }
 
       const formData = new FormData();
-      formData.append('cardImage', blobOrFile, 'visiting-card.png');
+      let prepared = null;
+      if (window.LeadProScanPrep) {
+        try {
+          prepared = await window.LeadProScanPrep.prepareCardImage(blobOrFile);
+        } catch {
+          prepared = null; // the photo is still sent as taken
+        }
+      }
+      const photo = prepared && prepared.resized ? prepared.resized : blobOrFile;
+      formData.append('cardImage', photo, photo.type === 'image/jpeg' ? 'visiting-card.jpg' : 'visiting-card.png');
+      if (prepared && prepared.blob) formData.append('cleanImage', prepared.blob, 'visiting-card-clean.png');
       const result = await api('/api/scan/ocr-image', {
         method: 'POST',
         body: formData,
@@ -1180,7 +1217,9 @@
     if (!company) errs.push('Company Name is required.');
     const mobileIssue = phoneProblem(mobile);
     if (mobileIssue) errs.push(`Mobile Number: ${mobileIssue}`);
-    const waIssue = phoneProblem(waNum);
+    // An empty WhatsApp box, or one copied from the mobile, is the mobile number already checked above.
+    const waOwn = $('vWhatsappNumber').value.trim();
+    const waIssue = waOwn && !($('vSameAsMobile').checked && waOwn === mobile) ? phoneProblem(waNum) : '';
     if (waIssue) errs.push(`WhatsApp Number: ${waIssue}`);
     if (email && !EMAIL_RE.test(email)) errs.push('Email format is invalid.');
 
@@ -1545,7 +1584,7 @@
       .map((e) => `
         <div style="padding:8px 0; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; gap:8px; align-items:center;">
           <div style="min-width:0;">
-            <div style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
+            <div class="clamp-2" style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
             <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.created_at || '')}</div>
           </div>
           <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">${escapeHtml((e.whatsapp?.delivery_status || 'none').toUpperCase())}</span>
@@ -1602,13 +1641,13 @@
               <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">WA: ${escapeHtml(waSt)}</span>
             </div>
           </div>
-          <div style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
+          <div class="clamp-2" style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
           <div style="font-size:12px; color:var(--text-muted); margin:3px 0;">${escapeHtml(e.mobile)} &bull; ${escapeHtml(e.exhibition_name)} &bull; ${escapeHtml(e.created_at || '')}</div>
           <div style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
             <strong>Products:</strong> ${(e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ')}
           </div>
           <div style="margin-top:8px; display:flex; justify-content:flex-end;">
-            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">Inspect Details</button>
+            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">View details</button>
           </div>
         </div>
       `;
@@ -1714,7 +1753,8 @@
         msg = 'Enter a valid email address';
       } else if ((f.key === 'mobile' || f.key === 'whatsapp_number') && val) {
         const digits = val.replace(/\D/g, '');
-        if (digits.length < 7 || digits.length > 15) msg = 'Enter 7 to 15 digits';
+        if (/\p{L}/u.test(val)) msg = 'Letters are not allowed in a phone number';
+        else if (digits.length < 7 || digits.length > 15) msg = 'Enter 7 to 15 digits';
       }
       if (msg) {
         errEl.textContent = msg;
@@ -1957,6 +1997,15 @@
   });
 
   $('refreshHistoryBtn').addEventListener('click', loadMyEnquiries);
+
+  // A product picture that fails to load shows the app icon instead of a broken-image box.
+  document.addEventListener('error', (ev) => {
+    const img = ev.target;
+    if (!(img instanceof HTMLImageElement) || img.dataset.fallback || !img.getAttribute('src')) return;
+    img.dataset.fallback = '1';
+    img.classList.add('img-fallback');
+    img.src = '/assets/icon-192.svg';
+  }, true);
 
   function safeImgUrl(url) {
     const s = String(url || '').trim();

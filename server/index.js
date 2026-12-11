@@ -80,9 +80,21 @@ function createApp() {
     res.sendFile(path.join(__dirname, '..', 'public', 'app.html'));
   });
 
+  // Unknown API paths answer in JSON like the rest of the API, not with an HTML page.
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
   app.use((err, req, res, next) => {
     if (err) {
-      return res.status(400).json({ error: err.message || 'Request failed' });
+      // Keep the status body-parser gives (413 too large, 400 bad JSON) without echoing parser internals.
+      const status = Number(err.status || err.statusCode) >= 400 && Number(err.status || err.statusCode) < 500
+        ? Number(err.status || err.statusCode)
+        : 400;
+      let message = err.message || 'Request failed';
+      if (err.type === 'entity.parse.failed') message = 'Request body is not valid JSON';
+      if (err.type === 'entity.too.large') message = 'Request body is too large';
+      return res.status(status).json({ error: message });
     }
     next();
   });

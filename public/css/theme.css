@@ -219,6 +219,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  /* A long unbroken name, email or URL wraps inside the card instead of widening the page. */
+  overflow-wrap: break-word;
+}
+
+/* Filter chips are used by both the admin CRM and the stall app, so they live in the shared theme. */
+.filter-chip {
+  padding: 5px 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.filter-chip.active {
+  background: var(--brand-600);
+  color: var(--white);
+  border-color: var(--brand-600);
 }
 
 .card-header {
@@ -587,7 +607,8 @@ table.table {
 
 @media (max-width: 720px) {
   .grid-2 {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) lets a wide table scroll inside its .table-wrap instead of widening the page. */
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1015,3 +1036,13 @@ table.table {
 .rep-prod-add { display: flex; gap: 6px; margin-top: 4px; }
 .rep-prod-add select { flex: 1 1 auto; min-width: 0; font-size: 12.5px; }
 .rep-prod-add input { width: 64px; flex: 0 0 auto; text-align: center; }
+
+/* UI pass: long names stay to two lines instead of stretching rows and cards */
+.clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* Extra capture tools (paste QR text, sample cards) sit behind one tap */
+details.more-capture > summary { list-style: none; cursor: pointer; padding: 11px 14px; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+details.more-capture > summary::-webkit-details-marker { display: none; }
+details.more-capture > summary::after { content: '+'; font-size: 16px; line-height: 1; color: var(--text-muted); }
+details.more-capture[open] > summary::after { content: '\2212'; }
+/* Product pictures that fail to load show the app icon on a plain tile */
+img.img-fallback { object-fit: contain !important; background: var(--bg-subtle); padding: 4px; }

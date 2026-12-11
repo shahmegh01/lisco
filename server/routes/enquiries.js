@@ -6,9 +6,14 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { isSalespersonAssignedToExhibition } = require('./auth');
 const { dispatchEnquiryWhatsApp, renderEnquiryMessageBody } = require('../utils/whatsapp');
 const { logActivity } = require('../utils/activity');
+const { EMAIL_FORMAT_RE, phoneHasLetters, queryString } = require('../utils/validate');
 
 const router = express.Router();
-const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The same per-field limits apply when an enquiry is created and when it is edited.
+const ENQUIRY_TEXT_LIMITS = { contact_name: 120, company_name: 160, mobile: 32, whatsapp_number: 32, email: 254, designation: 120, website: 300, address: 400, city: 80, state: 80, country: 80, pincode: 20, notes: 2000 };
+const NOTE_MAX = 2000;
+const REQUIREMENT_NOTES_MAX = 500;
 
 const SORT_ALLOWLIST = {
   created_at: 'en.created_at',
@@ -24,7 +29,9 @@ const SORT_ALLOWLIST = {
 
 function safeExcelCell(val) {
   const s = String(val ?? '');
-  if (/^[=@\t\r]/.test(s)) {
+  // = @ tab CR always start a formula. + and - do too, unless the cell is just a phone number
+  // or a signed number such as "+91 98200 12345" or "-5", which must stay readable.
+  if (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !/^[+-][\d\s().-]*$/.test(s))) {
     return `'${s}`;
   }
   return s;
@@ -43,7 +50,8 @@ function normalizePhoneDigits(phone) {
 }
 
 async function buildEnquiryFilter(queryParams, user) {
-  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, search, status, whatsappStatus, scanMethod } = queryParams;
+  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, status, whatsappStatus, scanMethod } = queryParams;
+  const search = queryString(queryParams.search);
   let where = ' WHERE 1=1';
   const params = [];
 
@@ -491,7 +499,14 @@ router.put('/:id', requireAuth, async (req, res) => {
 
     for (const field of editable) {
       if (req.body[field] !== undefined) {
-        const val = String(req.body[field] ?? '').trim();
+        const raw = req.body[field];
+        if (raw !== null && typeof raw !== 'string') {
+          return res.status(400).json({ error: `${field} must be text` });
+        }
+        const val = String(raw ?? '').trim();
+        if (val.length > ENQUIRY_TEXT_LIMITS[field]) {
+          return res.status(400).json({ error: `${field} is too long (max ${ENQUIRY_TEXT_LIMITS[field]} characters)` });
+        }
         if (['company_name', 'contact_name', 'mobile'].includes(field) && !val) {
           return res.status(400).json({ error: `${field} cannot be empty` });
         }
@@ -499,6 +514,9 @@ router.put('/:id', requireAuth, async (req, res) => {
           return res.status(400).json({ error: 'Invalid email format' });
         }
         if ((field === 'mobile' || field === 'whatsapp_number') && val) {
+          if (phoneHasLetters(val)) {
+            return res.status(400).json({ error: `Invalid ${field} (letters are not allowed in a phone number)` });
+          }
           const d = val.replace(/\D/g, '');
           if (d.length < 7 || d.length > 15) {
             return res.status(400).json({ error: `Invalid ${field} (7-15 digits required)` });
@@ -578,8 +596,8 @@ router.put('/:id/products', requireAuth, async (req, res) => {
       if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
         return res.status(400).json({ error: 'Quantity must be a whole number between 1 and 100000' });
       }
-      if (notes.length > 500) {
-        return res.status(400).json({ error: 'Requirement notes are too long (max 500 characters)' });
+      if (notes.length > REQUIREMENT_NOTES_MAX) {
+        return res.status(400).json({ error: `Requirement notes are too long (max ${REQUIREMENT_NOTES_MAX} characters)` });
       }
       if (seen.has(prodId)) {
         return res.status(400).json({ error: 'The same product appears twice; change its quantity instead' });
@@ -671,6 +689,17 @@ router.post('/:id/followups', requireAuth, async (req, res) => {
     if (access.error) return res.status(access.status).json({ error: access.error });
 
     const { followup_type, scheduled_at, outcome, notes, status } = req.body || {};
+    for (const [label, v] of [['outcome', outcome], ['notes', notes], ['scheduled_at', scheduled_at]]) {
+      if (v !== undefined && v !== null && typeof v !== 'string') {
+        return res.status(400).json({ error: `${label} must be text` });
+      }
+    }
+    if (String(outcome || '').length > NOTE_MAX || String(notes || '').length > NOTE_MAX) {
+      return res.status(400).json({ error: `Follow-up text is too long (max ${NOTE_MAX} characters)` });
+    }
+    if (scheduled_at && Number.isNaN(new Date(scheduled_at).getTime())) {
+      return res.status(400).json({ error: 'scheduled_at must be a valid date and time' });
+    }
     const validTypes = ['call', 'email', 'whatsapp', 'meeting', 'demo'];
     const validStatuses = ['pending', 'completed', 'cancelled'];
     const fType = validTypes.includes(followup_type) ? followup_type : 'call';
@@ -713,10 +742,18 @@ router.patch('/:id/followups/:fid', requireAuth, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Follow-up not found' });
 
     const { status, outcome, notes } = req.body || {};
+    for (const [label, v] of [['outcome', outcome], ['notes', notes]]) {
+      if (v !== undefined && v !== null && typeof v !== 'string') {
+        return res.status(400).json({ error: `${label} must be text` });
+      }
+      if (String(v || '').length > NOTE_MAX) {
+        return res.status(400).json({ error: `${label} is too long (max ${NOTE_MAX} characters)` });
+      }
+    }
     const nextStatus = status && ['pending', 'completed', 'cancelled'].includes(status) ? status : existing.status;
     await db.run(
       'UPDATE enquiry_followups SET status = ?, outcome = ?, notes = ? WHERE id = ?',
-      [nextStatus, (outcome ?? existing.outcome).trim(), (notes ?? existing.notes).trim(), fid]
+      [nextStatus, String(outcome ?? existing.outcome ?? '').trim(), String(notes ?? existing.notes ?? '').trim(), fid]
     );
     const updated = await db.get(
       'SELECT f.*, u.name AS user_name FROM enquiry_followups f LEFT JOIN users u ON u.id = f.user_id WHERE f.id = ?',
@@ -756,8 +793,11 @@ router.post('/:id/notes', requireAuth, async (req, res) => {
     if (access.error) return res.status(access.status).json({ error: access.error });
 
     const { note } = req.body || {};
-    if (!note || !String(note).trim()) {
+    if (typeof note !== 'string' || !note.trim()) {
       return res.status(400).json({ error: 'Note text is required' });
+    }
+    if (note.trim().length > NOTE_MAX) {
+      return res.status(400).json({ error: `Note is too long (max ${NOTE_MAX} characters)` });
     }
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const ins = await db.run(
@@ -814,6 +854,12 @@ router.post('/', requireAuth, async (req, res) => {
       : null;
 
     if (cleanIdemKey) {
+      // A replay returns the enquiry only to the person who created it. The key is unique across
+      // the table, so anyone else reusing it gets a conflict, never someone else's visitor record.
+      const keyOwner = await db.get('SELECT salesperson_id FROM enquiries WHERE idempotency_key = ? LIMIT 1', [cleanIdemKey]);
+      if (keyOwner && Number(keyOwner.salesperson_id) !== Number(req.user.id)) {
+        return res.status(409).json({ error: 'This submission key has already been used. Start a new enquiry and submit again.' });
+      }
       const existingIdem = await db.get(
         `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
          FROM enquiries en
@@ -832,8 +878,7 @@ router.post('/', requireAuth, async (req, res) => {
       }
     }
 
-    const textLimits = { contact_name: 120, company_name: 160, mobile: 32, whatsapp_number: 32, email: 254, designation: 120, website: 300, address: 400, city: 80, state: 80, country: 80, pincode: 20, notes: 2000 };
-    for (const [field, max] of Object.entries(textLimits)) {
+    for (const [field, max] of Object.entries(ENQUIRY_TEXT_LIMITS)) {
       const v = req.body[field];
       if (v === undefined || v === null) continue;
       if (typeof v !== 'string') return res.status(400).json({ error: `${field} must be text` });
@@ -841,6 +886,9 @@ router.post('/', requireAuth, async (req, res) => {
     }
     if (!contact_name || !contact_name.trim() || !company_name || !company_name.trim() || !mobile || !mobile.trim()) {
       return res.status(400).json({ error: 'Contact name, company name, and mobile number are required' });
+    }
+    if (phoneHasLetters(mobile) || phoneHasLetters(whatsapp_number)) {
+      return res.status(400).json({ error: 'Phone numbers can only contain digits, spaces, +, -, ( and )' });
     }
     const mobileDigits = mobile.replace(/\D/g, '');
     if (mobileDigits.length < 7 || mobileDigits.length > 15) {
@@ -859,12 +907,24 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Please select at least one product of interest' });
     }
 
+    if (products.length > 50) {
+      return res.status(400).json({ error: 'Too many products on one enquiry (max 50)' });
+    }
     const validatedItems = [];
+    const seenProducts = new Set();
     for (const item of products) {
       const prodId = Number(item?.product_id ?? item?.id);
       const qty = Number(item?.quantity ?? 1);
-      if (!Number.isInteger(prodId) || prodId <= 0 || !Number.isFinite(qty) || qty < 1 || qty > 100000) {
-        return res.status(400).json({ error: 'Invalid product ID or quantity (must be >= 1)' });
+      if (!Number.isInteger(prodId) || prodId <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 100000) {
+        return res.status(400).json({ error: 'Invalid product ID or quantity (a whole number from 1 to 100000)' });
+      }
+      if (seenProducts.has(prodId)) {
+        return res.status(400).json({ error: 'The same product appears twice; change its quantity instead' });
+      }
+      seenProducts.add(prodId);
+      const reqNotes = item?.requirement_notes ?? item?.notes ?? '';
+      if (typeof reqNotes !== 'string' || reqNotes.length > REQUIREMENT_NOTES_MAX) {
+        return res.status(400).json({ error: `Requirement notes must be text of at most ${REQUIREMENT_NOTES_MAX} characters` });
       }
       const prodRow = await db.get(
         `SELECT p.id, p.name, p.sku, p.unit_price, p.unit_label, p.is_active, COALESCE(c.name, '') AS category_name
@@ -1047,7 +1107,10 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Invalid status' });
     }
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    await db.run('UPDATE enquiries SET status = ?, updated_at = ? WHERE id = ?', [status, nowStr, id]);
+    const upd = await db.run('UPDATE enquiries SET status = ?, updated_at = ? WHERE id = ?', [status, nowStr, id]);
+    if (!upd || !upd.changes) {
+      return res.status(404).json({ error: 'Enquiry not found' });
+    }
     await logActivity({
       actorUserId: req.user.id,
       entityType: 'enquiry',

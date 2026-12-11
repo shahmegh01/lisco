@@ -1,9 +1,17 @@
+const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const { createWorker } = require('tesseract.js');
 const { requireAuth } = require('../middleware/auth');
 const { parseRawText, validateExtractedFields, isSingleUrl, detectQrFormat } = require('../utils/cardParser');
 const { crawlQrUrl } = require('../utils/urlCrawler');
+const { columnAwareText } = require('../utils/ocrLayout');
+
+// The English OCR model ships with the app (@tesseract.js-data/eng), the same file tesseract.js
+// would otherwise download from a public CDN on the first scan. Read from disk, OCR works on a
+// server with no internet access, and nothing is written into the app's working folder.
+const OCR_LANG_PATH = path.join(path.dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
+const OCR_WORKER_OPTIONS = { langPath: OCR_LANG_PATH, cacheMethod: 'none', gzip: true, errorHandler: () => {} };
 
 const ALLOWED_OCR_MIME = new Set([
   'image/jpeg',
@@ -56,6 +64,10 @@ router.post('/parse-text', requireAuth, async (req, res) => {
   if (!rawText || typeof rawText !== 'string') {
     return res.status(400).json({ error: 'rawText is required' });
   }
+  // A QR code holds at most about 4 KB; anything far beyond that is not a scan.
+  if (rawText.length > 10000) {
+    return res.status(400).json({ error: 'Scanned text is too long (max 10000 characters)' });
+  }
 
   const qrFormat = detectQrFormat(rawText);
   let fields = parseRawText(rawText);
@@ -63,7 +75,8 @@ router.post('/parse-text', requireAuth, async (req, res) => {
   let sourceType = qrFormat === 'text' ? 'text' : qrFormat;
   let crawlWarning = '';
 
-  if (isSingleUrl(rawText)) {
+  // A wa.me link already holds the number; fetching the WhatsApp page only added a second or more.
+  if (isSingleUrl(rawText) && qrFormat !== 'whatsapp_url') {
     try {
       const crawlRes = await crawlQrUrl(rawText);
       fields = crawlRes.fields;
@@ -102,8 +115,18 @@ function hasValidImageSignature(buf) {
   return false;
 }
 
+// How much of a lead a read gives the salesperson: the fields the form needs, then the OCR's own
+// confidence to break ties.
+function readScore(fields, confidence) {
+  const found = ['contactName', 'companyName', 'mobile', 'email'].filter((k) => fields[k]).length;
+  return found * 25 + Number(confidence || 0);
+}
+const GOOD_ENOUGH_SCORE = 4 * 25 + 85;
+
 router.post('/ocr-image', requireAuth, (req, res, next) => {
-  upload.single('cardImage')(req, res, (err) => {
+  // cardImage: the photo. cleanImage (optional): the same photo after the app evened out its
+  // lighting, which reads better when the card is dim or half in shadow and worse when it is not.
+  upload.fields([{ name: 'cardImage', maxCount: 1 }, { name: 'cleanImage', maxCount: 1 }])(req, res, (err) => {
     if (err) {
       const msg = err.code === 'LIMIT_FILE_SIZE'
         ? 'Business card image exceeds 8 MB upload limit'
@@ -113,20 +136,32 @@ router.post('/ocr-image', requireAuth, (req, res, next) => {
     next();
   });
 }, async (req, res) => {
-  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+  const card = req.files && req.files.cardImage && req.files.cardImage[0];
+  const clean = req.files && req.files.cleanImage && req.files.cleanImage[0];
+  if (!card || !card.buffer || card.buffer.length === 0) {
     return res.status(400).json({ error: 'No business card image uploaded' });
   }
-  if (!hasValidImageSignature(req.file.buffer)) {
+  if (!hasValidImageSignature(card.buffer) || (clean && !hasValidImageSignature(clean.buffer))) {
     return res.status(400).json({ error: 'Corrupted or unrecognized image file bytes' });
   }
 
   let worker = null;
   try {
-    worker = await createWorker('eng', 1, { errorHandler: () => {} });
-    const { data } = await worker.recognize(req.file.buffer);
-    const rawText = data?.text || '';
-    const confidence = Number(data?.confidence || 0);
-    const fields = parseRawText(rawText);
+    worker = await createWorker('eng', 1, OCR_WORKER_OPTIONS);
+    const readImage = async (buffer, variant) => {
+      const { data } = await worker.recognize(buffer, {}, { text: true, blocks: true });
+      const rawText = columnAwareText(data) || data?.text || '';
+      const confidence = Number(data?.confidence || 0);
+      const fields = parseRawText(rawText);
+      return { rawText, confidence, fields, variant, score: readScore(fields, confidence) };
+    };
+    // Read the photo as taken; only when that read is weak, read the cleaned copy and keep the better.
+    let best = await readImage(card.buffer, 'original');
+    if (clean && best.score < GOOD_ENOUGH_SCORE) {
+      const second = await readImage(clean.buffer, 'cleaned');
+      if (second.score > best.score) best = second;
+    }
+    const { rawText, confidence, fields } = best;
     const fieldSources = buildExtractedFieldSources(fields);
     // Below 80% the read is a draft, not an answer: the app says so and asks for a check.
     res.json({
@@ -136,6 +171,7 @@ router.post('/ocr-image', requireAuth, (req, res, next) => {
       fields,
       fieldSources,
       fieldWarnings: validateExtractedFields(fields),
+      imageUsed: best.variant,
     });
   } catch (err) {
     res.status(400).json({ error: `OCR could not process this image: ${err.message}` });

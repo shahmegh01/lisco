@@ -5,8 +5,14 @@ const config = require('../config');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { retryWhatsAppLog, processWebhookStatusUpdate } = require('../utils/whatsapp');
 const { logActivity } = require('../utils/activity');
+const { InputError, text, textOr } = require('../utils/validate');
 
 const router = express.Router();
+
+function templateError(res, err) {
+  if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+  return res.status(400).json({ error: err.message });
+}
 
 // Public Meta Cloud API Webhook Verification
 router.get('/webhook', (req, res) => {
@@ -78,10 +84,14 @@ router.get('/templates', requireAuth, requireAdmin, async (req, res) => {
 
 router.post('/templates', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { name, meta_template_name, language_code, body, approval_status, is_default, is_active } = req.body || {};
-    if (!name || !body) {
+    const { approval_status, is_default, is_active } = req.body || {};
+    if (!req.body?.name || !req.body?.body) {
       return res.status(400).json({ error: 'Template name and body are required' });
     }
+    const name = text(req.body.name, 'Template name', { max: 120, required: true });
+    const body = text(req.body.body, 'Template body', { max: 1024, required: true });
+    const meta_template_name = text(req.body.meta_template_name, 'Meta template name', { max: 120 });
+    const language_code = text(req.body.language_code, 'Language code', { max: 20 });
     const statusVal = ['approved', 'pending', 'rejected'].includes(approval_status) ? approval_status : 'approved';
     if (is_default) {
       await db.run('UPDATE whatsapp_templates SET is_default = 0');
@@ -110,7 +120,7 @@ router.post('/templates', requireAuth, requireAdmin, async (req, res) => {
     });
     res.status(201).json({ template: created });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    templateError(res, err);
   }
 });
 
@@ -120,7 +130,11 @@ router.put('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
     const existing = await db.get('SELECT * FROM whatsapp_templates WHERE id = ?', [id]);
     if (!existing) return res.status(404).json({ error: 'Template not found' });
 
-    const { name, meta_template_name, language_code, body, approval_status, is_default, is_active } = req.body || {};
+    const { approval_status, is_default, is_active } = req.body || {};
+    const name = textOr(req.body?.name, existing.name, 'Template name', { max: 120, required: true });
+    const body = textOr(req.body?.body, existing.body, 'Template body', { max: 1024, required: true });
+    const meta_template_name = textOr(req.body?.meta_template_name, existing.meta_template_name, 'Meta template name', { max: 120 });
+    const language_code = textOr(req.body?.language_code, existing.language_code, 'Language code', { max: 20 });
     if (is_default) {
       await db.run('UPDATE whatsapp_templates SET is_default = 0');
     }
@@ -134,10 +148,10 @@ router.put('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
        SET name = ?, meta_template_name = ?, language_code = ?, body = ?, approval_status = ?, is_default = ?, is_active = ?, updated_at = ?
        WHERE id = ?`,
       [
-        (name ?? existing.name).trim(),
-        (meta_template_name ?? existing.meta_template_name).trim(),
-        (language_code ?? existing.language_code).trim(),
-        (body ?? existing.body).trim(),
+        name,
+        meta_template_name,
+        language_code,
+        body,
         nextApproval,
         is_default === undefined ? existing.is_default : (is_default ? 1 : 0),
         is_active === undefined ? existing.is_active : (is_active ? 1 : 0),
@@ -149,7 +163,7 @@ router.put('/templates/:id', requireAuth, requireAdmin, async (req, res) => {
     const updated = await db.get('SELECT * FROM whatsapp_templates WHERE id = ?', [id]);
     res.json({ template: updated });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    templateError(res, err);
   }
 });
 
@@ -266,10 +280,19 @@ router.get('/settings', requireAuth, requireAdmin, async (req, res) => {
 router.put('/settings', requireAuth, requireAdmin, async (req, res) => {
   try {
     const allowed = ['company_name', 'whatsapp_mode', 'whatsapp_phone_number_id', 'whatsapp_auto_send'];
+    const b = req.body || {};
+    if (b.whatsapp_mode !== undefined && !['sandbox', 'cloud'].includes(b.whatsapp_mode)) {
+      return res.status(400).json({ error: 'WhatsApp mode must be sandbox or cloud' });
+    }
+    if (b.whatsapp_auto_send !== undefined && !['true', 'false', true, false].includes(b.whatsapp_auto_send)) {
+      return res.status(400).json({ error: 'Auto-send must be true or false' });
+    }
+    if (b.company_name !== undefined) text(b.company_name, 'Company name', { max: 120, required: true });
+    if (b.whatsapp_phone_number_id !== undefined) text(b.whatsapp_phone_number_id, 'Phone number ID', { max: 40 });
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     for (const key of allowed) {
-      if (req.body[key] !== undefined) {
-        const val = String(req.body[key]);
+      if (b[key] !== undefined) {
+        const val = String(b[key]).trim();
         const exists = await db.get('SELECT setting_key FROM app_settings WHERE setting_key = ?', [key]);
         if (exists) {
           await db.run('UPDATE app_settings SET setting_value = ?, updated_at = ? WHERE setting_key = ?', [val, nowStr, key]);
@@ -283,7 +306,7 @@ router.put('/settings', requireAuth, requireAdmin, async (req, res) => {
     for (const r of rows) settings[r.setting_key] = r.setting_value;
     res.json({ settings });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    templateError(res, err);
   }
 });
 

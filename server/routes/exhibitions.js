@@ -2,12 +2,20 @@ const express = require('express');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
+const { InputError, text, textOr, isRealDate, isUniqueViolation } = require('../utils/validate');
 
 const router = express.Router();
 const VALID_STATUSES = new Set(['active', 'upcoming', 'completed', 'cancelled']);
 
+// A real calendar day: 2026-02-31 matches the pattern but is not a date.
 function isValidDateStr(s) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+  return isRealDate(s);
+}
+
+function exhibitionError(res, err) {
+  if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+  if (isUniqueViolation(err)) return res.status(409).json({ error: 'An exhibition with this code already exists' });
+  return res.status(400).json({ error: err.message });
 }
 
 router.get('/', requireAuth, async (req, res) => {
@@ -55,14 +63,18 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const {
-      name, code, venue, city, country, hall_stall,
-      start_date, end_date, status, description, salesperson_ids,
-    } = req.body || {};
-
-    if (!name || !name.trim() || !venue || !venue.trim() || !start_date || !end_date) {
+    const { start_date, end_date, status, salesperson_ids } = req.body || {};
+    const b = req.body || {};
+    if (!b.name || !b.venue || !start_date || !end_date) {
       return res.status(400).json({ error: 'Name, venue, start date, and end date are required' });
     }
+    const name = text(b.name, 'Name', { max: 160, required: true });
+    const venue = text(b.venue, 'Venue', { max: 200, required: true });
+    const code = text(b.code, 'Code', { max: 40 });
+    const city = text(b.city, 'City', { max: 80 });
+    const country = text(b.country, 'Country', { max: 80 });
+    const hall_stall = text(b.hall_stall, 'Hall / stall', { max: 80 });
+    const description = text(b.description, 'Description', { max: 2000 });
     if (!isValidDateStr(start_date) || !isValidDateStr(end_date) || start_date > end_date) {
       return res.status(400).json({ error: 'Invalid exhibition date range: start date must be on or before end date' });
     }
@@ -71,21 +83,21 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Status must be active, upcoming, completed, or cancelled' });
     }
 
-    const exCode = (code || `EXH-${Date.now().toString(36).toUpperCase()}`).trim().toUpperCase();
+    const exCode = (code || `EXH-${Date.now().toString(36).toUpperCase()}`).toUpperCase();
     const result = await db.run(
       `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        name.trim(),
+        name,
         exCode,
-        venue.trim(),
-        (city || '').trim(),
-        (country || '').trim(),
-        (hall_stall || '').trim(),
+        venue,
+        city,
+        country,
+        hall_stall,
         start_date,
         end_date,
         finalStatus,
-        (description || '').trim(),
+        description,
       ]
     );
 
@@ -103,14 +115,14 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       entityType: 'exhibition',
       entityId: result.lastInsertRowid,
       action: 'exhibition.create',
-      details: { code: exCode, name: name.trim() },
+      details: { code: exCode, name },
       ipAddress: req.ip || '',
     });
 
     const created = await db.get('SELECT * FROM exhibitions WHERE id = ?', [result.lastInsertRowid]);
     res.status(201).json({ exhibition: created });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    exhibitionError(res, err);
   }
 });
 
@@ -123,10 +135,15 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     const existing = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
     if (!existing) return res.status(404).json({ error: 'Exhibition not found' });
 
-    const {
-      name, code, venue, city, country, hall_stall,
-      start_date, end_date, status, description, salesperson_ids,
-    } = req.body || {};
+    const { start_date, end_date, status, salesperson_ids } = req.body || {};
+    const b = req.body || {};
+    const name = textOr(b.name, existing.name, 'Name', { max: 160, required: true });
+    const venue = textOr(b.venue, existing.venue, 'Venue', { max: 200, required: true });
+    const code = textOr(b.code, existing.code, 'Code', { max: 40, required: true });
+    const city = textOr(b.city, existing.city, 'City', { max: 80 });
+    const country = textOr(b.country, existing.country, 'Country', { max: 80 });
+    const hall_stall = textOr(b.hall_stall, existing.hall_stall, 'Hall / stall', { max: 80 });
+    const description = textOr(b.description, existing.description, 'Description', { max: 2000 });
 
     const nextStart = start_date ?? existing.start_date;
     const nextEnd = end_date ?? existing.end_date;
@@ -144,16 +161,16 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
            start_date = ?, end_date = ?, status = ?, description = ?
        WHERE id = ?`,
       [
-        (name ?? existing.name).trim(),
-        (code ?? existing.code).trim().toUpperCase(),
-        (venue ?? existing.venue).trim(),
-        (city ?? existing.city).trim(),
-        (country ?? existing.country ?? '').trim(),
-        (hall_stall ?? existing.hall_stall ?? '').trim(),
+        name,
+        code.toUpperCase(),
+        venue,
+        city,
+        country,
+        hall_stall,
         nextStart,
         nextEnd,
         nextStatus,
-        (description ?? existing.description).trim(),
+        description,
         id,
       ]
     );
@@ -180,7 +197,7 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     const updated = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
     res.json({ exhibition: updated });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    exhibitionError(res, err);
   }
 });
 
@@ -208,6 +225,8 @@ router.patch('/:id/archive', requireAuth, requireAdmin, async (req, res) => {
 router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const existing = await db.get('SELECT id FROM exhibitions WHERE id = ?', [id]);
+    if (!existing) return res.status(404).json({ error: 'Exhibition not found' });
     const countRow = await db.get('SELECT COUNT(*) AS cnt FROM enquiries WHERE exhibition_id = ?', [id]);
     if (countRow && countRow.cnt > 0) {
       return res.status(400).json({ error: 'Cannot delete exhibition that already has enquiries. Archive or mark it completed instead.' });

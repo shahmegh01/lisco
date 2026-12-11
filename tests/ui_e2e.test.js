@@ -17,6 +17,8 @@ const { createApp } = require('../server/index');
 
 const CHROME_PATHS = [
   process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
@@ -112,6 +114,8 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   await page.waitForSelector('#stepScanPane:not(.hidden)');
 
   // Screen 3a: Test Sample vCard QR -> Screen 4 (Visitor Review)
+  // The paste/sample tools are folded away; open them first.
+  await page.click('#moreCaptureOptions > summary');
   await page.click('#demoQrCardBtn');
   await page.waitForSelector('#stepReviewPane:not(.hidden)');
   assert.equal(await page.inputValue('#vContactName'), 'Sneha Deshpande');
@@ -129,6 +133,7 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   // Screen 3b: Rescan -> Test Sample Visiting Card (real Tesseract OCR)
   await page.click('#backToScanBtn');
   await page.waitForSelector('#stepScanPane:not(.hidden)');
+  await page.$eval('#moreCaptureOptions', (d) => { d.open = true; });
   await page.click('#demoOcrCardBtn');
   await page.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 25000 });
 

@@ -31,6 +31,17 @@ function clearAttempts(ip) {
   loginAttempts.delete(ip);
 }
 
+// Wrong current passwords on change-password are counted per account, so a borrowed or stolen
+// session cannot be used to guess the password behind it.
+const changePwFailures = new Map();
+const MAX_CHANGE_PW_FAILURES = 10;
+function changePwFailuresFor(userId) {
+  const now = Date.now();
+  const list = (changePwFailures.get(userId) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  changePwFailures.set(userId, list);
+  return list;
+}
+
 async function getUserExhibitions(user) {
   if (user.role === 'admin') {
     return db.query('SELECT * FROM exhibitions WHERE archived_at IS NULL ORDER BY start_date DESC');
@@ -166,10 +177,17 @@ router.post('/change-password', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'The new password must be different from the current one' });
     }
 
+    if (changePwFailuresFor(req.user.id).length >= MAX_CHANGE_PW_FAILURES) {
+      return res.status(429).json({ error: 'Too many incorrect attempts. Please try again later.' });
+    }
     const row = await db.get('SELECT id, password_hash FROM users WHERE id = ?', [req.user.id]);
     if (!row) return res.status(404).json({ error: 'Account not found' });
     const match = await bcrypt.compare(current, row.password_hash);
-    if (!match) return res.status(401).json({ error: 'The current password is incorrect' });
+    if (!match) {
+      changePwFailuresFor(req.user.id).push(Date.now());
+      return res.status(401).json({ error: 'The current password is incorrect' });
+    }
+    changePwFailures.delete(req.user.id);
 
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const hash = await bcrypt.hash(next, 10);

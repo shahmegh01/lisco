@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeadPro Enterprise | Exhibition CRM Admin</title>
+  <meta name="description" content="LeadPro admin CRM: exhibition enquiries, salespeople, product catalogue, WhatsApp follow-ups and reports." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/css/theme.css" />
   <style>
@@ -260,21 +261,6 @@
       flex-wrap: wrap;
       margin-bottom: 10px;
     }
-    .filter-chip {
-      padding: 5px 11px;
-      border-radius: var(--radius-xs);
-      border: 1px solid var(--border-subtle);
-      background: var(--bg-surface);
-      color: var(--text-secondary);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .filter-chip.active {
-      background: var(--brand-600);
-      color: var(--white);
-      border-color: var(--brand-600);
-    }
     .subtabs {
       display: flex;
       gap: 6px;
@@ -438,7 +424,7 @@
     <div class="main-area">
       <header class="topbar">
         <div style="display:flex; align-items:center; gap:12px;">
-          <button type="button" class="btn btn-secondary btn-sm mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu">Menu</button>
+          <button type="button" class="btn btn-secondary btn-sm mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-controls="adminSidebar" aria-expanded="false">Menu</button>
           <div>
             <h1 id="pageTitle" style="margin:0; font-size:18px; font-weight:700;">Dashboard Overview</h1>
             <div id="pageSubtitle" style="font-size:12px; color:var(--text-muted);">Live exhibition stall enquiries, team activity, and WhatsApp metrics</div>
@@ -456,8 +442,8 @@
           <div class="toolbar-bar">
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <select id="dashExhibitionFilter" class="form-control" style="width:auto; min-width:210px;" aria-label="Filter dashboard by exhibition"><option value="">All Exhibitions</option></select>
-              <input type="date" id="dashDateFrom" class="form-control" style="width:auto;" aria-label="Dashboard from date" />
-              <input type="date" id="dashDateTo" class="form-control" style="width:auto;" aria-label="Dashboard to date" />
+              <label class="inline-date"><span>From</span><input type="date" id="dashDateFrom" class="form-control" style="width:auto;" aria-label="Dashboard from date" /></label>
+              <label class="inline-date"><span>To</span><input type="date" id="dashDateTo" class="form-control" style="width:auto;" aria-label="Dashboard to date" /></label>
               <button type="button" class="btn btn-secondary btn-sm" id="dashResetFilterBtn">Clear</button>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -871,7 +857,7 @@
               <h3 class="card-title">Analytics Filters</h3>
               <button type="button" class="btn btn-primary btn-sm" id="exportAnalyticsExcelBtn">Export Analytics (.xlsx)</button>
             </div>
-            <div class="card-body" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <div class="card-body report-filters" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
               <select id="repExhibitionFilter" class="form-control" style="max-width:260px;" aria-label="Filter reports by exhibition"><option value="">All Exhibitions</option></select>
               <div class="form-group" style="margin:0;">
                 <label class="form-label" for="repDateFrom">Start date</label>
@@ -951,7 +937,7 @@
       <div class="drawer-header">
         <div>
           <h3 id="drawerTitle" style="margin:0; font-size:16px; font-weight:700;">Details</h3>
-          <div id="drawerSubtitle" style="font-size:12px; color:var(--text-muted);"></div>
+          <div id="drawerSubtitle" class="clamp-2" style="font-size:12px; color:var(--text-muted);"></div>
         </div>
         <button type="button" class="modal-close" id="drawerCloseBtn" aria-label="Close detail drawer">&times;</button>
       </div>
@@ -961,8 +947,8 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <script src="/js/icons.js"></script>
-  <script src="/js/admin.js"></script>
+  <script src="/js/icons.js" defer></script>
+  <script src="/js/admin.js" defer></script>
   <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
     <div class="modal" style="max-width: 460px;">
       <div class="modal-header"><h3 id="forcePwTitle">Set a new password</h3></div>

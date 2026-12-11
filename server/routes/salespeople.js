@@ -3,8 +3,37 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
+const { EMAIL_FORMAT_RE, InputError, text, textOr, passwordProblem, isUniqueViolation } = require('../utils/validate');
 
 const router = express.Router();
+const USERNAME_RE = /^[a-z0-9._-]{3,60}$/;
+
+// Sign-in accepts a username or an email, so neither may match the other field of another account.
+async function checkIdentityCollision({ username, email, excludeId = 0 }) {
+  const clash = await db.get(
+    'SELECT id FROM users WHERE id != ? AND (LOWER(email) = ? OR LOWER(username) = ?) LIMIT 1',
+    [excludeId, username, email]
+  );
+  if (clash) throw new InputError('Username or email already exists', 409);
+}
+
+function validateIdentity({ email, username }) {
+  if (!EMAIL_FORMAT_RE.test(email)) throw new InputError('Please provide a valid email address');
+  if (!USERNAME_RE.test(username)) {
+    throw new InputError('Username must be 3-60 characters: letters, numbers, dot, dash or underscore');
+  }
+}
+
+async function validExhibitionIds(ids) {
+  const out = [];
+  for (const exId of [...new Set(ids.map(Number))]) {
+    if (!Number.isInteger(exId) || exId <= 0) throw new InputError('Invalid exhibition ID');
+    const ex = await db.get('SELECT id FROM exhibitions WHERE id = ?', [exId]);
+    if (!ex) throw new InputError(`Exhibition ${exId} does not exist`);
+    out.push(exId);
+  }
+  return out;
+}
 
 router.get('/', requireAuth, requireAdmin, async (req, res) => {
   try {
@@ -111,34 +140,42 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
 
 router.post('/', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { name, email, username, password, phone, assigned_exhibition_id, exhibition_ids, is_active } = req.body || {};
-    if (!name || !email || !username || !password) {
+    const { assigned_exhibition_id, exhibition_ids, is_active, password } = req.body || {};
+    if (!req.body?.name || !req.body?.email || !req.body?.username || !password) {
       return res.status(400).json({ error: 'Name, email, username, and password are required' });
     }
+    const name = text(req.body.name, 'Name', { max: 120, required: true });
+    const email = text(req.body.email, 'Email', { max: 254, required: true }).toLowerCase();
+    const username = text(req.body.username, 'Username', { max: 60, required: true }).toLowerCase();
+    const phone = text(req.body.phone, 'Phone', { max: 32 });
+    validateIdentity({ email, username });
+    const pwIssue = passwordProblem(password);
+    if (pwIssue) return res.status(400).json({ error: pwIssue });
+    await checkIdentityCollision({ username, email });
 
     const hash = await bcrypt.hash(password, 10);
     const primaryExId = assigned_exhibition_id ? Number(assigned_exhibition_id) : (Array.isArray(exhibition_ids) && exhibition_ids[0] ? Number(exhibition_ids[0]) : null);
+    const exList = await validExhibitionIds(
+      Array.isArray(exhibition_ids) && exhibition_ids.length ? exhibition_ids : (primaryExId ? [primaryExId] : [])
+    );
+    if (primaryExId && !exList.includes(primaryExId)) await validExhibitionIds([primaryExId]);
 
     const result = await db.run(
       `INSERT INTO users (name, email, username, password_hash, phone, role, is_active, assigned_exhibition_id)
        VALUES (?, ?, ?, ?, ?, 'salesperson', ?, ?)`,
       [
-        name.trim(),
-        email.trim().toLowerCase(),
-        username.trim().toLowerCase(),
+        name,
+        email,
+        username,
         hash,
-        (phone || '').trim(),
+        phone,
         is_active === false ? 0 : 1,
         primaryExId,
       ]
     );
 
     const userId = result.lastInsertRowid;
-    const exList = Array.isArray(exhibition_ids) && exhibition_ids.length
-      ? exhibition_ids.map(Number)
-      : (primaryExId ? [primaryExId] : []);
-
-    for (const exId of [...new Set(exList)]) {
+    for (const exId of exList) {
       await db.run('INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)', [exId, userId]);
     }
 
@@ -147,7 +184,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       entityType: 'user',
       entityId: userId,
       action: 'salesperson.create',
-      details: { username: username.trim().toLowerCase() },
+      details: { username },
       ipAddress: req.ip || '',
     });
 
@@ -157,8 +194,9 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     );
     res.status(201).json({ salesperson: created });
   } catch (err) {
-    if (String(err.message).includes('UNIQUE')) {
-      return res.status(400).json({ error: 'Username or email already exists' });
+    if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+    if (isUniqueViolation(err)) {
+      return res.status(409).json({ error: 'Username or email already exists' });
     }
     res.status(400).json({ error: err.message });
   }
@@ -170,10 +208,25 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     const existing = await db.get("SELECT * FROM users WHERE id = ? AND role = 'salesperson'", [id]);
     if (!existing) return res.status(404).json({ error: 'Salesperson not found' });
 
-    const { name, email, username, password, phone, assigned_exhibition_id, exhibition_ids, is_active } = req.body || {};
-    const passwordHash = password && password.trim()
-      ? await bcrypt.hash(password.trim(), 10)
-      : existing.password_hash;
+    const { password, assigned_exhibition_id, exhibition_ids, is_active } = req.body || {};
+    const name = textOr(req.body?.name, existing.name, 'Name', { max: 120, required: true });
+    const email = textOr(req.body?.email, existing.email, 'Email', { max: 254, required: true }).toLowerCase();
+    const username = textOr(req.body?.username, existing.username, 'Username', { max: 60, required: true }).toLowerCase();
+    const phone = textOr(req.body?.phone, existing.phone, 'Phone', { max: 32 });
+    if (req.body?.email !== undefined || req.body?.username !== undefined) {
+      validateIdentity({ email, username });
+      await checkIdentityCollision({ username, email, excludeId: id });
+    }
+    const newPassword = typeof password === 'string' && password.trim() ? password.trim() : '';
+    if (password !== undefined && password !== null && typeof password !== 'string') {
+      return res.status(400).json({ error: 'Password must be text' });
+    }
+    if (newPassword) {
+      const pwIssue = passwordProblem(newPassword);
+      if (pwIssue) return res.status(400).json({ error: pwIssue });
+    }
+    const passwordHash = newPassword ? await bcrypt.hash(newPassword, 10) : existing.password_hash;
+    const exList = Array.isArray(exhibition_ids) ? await validExhibitionIds(exhibition_ids) : null;
 
     const primaryExId = assigned_exhibition_id !== undefined
       ? (assigned_exhibition_id ? Number(assigned_exhibition_id) : null)
@@ -185,11 +238,11 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
        SET name = ?, email = ?, username = ?, password_hash = ?, phone = ?, is_active = ?, assigned_exhibition_id = ?, updated_at = ?
        WHERE id = ?`,
       [
-        (name ?? existing.name).trim(),
-        (email ?? existing.email).trim().toLowerCase(),
-        (username ?? existing.username).trim().toLowerCase(),
+        name,
+        email,
+        username,
         passwordHash,
-        (phone ?? existing.phone).trim(),
+        phone,
         is_active === undefined ? existing.is_active : (is_active ? 1 : 0),
         primaryExId,
         nowStr,
@@ -197,9 +250,14 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
       ]
     );
 
-    if (Array.isArray(exhibition_ids)) {
+    // A password reset by the admin signs the rep out everywhere, so an old or stolen session ends with it.
+    if (newPassword) {
+      await db.run('UPDATE authentication_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowStr, id]);
+    }
+
+    if (exList) {
       await db.run('DELETE FROM exhibition_salespeople WHERE user_id = ?', [id]);
-      for (const exId of [...new Set(exhibition_ids.map(Number))]) {
+      for (const exId of exList) {
         await db.run('INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)', [exId, id]);
       }
     }
@@ -218,6 +276,8 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     );
     res.json({ salesperson: updated });
   } catch (err) {
+    if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+    if (isUniqueViolation(err)) return res.status(409).json({ error: 'Username or email already exists' });
     res.status(400).json({ error: err.message });
   }
 });

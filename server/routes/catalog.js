@@ -5,8 +5,45 @@ const multer = require('multer');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
+const { InputError, text, textOr, isUniqueViolation, queryString } = require('../utils/validate');
 
 const router = express.Router();
+
+function catalogError(res, err, uniqueMsg) {
+  if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+  if (isUniqueViolation(err)) return res.status(409).json({ error: uniqueMsg });
+  if (String(err && err.message).includes('FOREIGN KEY')) return res.status(400).json({ error: 'The selected category does not exist' });
+  return res.status(400).json({ error: err.message });
+}
+
+// The browser says what type a file is; the first bytes say what it really is.
+function isRealImageFile(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(12);
+    fs.readSync(fd, buf, 0, 12, 0);
+    fs.closeSync(fd);
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return true;
+    if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return true;
+    if (buf.subarray(0, 4).toString('ascii') === 'GIF8') return true;
+    return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  } catch {
+    return false;
+  }
+}
+
+function discardUpload(req) {
+  if (req.file && req.file.path) fs.unlink(req.file.path, () => {});
+}
+
+// Runs before a product handler: a file that is not really an image is removed and refused.
+function checkUploadedImage(req, res, next) {
+  if (req.file && !isRealImageFile(req.file.path)) {
+    discardUpload(req);
+    return res.status(400).json({ error: 'The uploaded file is not a valid JPG, PNG, WEBP or GIF image' });
+  }
+  next();
+}
 
 const uploadDir = path.join(__dirname, '..', '..', 'public', 'uploads', 'products');
 if (!fs.existsSync(uploadDir)) {
@@ -56,13 +93,12 @@ router.get('/categories', requireAuth, async (req, res) => {
 
 router.post('/categories', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const { name, description, is_active } = req.body || {};
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Category name is required' });
-    }
+    const { is_active } = req.body || {};
+    const name = text(req.body?.name, 'Category name', { max: 60, required: true });
+    const description = text(req.body?.description, 'Description', { max: 500 });
     const result = await db.run(
       'INSERT INTO categories (name, description, is_active) VALUES (?, ?, ?)',
-      [name.trim(), (description || '').trim(), is_active === false ? 0 : 1]
+      [name, description, is_active === false ? 0 : 1]
     );
     const created = await db.get('SELECT * FROM categories WHERE id = ?', [result.lastInsertRowid]);
     await logActivity({
@@ -74,22 +110,24 @@ router.post('/categories', requireAuth, requireAdmin, async (req, res) => {
     });
     res.status(201).json({ category: created });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    catalogError(res, err, 'A category with this name already exists');
   }
 });
 
 router.put('/categories/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { name, description, is_active } = req.body || {};
+    const { is_active } = req.body || {};
     const existing = await db.get('SELECT * FROM categories WHERE id = ?', [id]);
     if (!existing) return res.status(404).json({ error: 'Category not found' });
+    const name = textOr(req.body?.name, existing.name, 'Category name', { max: 60, required: true });
+    const description = textOr(req.body?.description, existing.description, 'Description', { max: 500 });
 
     await db.run(
       'UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?',
       [
-        (name ?? existing.name).trim(),
-        (description ?? existing.description).trim(),
+        name,
+        description,
         is_active === undefined ? (existing.is_active ?? 1) : (is_active ? 1 : 0),
         id,
       ]
@@ -97,13 +135,15 @@ router.put('/categories/:id', requireAuth, requireAdmin, async (req, res) => {
     const updated = await db.get('SELECT * FROM categories WHERE id = ?', [id]);
     res.json({ category: updated });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    catalogError(res, err, 'A category with this name already exists');
   }
 });
 
 router.delete('/categories/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const existing = await db.get('SELECT id FROM categories WHERE id = ?', [id]);
+    if (!existing) return res.status(404).json({ error: 'Category not found' });
     await db.run('UPDATE products SET category_id = NULL WHERE category_id = ?', [id]);
     await db.run('DELETE FROM categories WHERE id = ?', [id]);
     res.json({ success: true });
@@ -115,7 +155,8 @@ router.delete('/categories/:id', requireAuth, requireAdmin, async (req, res) => 
 // Products
 router.get('/products', requireAuth, async (req, res) => {
   try {
-    const { categoryId, search, activeOnly } = req.query;
+    const { categoryId, activeOnly } = req.query;
+    const search = queryString(req.query.search);
     let sql = `
       SELECT p.*, c.name AS category_name
       FROM products p
@@ -164,17 +205,19 @@ router.get('/products/:id', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/products', requireAuth, requireAdmin, upload.single('image'), async (req, res) => {
+router.post('/products', requireAuth, requireAdmin, upload.single('image'), checkUploadedImage, async (req, res) => {
   try {
-    const { name, sku, category_id, description, unit_price, unit_label, is_active, image_url } = req.body || {};
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Product name is required' });
-    }
+    const { category_id, unit_price, is_active, image_url } = req.body || {};
+    const name = text(req.body?.name, 'Product name', { max: 160, required: true });
+    const sku = text(req.body?.sku, 'SKU', { max: 60 });
+    const description = text(req.body?.description, 'Description', { max: 2000 });
+    const unitLabel = text(req.body?.unit_label, 'Unit label', { max: 40 }) || 'Unit';
     const parsedPrice = Number(unit_price || 0);
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
-    const finalSku = (sku && sku.trim()) ? sku.trim().toUpperCase() : `PRD-${Date.now().toString(36).toUpperCase()}`;
+    const finalSku = sku ? sku.toUpperCase() : `PRD-${Date.now().toString(36).toUpperCase()}`;
     const uploadedUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || '');
 
     const result = await db.run(
@@ -183,10 +226,10 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), asyn
       [
         category_id ? Number(category_id) : null,
         finalSku,
-        name.trim(),
-        (description || '').trim(),
+        name,
+        description,
         parsedPrice,
-        (unit_label || 'Unit').trim(),
+        unitLabel,
         uploadedUrl,
         is_active === 'false' || is_active === false || is_active === '0' ? 0 : 1,
       ]
@@ -206,22 +249,32 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), asyn
     });
     res.status(201).json({ product: created });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    discardUpload(req);
+    catalogError(res, err, 'A product with this SKU already exists');
   }
 });
 
-router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), async (req, res) => {
+router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), checkUploadedImage, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
+      discardUpload(req);
       return res.status(400).json({ error: 'Invalid product ID' });
     }
     const existing = await db.get('SELECT * FROM products WHERE id = ?', [id]);
-    if (!existing) return res.status(404).json({ error: 'Product not found' });
+    if (!existing) {
+      discardUpload(req);
+      return res.status(404).json({ error: 'Product not found' });
+    }
 
-    const { name, sku, category_id, description, unit_price, unit_label, is_active, image_url } = req.body || {};
+    const { category_id, unit_price, is_active, image_url } = req.body || {};
+    const name = textOr(req.body?.name, existing.name, 'Product name', { max: 160, required: true });
+    const sku = textOr(req.body?.sku, existing.sku, 'SKU', { max: 60, required: true });
+    const description = textOr(req.body?.description, existing.description, 'Description', { max: 2000 });
+    const unitLabel = textOr(req.body?.unit_label, existing.unit_label, 'Unit label', { max: 40 }) || 'Unit';
     const parsedPrice = unit_price !== undefined ? Number(unit_price) : existing.unit_price;
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
 
@@ -240,11 +293,11 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), a
        WHERE id = ?`,
       [
         category_id !== undefined ? (category_id ? Number(category_id) : null) : existing.category_id,
-        (sku ?? existing.sku).trim().toUpperCase(),
-        (name ?? existing.name).trim(),
-        (description ?? existing.description).trim(),
+        sku.toUpperCase(),
+        name,
+        description,
         parsedPrice,
-        (unit_label ?? existing.unit_label).trim(),
+        unitLabel,
         finalImageUrl,
         activeFlag,
         nowStr,
@@ -265,13 +318,16 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), a
     });
     res.json({ product: updated });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    discardUpload(req);
+    catalogError(res, err, 'A product with this SKU already exists');
   }
 });
 
 router.delete('/products/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const existing = await db.get('SELECT id FROM products WHERE id = ?', [id]);
+    if (!existing) return res.status(404).json({ error: 'Product not found' });
     const used = await db.get('SELECT COUNT(*) AS cnt FROM enquiry_products WHERE product_id = ?', [id]);
     if (used && used.cnt > 0) {
       await db.run('UPDATE products SET is_active = 0 WHERE id = ?', [id]);
