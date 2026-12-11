@@ -1098,18 +1098,18 @@
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#B91C1C';
+    ctx.fillStyle = '#B3261E';
     ctx.fillRect(0, 0, 28, canvas.height);
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = '#1F1E1C';
     ctx.font = 'bold 40px Arial';
     ctx.fillText('VORTEX PRECISION INDUSTRIES PVT LTD', 60, 95);
-    ctx.fillStyle = '#B91C1C';
+    ctx.fillStyle = '#B3261E';
     ctx.font = 'bold 34px Arial';
     ctx.fillText('Rohan Kulkarni', 60, 185);
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#44413C';
     ctx.font = '26px Arial';
     ctx.fillText('Head of Procurement', 60, 230);
-    ctx.fillStyle = '#0F172A';
+    ctx.fillStyle = '#1F1E1C';
     ctx.font = '26px Arial';
     ctx.fillText('Mobile: +91 9820554321', 60, 305);
     ctx.fillText('Email: rohan.kulkarni@vortexind.in', 60, 350);
@@ -1635,7 +1635,7 @@
       card.innerHTML = `
         <div class="card-body" style="padding:13px 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
-            <span class="badge badge-red">${escapeHtml(e.enquiry_code)}</span>
+            <span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span>
             <div style="display:flex; gap:6px; align-items:center;">
               <span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span>
               <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">WA: ${escapeHtml(waSt)}</span>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0F172A" />
+  <meta name="theme-color" content="#1F1E1C" />
   <title>LeadPro Stall | Salesperson PWA</title>
   <meta name="description" content="LeadPro stall app: capture visiting cards and QR codes, tag products and send the WhatsApp follow-up from the stall." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
@@ -22,7 +22,7 @@
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-        <a href="/admin" class="btn btn-sm" style="background:rgba(255,255,255,0.08); color:#E2E8F0; border-color:rgba(255,255,255,0.16);">Admin</a>
+        <a href="/admin" class="btn btn-sm" style="background:rgba(255,255,255,0.08); color:#E4E1DC; border-color:rgba(255,255,255,0.16);">Admin</a>
         <button id="logoutBtn" type="button" class="btn btn-sm hidden" style="background:rgba(255,255,255,0.12); color:#FFFFFF; border-color:rgba(255,255,255,0.2);">Logout</button>
       </div>
     </header>
@@ -174,7 +174,7 @@
               <video id="cameraVideo" class="hidden" playsinline autoplay muted></video>
               <img id="previewImage" class="hidden" alt="Business card preview" />
               <div class="camera-reticle"></div>
-              <div id="cameraPlaceholder" style="color:#CBD5E1; text-align:center; padding:24px; font-size:13px;">
+              <div id="cameraPlaceholder" style="color:#CFCAC3; text-align:center; padding:24px; font-size:13px;">
                 <div class="icon-slot" data-icon="camera" style="display:inline-flex; margin-bottom:6px; opacity:0.85;"></div>
                 <div>Start camera or upload a visiting card / QR image</div>
               </div>
@@ -401,7 +401,7 @@
                 <span class="icon-slot" data-icon="check"></span>
               </div>
               <div>
-                <span class="badge badge-red" id="createdEnquiryCode" style="font-size:12.5px; padding:4px 12px;">ENQ-2026-0000</span>
+                <span class="badge badge-code" id="createdEnquiryCode" style="font-size:12.5px; padding:4px 12px;">ENQ-2026-0000</span>
               </div>
               <h2 style="margin:10px 0 4px; font-size:19px;">Enquiry Saved Successfully</h2>
               <p style="margin:0; font-size:13px; color:var(--text-muted);" id="createdEnquiryMeta">Recorded to your assigned exhibition pipeline.</p>

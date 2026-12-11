@@ -230,9 +230,9 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.ok(await page.isVisible('#autoSyncToggleBtn'));
   assert.ok(await page.isVisible('#kpiCardWaFailed'));
 
-  // Verify dark enterprise sidebar (#0F172A -> rgb(22, 24, 29)) and crisp neutral canvas
+  // Verify the graphite sidebar (#1F1E1C -> rgb(31, 30, 28))
   const sidebarBg = await page.locator('#adminSidebar').evaluate((el) => getComputedStyle(el).backgroundColor);
-  assert.equal(sidebarBg, 'rgb(22, 24, 29)');
+  assert.equal(sidebarBg, 'rgb(31, 30, 28)');
 
   // 2. Enquiries Management (Quick Chips + Instant Search + Slide-Over Drawer + Follow-up/Note + Status Update)
   await page.click('.side-link[data-view="enquiries"]');
