@@ -1,0 +1,4718 @@
+{
+  "generatedAt": "2026-12-11T06:21:46.733Z",
+  "base": "http://localhost:3100",
+  "machine": "darwin arm64, Node v26.8.1",
+  "qr": [
+    {
+      "id": "qr-vcard-clean-p0",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "664x664",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 47.299999999813735,
+      "decodeMsPhone": 69.59999999962747,
+      "passes": 1,
+      "parse": {
+        "ms": 3.845874999999978,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Sunrise Polymers Pvt Ltd",
+          "contactName": "Rohan Mehta",
+          "mobile": "+919824512367",
+          "email": "rohan.mehta@sunrisepolymers.in",
+          "designation": "Purchase Manager",
+          "website": "https://www.sunrisepolymers.in",
+          "address": "Plot 42, GIDC Estate, Vatva, Ahmedabad, Gujarat, 382445, India",
+          "city": "Ahmedabad",
+          "state": "Gujarat",
+          "country": "India",
+          "pincode": "382445"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-small-p1",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "279x279",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 11.200000000186265,
+      "decodeMsPhone": 26.799999999813735,
+      "passes": 1,
+      "parse": {
+        "ms": 2.7840410000001157,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai, Tamil Nadu, 600032, India",
+          "city": "Chennai",
+          "state": "Tamil Nadu",
+          "country": "India",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-tiny-p2",
+      "format": "vcard",
+      "condition": "tiny",
+      "conditionDesc": "Very far: 2 px per module",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "194x194",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 4.900000000372529,
+      "decodeMsPhone": 19.299999999813735,
+      "passes": 1,
+      "parse": {
+        "ms": 2.541041999999834,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Desai Fabrication Works",
+          "contactName": "Vikram Desai",
+          "mobile": "+919822043318",
+          "email": "vikram@desaifab.co.in",
+          "designation": "Managing Director",
+          "website": "https://www.desaifab.co.in",
+          "address": "Gat No 112, MIDC Bhosari, Pune, Maharashtra, 411026, India",
+          "city": "Pune",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "411026"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-rot20-p3",
+      "format": "vcard",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "748x748",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 23.799999999813735,
+      "decodeMsPhone": 87.5,
+      "passes": 1,
+      "parse": {
+        "ms": 2.931332999999995,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Kerala Spice Exports",
+          "contactName": "Priyanka Nair",
+          "mobile": "+919946118820",
+          "email": "priyanka@keralaspice.net",
+          "designation": "Marketing Head",
+          "website": "https://www.keralaspice.net",
+          "address": "7th Floor, Marine Tower, MG Road, Kochi, Kerala, 682011, India",
+          "city": "Kochi",
+          "state": "Kerala",
+          "country": "India",
+          "pincode": "682011"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-rot45-p4",
+      "format": "vcard",
+      "condition": "rot45",
+      "conditionDesc": "Tilted 45 degrees",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "748x748",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 22.100000000558794,
+      "decodeMsPhone": 93,
+      "passes": 1,
+      "parse": {
+        "ms": 2.729708999999957,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Northline Automation Systems",
+          "contactName": "Arjun Kapoor",
+          "mobile": "+919811456702",
+          "email": "arjun.kapoor@northline.io",
+          "designation": "Sales Director",
+          "website": "https://www.northline.io",
+          "address": "Sector 63, Block C, Noida, Uttar Pradesh, 201301, India",
+          "city": "Noida",
+          "state": "Uttar Pradesh",
+          "country": "India",
+          "pincode": "201301"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-skew-p5",
+      "format": "vcard",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "748x748",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 19.799999999813735,
+      "decodeMsPhone": 89.20000000018626,
+      "passes": 1,
+      "parse": {
+        "ms": 2.585499999999911,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88, Sachin GIDC, Surat, Gujarat, 394230, India",
+          "city": "Surat",
+          "state": "Gujarat",
+          "country": "India",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-blur2-p6",
+      "format": "vcard",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 12.900000000372529,
+      "decodeMsPhone": 47.700000000186265,
+      "passes": 1,
+      "parse": {
+        "ms": 2.3514999999999873,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Deccan Robotics Pvt Ltd",
+          "contactName": "Karthik Reddy",
+          "mobile": "+919848033219",
+          "email": "karthik@deccanrobotics.ai",
+          "designation": "Chief Technology Officer",
+          "website": "https://www.deccanrobotics.ai",
+          "address": "Plot 5, HITEC City Phase 2, Hyderabad, Telangana, 500081, India",
+          "city": "Hyderabad",
+          "state": "Telangana",
+          "country": "India",
+          "pincode": "500081"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-blur4-p7",
+      "format": "vcard",
+      "condition": "blur4",
+      "conditionDesc": "Badly out of focus (4 px blur)",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "486x486",
+      "decoded": false,
+      "decodedExact": false,
+      "decodedOnPhoneCpu": false,
+      "decodeMsDesktop": 32.89999999944121,
+      "decodeMsPhone": 153.79999999981374,
+      "passes": 2,
+      "parse": null
+    },
+    {
+      "id": "qr-vcard-noise-p8",
+      "format": "vcard",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 40.200000000186265,
+      "decodeMsPhone": 168.09999999962747,
+      "passes": 1,
+      "parse": {
+        "ms": 2.816834000000199,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-lowcontrast-p9",
+      "format": "vcard",
+      "condition": "lowcontrast",
+      "conditionDesc": "Washed out, low contrast",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 12.099999999627471,
+      "decodeMsPhone": 49,
+      "passes": 1,
+      "parse": {
+        "ms": 2.6052919999997357,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Mysore Precision Tools",
+          "contactName": "Lakshmi Rao",
+          "mobile": "+919886420157",
+          "email": "lakshmi.rao@mysoreprecision.com",
+          "designation": "Quality Assurance Lead",
+          "website": "https://www.mysoreprecision.com",
+          "address": "61 Hebbal Industrial Area, Mysuru, Karnataka, 570016, India",
+          "city": "Mysuru",
+          "state": "Karnataka",
+          "country": "India",
+          "pincode": "570016"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-shadow-p0",
+      "format": "vcard",
+      "condition": "shadow",
+      "conditionDesc": "Hand shadow across half the code",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 12.200000000186265,
+      "decodeMsPhone": 72.59999999962747,
+      "passes": 1,
+      "parse": {
+        "ms": 2.5057910000000447,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Sunrise Polymers Pvt Ltd",
+          "contactName": "Rohan Mehta",
+          "mobile": "+919824512367",
+          "email": "rohan.mehta@sunrisepolymers.in",
+          "designation": "Purchase Manager",
+          "website": "https://www.sunrisepolymers.in",
+          "address": "Plot 42, GIDC Estate, Vatva, Ahmedabad, Gujarat, 382445, India",
+          "city": "Ahmedabad",
+          "state": "Gujarat",
+          "country": "India",
+          "pincode": "382445"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-glare-p1",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 13.400000000372529,
+      "decodeMsPhone": 54.59999999962747,
+      "passes": 1,
+      "parse": {
+        "ms": 2.453958000000057,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai, Tamil Nadu, 600032, India",
+          "city": "Chennai",
+          "state": "Tamil Nadu",
+          "country": "India",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-inverted-p2",
+      "format": "vcard",
+      "condition": "inverted",
+      "conditionDesc": "White code on a dark badge",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "486x486",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 19.799999999813735,
+      "decodeMsPhone": 84,
+      "passes": 1,
+      "parse": {
+        "ms": 2.6425829999998314,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Desai Fabrication Works",
+          "contactName": "Vikram Desai",
+          "mobile": "+919822043318",
+          "email": "vikram@desaifab.co.in",
+          "designation": "Managing Director",
+          "website": "https://www.desaifab.co.in",
+          "address": "Gat No 112, MIDC Bhosari, Pune, Maharashtra, 411026, India",
+          "city": "Pune",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "411026"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-jpeg20-p3",
+      "format": "vcard",
+      "condition": "jpeg20",
+      "conditionDesc": "Heavy JPEG compression",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "413x413",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 9.700000000186265,
+      "decodeMsPhone": 36.89999999944121,
+      "passes": 1,
+      "parse": {
+        "ms": 2.431999999999789,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Kerala Spice Exports",
+          "contactName": "Priyanka Nair",
+          "mobile": "+919946118820",
+          "email": "priyanka@keralaspice.net",
+          "designation": "Marketing Head",
+          "website": "https://www.keralaspice.net",
+          "address": "7th Floor, Marine Tower, MG Road, Kochi, Kerala, 682011, India",
+          "city": "Kochi",
+          "state": "Kerala",
+          "country": "India",
+          "pincode": "682011"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-photo12mp-p4",
+      "format": "vcard",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "4000x3000",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 67.29999999981374,
+      "decodeMsPhone": 143.40000000037253,
+      "passes": 1,
+      "parse": {
+        "ms": 2.5745840000004137,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Northline Automation Systems",
+          "contactName": "Arjun Kapoor",
+          "mobile": "+919811456702",
+          "email": "arjun.kapoor@northline.io",
+          "designation": "Sales Director",
+          "website": "https://www.northline.io",
+          "address": "Sector 63, Block C, Noida, Uttar Pradesh, 201301, India",
+          "city": "Noida",
+          "state": "Uttar Pradesh",
+          "country": "India",
+          "pincode": "201301"
+        }
+      }
+    },
+    {
+      "id": "qr-mecard-clean-p5",
+      "format": "mecard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 10,
+      "image": "568x568",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 13.200000000186265,
+      "decodeMsPhone": 67.80000000074506,
+      "passes": 1,
+      "parse": {
+        "ms": 2.7977920000002996,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "mecard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88,  Sachin GIDC,  Surat,  Gujarat 394230",
+          "city": "Surat",
+          "state": "Gujarat",
+          "country": "",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-mecard-small-p5",
+      "format": "mecard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 10,
+      "image": "243x243",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 4.900000000372529,
+      "decodeMsPhone": 18.899999999441206,
+      "passes": 1,
+      "parse": {
+        "ms": 2.528124999999818,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "mecard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88,  Sachin GIDC,  Surat,  Gujarat 394230",
+          "city": "Surat",
+          "state": "Gujarat",
+          "country": "",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-mecard-blur2-p5",
+      "format": "mecard",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 10,
+      "image": "438x438",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 11.299999999813735,
+      "decodeMsPhone": 40.799999999813735,
+      "passes": 1,
+      "parse": {
+        "ms": 2.535957999999937,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "mecard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88,  Sachin GIDC,  Surat,  Gujarat 394230",
+          "city": "Surat",
+          "state": "Gujarat",
+          "country": "",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-mecard-rot20-p5",
+      "format": "mecard",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 10,
+      "image": "672x672",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 20.90000000037253,
+      "decodeMsPhone": 76.90000000037253,
+      "passes": 1,
+      "parse": {
+        "ms": 2.4013340000001335,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "mecard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88,  Sachin GIDC,  Surat,  Gujarat 394230",
+          "city": "Surat",
+          "state": "Gujarat",
+          "country": "",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-mecard-photo12mp-p9",
+      "format": "mecard",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 11,
+      "image": "4000x3000",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 63.90000000037253,
+      "decodeMsPhone": 139.80000000074506,
+      "passes": 1,
+      "parse": {
+        "ms": 2.369166999999834,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "mecard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Mysore Precision Tools",
+          "contactName": "Lakshmi Rao",
+          "mobile": "+919886420157",
+          "email": "lakshmi.rao@mysoreprecision.com",
+          "designation": "Quality Assurance Lead",
+          "website": "https://www.mysoreprecision.com",
+          "address": "61 Hebbal Industrial Area,  Mysuru,  Karnataka 570016",
+          "city": "",
+          "state": "Karnataka",
+          "country": "",
+          "pincode": "570016"
+        }
+      }
+    },
+    {
+      "id": "qr-json-clean-p8",
+      "format": "json",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "664x664",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 18.5,
+      "decodeMsPhone": 83.20000000018626,
+      "passes": 1,
+      "parse": {
+        "ms": 2.416708000000199,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "json",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-json-small-p8",
+      "format": "json",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "279x279",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 6.2000000001862645,
+      "decodeMsPhone": 25.600000000558794,
+      "passes": 1,
+      "parse": {
+        "ms": 2.33920900000021,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "json",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-json-blur2-p8",
+      "format": "json",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "510x510",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 15,
+      "decodeMsPhone": 67.6000000005588,
+      "passes": 1,
+      "parse": {
+        "ms": 2.4614160000000993,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "json",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-json-rot20-p8",
+      "format": "json",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 13,
+      "image": "788x788",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 27.5,
+      "decodeMsPhone": 138.40000000037253,
+      "passes": 1,
+      "parse": {
+        "ms": 2.3404579999996713,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "json",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-json-photo12mp-p2",
+      "format": "json",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 12,
+      "image": "4000x3000",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 63.10000000055879,
+      "decodeMsPhone": 149.70000000018626,
+      "passes": 1,
+      "parse": {
+        "ms": 2.521582999999737,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "json",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Desai Fabrication Works",
+          "contactName": "Vikram Desai",
+          "mobile": "+919822043318",
+          "email": "vikram@desaifab.co.in",
+          "designation": "Managing Director",
+          "website": "https://www.desaifab.co.in",
+          "address": "Gat No 112, MIDC Bhosari, Pune",
+          "city": "Pune",
+          "state": "Maharashtra",
+          "country": "",
+          "pincode": "411026"
+        }
+      }
+    },
+    {
+      "id": "qr-labelled-clean-p1",
+      "format": "labelled",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 11,
+      "image": "600x600",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 15.700000000186265,
+      "decodeMsPhone": 62.299999999813735,
+      "passes": 1,
+      "parse": {
+        "ms": 3.77087500000016,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "text",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai 600032",
+          "city": "Chennai",
+          "state": "",
+          "country": "",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-labelled-small-p1",
+      "format": "labelled",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 11,
+      "image": "255x255",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 6.5,
+      "decodeMsPhone": 20.200000000186265,
+      "passes": 1,
+      "parse": {
+        "ms": 2.686624999999367,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "text",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai 600032",
+          "city": "Chennai",
+          "state": "",
+          "country": "",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-labelled-blur2-p1",
+      "format": "labelled",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 11,
+      "image": "462x462",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 12.200000000186265,
+      "decodeMsPhone": 47,
+      "passes": 1,
+      "parse": {
+        "ms": 2.4610830000001442,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "text",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai 600032",
+          "city": "Chennai",
+          "state": "",
+          "country": "",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-labelled-rot20-p1",
+      "format": "labelled",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 11,
+      "image": "710x710",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 22.200000000186265,
+      "decodeMsPhone": 104.79999999981374,
+      "passes": 1,
+      "parse": {
+        "ms": 2.4874580000005153,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "text",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Coromandel Valves Ltd",
+          "contactName": "Ananya Iyer",
+          "mobile": "+919840276651",
+          "email": "ananya.iyer@coromandelvalves.com",
+          "designation": "Senior Engineer",
+          "website": "https://www.coromandelvalves.com",
+          "address": "18 Industrial Estate Road, Guindy, Chennai 600032",
+          "city": "Chennai",
+          "state": "",
+          "country": "",
+          "pincode": "600032"
+        }
+      }
+    },
+    {
+      "id": "qr-labelled-photo12mp-p5",
+      "format": "labelled",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 10,
+      "image": "4000x3000",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 78.3999999994412,
+      "decodeMsPhone": 145.59999999962747,
+      "passes": 1,
+      "parse": {
+        "ms": 2.97912499999984,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "text",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Joshi Agro Industries",
+          "contactName": "Meera Joshi",
+          "mobile": "+919898765412",
+          "email": "meera.joshi@joshiagro.com",
+          "designation": "Procurement Officer",
+          "website": "https://www.joshiagro.com",
+          "address": "Survey 88, Sachin GIDC, Surat 394230",
+          "city": "Surat",
+          "state": "",
+          "country": "",
+          "pincode": "394230"
+        }
+      }
+    },
+    {
+      "id": "qr-whatsapp-clean-p4",
+      "format": "whatsapp",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 2,
+      "image": "312x312",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 4.5,
+      "decodeMsPhone": 15.100000000558794,
+      "passes": 1,
+      "parse": {
+        "ms": 1253.6921670000002,
+        "status": 200,
+        "crawled": true,
+        "crawlWarning": "",
+        "qrFormat": "whatsapp_url",
+        "fields": {
+          "mobile": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "WhatsApp.com",
+          "contactName": "",
+          "mobile": "919811456702",
+          "email": "",
+          "designation": "",
+          "website": "https://api.whatsapp.com/send/?phone=919811456702&text&type=phone_number&app_absent=0",
+          "address": "family, anytime and anywhere. WhatsApp is free and offers simple, secure, reliable messaging and calling, available on phones all over the world."
+        }
+      }
+    },
+    {
+      "id": "qr-whatsapp-small-p4",
+      "format": "whatsapp",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 2,
+      "image": "147x147",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 4.5,
+      "decodeMsPhone": 10.399999999441206,
+      "passes": 1,
+      "parse": {
+        "ms": 1741.6538329999994,
+        "status": 200,
+        "crawled": true,
+        "crawlWarning": "",
+        "qrFormat": "whatsapp_url",
+        "fields": {
+          "mobile": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "WhatsApp.com",
+          "contactName": "",
+          "mobile": "919811456702",
+          "email": "",
+          "designation": "",
+          "website": "https://api.whatsapp.com/send/?phone=919811456702&text&type=phone_number&app_absent=0",
+          "address": "family, anytime and anywhere. WhatsApp is free and offers simple, secure, reliable messaging and calling, available on phones all over the world."
+        }
+      }
+    },
+    {
+      "id": "qr-whatsapp-blur2-p4",
+      "format": "whatsapp",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 2,
+      "image": "246x246",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 8.100000000558794,
+      "decodeMsPhone": 18.899999999441206,
+      "passes": 1,
+      "parse": {
+        "ms": 1317.2926249999991,
+        "status": 200,
+        "crawled": true,
+        "crawlWarning": "",
+        "qrFormat": "whatsapp_url",
+        "fields": {
+          "mobile": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "WhatsApp.com",
+          "contactName": "",
+          "mobile": "919811456702",
+          "email": "",
+          "designation": "",
+          "website": "https://api.whatsapp.com/send/?phone=919811456702&text&type=phone_number&app_absent=0",
+          "address": "family, anytime and anywhere. WhatsApp is free and offers simple, secure, reliable messaging and calling, available on phones all over the world."
+        }
+      }
+    },
+    {
+      "id": "qr-whatsapp-rot20-p4",
+      "format": "whatsapp",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 2,
+      "image": "364x364",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 13.900000000372529,
+      "decodeMsPhone": 30,
+      "passes": 1,
+      "parse": {
+        "ms": 1141.9430410000004,
+        "status": 200,
+        "crawled": true,
+        "crawlWarning": "",
+        "qrFormat": "whatsapp_url",
+        "fields": {
+          "mobile": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "WhatsApp.com",
+          "contactName": "",
+          "mobile": "919811456702",
+          "email": "",
+          "designation": "",
+          "website": "https://api.whatsapp.com/send/?phone=919811456702&text&type=phone_number&app_absent=0",
+          "address": "family, anytime and anywhere. WhatsApp is free and offers simple, secure, reliable messaging and calling, available on phones all over the world."
+        }
+      }
+    },
+    {
+      "id": "qr-whatsapp-photo12mp-p8",
+      "format": "whatsapp",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 2,
+      "image": "4000x3000",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 76.09999999962747,
+      "decodeMsPhone": 230.3999999994412,
+      "passes": 1,
+      "parse": {
+        "ms": 1375.8919590000005,
+        "status": 200,
+        "crawled": true,
+        "crawlWarning": "",
+        "qrFormat": "whatsapp_url",
+        "fields": {
+          "mobile": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "WhatsApp.com",
+          "contactName": "",
+          "mobile": "919920318476",
+          "email": "",
+          "designation": "",
+          "website": "https://api.whatsapp.com/send/?phone=919920318476&text&type=phone_number&app_absent=0",
+          "address": "family, anytime and anywhere. WhatsApp is free and offers simple, secure, reliable messaging and calling, available on phones all over the world."
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-clean-eccL-p8",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "L",
+      "qrVersion": 11,
+      "image": "600x600",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 32.39999999944121,
+      "decodeMsPhone": 82.90000000037253,
+      "passes": 1,
+      "parse": {
+        "ms": 2.6025420000005397,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-glare-eccL-p8",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "L",
+      "qrVersion": 11,
+      "image": "462x462",
+      "decoded": false,
+      "decodedExact": false,
+      "decodedOnPhoneCpu": false,
+      "decodeMsDesktop": 34.90000000037253,
+      "decodeMsPhone": 139.70000000018626,
+      "passes": 2,
+      "parse": null
+    },
+    {
+      "id": "qr-vcard-small-eccL-p8",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "L",
+      "qrVersion": 11,
+      "image": "255x255",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 6.5,
+      "decodeMsPhone": 20.399999999441206,
+      "passes": 1,
+      "parse": {
+        "ms": 2.675416000000041,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-clean-eccH-p8",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "H",
+      "qrVersion": 19,
+      "image": "856x856",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 32.10000000055879,
+      "decodeMsPhone": 140.79999999981374,
+      "passes": 1,
+      "parse": {
+        "ms": 2.497417000000496,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-glare-eccH-p8",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "H",
+      "qrVersion": 19,
+      "image": "654x654",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 22.299999999813735,
+      "decodeMsPhone": 99.6000000005588,
+      "passes": 1,
+      "parse": {
+        "ms": 2.372750000000451,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    },
+    {
+      "id": "qr-vcard-small-eccH-p8",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "H",
+      "qrVersion": 19,
+      "image": "351x351",
+      "decoded": true,
+      "decodedExact": true,
+      "decodedOnPhoneCpu": true,
+      "decodeMsDesktop": 10.900000000372529,
+      "decodeMsPhone": 44.200000000186265,
+      "passes": 1,
+      "parse": {
+        "ms": 2.4244590000016615,
+        "status": 200,
+        "crawled": false,
+        "crawlWarning": "",
+        "qrFormat": "vcard",
+        "fields": {
+          "contactName": "correct",
+          "companyName": "correct",
+          "designation": "correct",
+          "mobile": "correct",
+          "email": "correct",
+          "website": "correct",
+          "city": "correct",
+          "pincode": "correct"
+        },
+        "leadReady": true,
+        "silentErrors": [],
+        "values": {
+          "companyName": "Crescent Pumps Corporation",
+          "contactName": "Imran Shaikh",
+          "mobile": "+919920318476",
+          "email": "imran.shaikh@crescentpumps.com",
+          "designation": "Business Development Executive",
+          "website": "https://www.crescentpumps.com",
+          "address": "Unit 14, Andheri Industrial Estate, Mumbai, Maharashtra, 400093, India",
+          "city": "Mumbai",
+          "state": "Maharashtra",
+          "country": "India",
+          "pincode": "400093"
+        }
+      }
+    }
+  ],
+  "qrNoCode": [
+    {
+      "id": "ocr-classic-scan-p0",
+      "image": "1110x660",
+      "falsePositive": false,
+      "msDesktop": 68.5,
+      "msPhone": 298.3999999994412,
+      "passes": [
+        1110,
+        800
+      ]
+    },
+    {
+      "id": "ocr-classic-photo-p1",
+      "image": "1600x1200",
+      "falsePositive": false,
+      "msDesktop": 169,
+      "msPhone": 721.2000000001863,
+      "passes": [
+        1200,
+        800,
+        1600
+      ]
+    },
+    {
+      "id": "ocr-banner-scan-p3",
+      "image": "1110x660",
+      "falsePositive": false,
+      "msDesktop": 67,
+      "msPhone": 308,
+      "passes": [
+        1110,
+        800
+      ]
+    },
+    {
+      "id": "ocr-banner-photo-p4",
+      "image": "1600x1200",
+      "falsePositive": false,
+      "msDesktop": 175.5,
+      "msPhone": 695.5,
+      "passes": [
+        1200,
+        800,
+        1600
+      ]
+    },
+    {
+      "id": "ocr-dark-scan-p6",
+      "image": "1110x660",
+      "falsePositive": false,
+      "msDesktop": 68.79999999981374,
+      "msPhone": 299.8999999994412,
+      "passes": [
+        1110,
+        800
+      ]
+    },
+    {
+      "id": "ocr-dark-photo-p7",
+      "image": "1600x1200",
+      "falsePositive": false,
+      "msDesktop": 164.90000000037253,
+      "msPhone": 710.3999999994412,
+      "passes": [
+        1200,
+        800,
+        1600
+      ]
+    },
+    {
+      "id": "ocr-twocol-scan-p9",
+      "image": "1110x660",
+      "falsePositive": false,
+      "msDesktop": 87.09999999962747,
+      "msPhone": 350.3999999994412,
+      "passes": [
+        1110,
+        800
+      ]
+    },
+    {
+      "id": "ocr-twocol-photo-p0",
+      "image": "1600x1200",
+      "falsePositive": false,
+      "msDesktop": 176.5,
+      "msPhone": 745.7999999998137,
+      "passes": [
+        1200,
+        800,
+        1600
+      ]
+    },
+    {
+      "id": "ocr-smallprint-scan-p2",
+      "image": "1110x660",
+      "falsePositive": false,
+      "msDesktop": 64.29999999981374,
+      "msPhone": 291.79999999981374,
+      "passes": [
+        1110,
+        800
+      ]
+    },
+    {
+      "id": "ocr-smallprint-photo-p3",
+      "image": "1600x1200",
+      "falsePositive": false,
+      "msDesktop": 173.59999999962747,
+      "msPhone": 693.5999999996275,
+      "passes": [
+        1200,
+        800,
+        1600
+      ]
+    },
+    {
+      "id": "ocr-classic-photo12mp-p4",
+      "image": "4000x3000",
+      "falsePositive": false,
+      "msDesktop": 651.5999999996275,
+      "msPhone": 2628.199999999255,
+      "passes": [
+        1200,
+        800,
+        4000
+      ]
+    }
+  ],
+  "camera": [
+    {
+      "frame": "640x480",
+      "codeInFrame": false,
+      "found": false,
+      "msDesktop": 15.900000000372529,
+      "msPhone": 65.80000000074506,
+      "fpsPhone": 15.2
+    },
+    {
+      "frame": "640x480",
+      "codeInFrame": true,
+      "found": false,
+      "msDesktop": 19.90000000037253,
+      "msPhone": 88.09999999962747,
+      "fpsPhone": 11.4
+    },
+    {
+      "frame": "1280x720",
+      "codeInFrame": false,
+      "found": false,
+      "msDesktop": 40.90000000037253,
+      "msPhone": 168.70000000018626,
+      "fpsPhone": 5.9
+    },
+    {
+      "frame": "1280x720",
+      "codeInFrame": true,
+      "found": true,
+      "msDesktop": 30.799999999813735,
+      "msPhone": 120.40000000037253,
+      "fpsPhone": 8.3
+    },
+    {
+      "frame": "1920x1080",
+      "codeInFrame": false,
+      "found": false,
+      "msDesktop": 78.09999999962747,
+      "msPhone": 334.09999999962747,
+      "fpsPhone": 3
+    },
+    {
+      "frame": "1920x1080",
+      "codeInFrame": true,
+      "found": true,
+      "msDesktop": 66.20000000018626,
+      "msPhone": 252.20000000018626,
+      "fpsPhone": 4
+    }
+  ],
+  "ocr": [
+    {
+      "id": "ocr-classic-scan-p0",
+      "layout": "classic",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "bytes": 76046,
+      "status": 200,
+      "error": "",
+      "ms": 395.64816599999904,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Sunrise Polymers Pvt Ltd",
+        "contactName": "Rohan Mehta",
+        "mobile": "+919824512367",
+        "email": "rohan.mehta@sunrisepolymers.in",
+        "designation": "Purchase Manager",
+        "website": "https://www.sunrisepolymers.in",
+        "address": "Plot 42, GIDC Estate, Vatva, Ahmedabad - 382445",
+        "city": "Ahmedabad",
+        "state": "",
+        "country": "",
+        "pincode": "382445"
+      }
+    },
+    {
+      "id": "ocr-classic-photo-p1",
+      "layout": "classic",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "bytes": 41580,
+      "status": 200,
+      "error": "",
+      "ms": 376.5354589999988,
+      "confidence": 88,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "close",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName"
+      ],
+      "values": {
+        "companyName": "Coromandel Valves Ltd",
+        "contactName": "Ananya lyer",
+        "mobile": "+919840276651",
+        "email": "ananya.iyer@coromandelvalves.com",
+        "designation": "Senior Engineer",
+        "website": "https://Www.coromandelvalves.com",
+        "address": "18 Industrial Estate Road, Guindy, Chennai - 600032",
+        "city": "Chennai",
+        "state": "",
+        "country": "",
+        "pincode": "600032"
+      }
+    },
+    {
+      "id": "ocr-classic-lowres-p2",
+      "layout": "classic",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "bytes": 36201,
+      "status": 200,
+      "error": "",
+      "ms": 257.9060000000027,
+      "confidence": 86,
+      "lowConfidence": false,
+      "wordRecall": 0.9411764705882353,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Desai Fabrication Works",
+        "contactName": "Vikram Desai",
+        "mobile": "+919822043318",
+        "email": "vikram@desaifab.co.in",
+        "designation": "Managing Director",
+        "website": "https://desaifab.co.in",
+        "address": "Gat No 112, MIDC Bhosari, Pune - 411026",
+        "city": "Pune",
+        "state": "",
+        "country": "",
+        "pincode": "411026"
+      }
+    },
+    {
+      "id": "ocr-classic-blur-p3",
+      "layout": "classic",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "bytes": 128034,
+      "status": 200,
+      "error": "",
+      "ms": 396.58600000000297,
+      "confidence": 88,
+      "lowConfidence": false,
+      "wordRecall": 0.9444444444444444,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Kerala Spice Exports",
+        "contactName": "Priyanka Nair",
+        "mobile": "+919946118820",
+        "email": "priyanka@keralaspice.net",
+        "designation": "Marketing Head",
+        "website": "https://keralaspice.net",
+        "address": "7th Floor, Marine Tower, MG Road, Kochi - 682011",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "682011"
+      }
+    },
+    {
+      "id": "ocr-classic-rot8-p4",
+      "layout": "classic",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "bytes": 153904,
+      "status": 200,
+      "error": "",
+      "ms": 545.1463749999966,
+      "confidence": 71,
+      "lowConfidence": true,
+      "wordRecall": 0.7333333333333333,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "close",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "missing",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Northing Automatio, Systems",
+        "contactName": "Arjun Kapoor",
+        "mobile": "+919811456702",
+        "email": "",
+        "designation": "Sales Director",
+        "website": "",
+        "address": "Sector 63, Block C, Noida . 201301",
+        "city": "Noida",
+        "state": "",
+        "country": "",
+        "pincode": "201301"
+      }
+    },
+    {
+      "id": "ocr-classic-skew-p5",
+      "layout": "classic",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "bytes": 143743,
+      "status": 200,
+      "error": "",
+      "ms": 506.31954199999745,
+      "confidence": 81,
+      "lowConfidence": false,
+      "wordRecall": 0.9375,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "close",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [
+        "email"
+      ],
+      "values": {
+        "companyName": "Joshi Agro Industries",
+        "contactName": "Meera Joshi",
+        "mobile": "+919898765412",
+        "email": "mmeera.joshi@joshiagro.com",
+        "designation": "Procurement Officer",
+        "website": "https://joshiagro.com",
+        "address": "Survey 88, Sachin GIDC, Surat - 394230",
+        "city": "Surat",
+        "state": "",
+        "country": "",
+        "pincode": "394230"
+      }
+    },
+    {
+      "id": "ocr-classic-noise-p6",
+      "layout": "classic",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "bytes": 330206,
+      "status": 200,
+      "error": "",
+      "ms": 385.48337500000343,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Deccan Robotics Pvt Ltd",
+        "contactName": "Karthik Reddy",
+        "mobile": "+919848033219",
+        "email": "karthik@deccanrobotics.ai",
+        "designation": "Chief Technology Officer",
+        "website": "https://www.deccanrobotics.ai",
+        "address": "Plot 5, HITEC City Phase 2, Hyderabad - 500081",
+        "city": "Hyderabad",
+        "state": "",
+        "country": "",
+        "pincode": "500081"
+      }
+    },
+    {
+      "id": "ocr-classic-dim-p7",
+      "layout": "classic",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "bytes": 64066,
+      "status": 200,
+      "error": "",
+      "ms": 286.1815829999978,
+      "confidence": 79,
+      "lowConfidence": true,
+      "wordRecall": 0,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "missing",
+        "designation": "missing",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [],
+      "values": {
+        "companyName": "",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-classic-shadow-p8",
+      "layout": "classic",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "bytes": 199924,
+      "status": 200,
+      "error": "",
+      "ms": 473.28633300000365,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 0.8333333333333334,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "close",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Crescent Pumps Corporati",
+        "contactName": "Imran Shaikh",
+        "mobile": "+919920318476",
+        "email": "imran.shaikh@crescentpumps.com",
+        "designation": "Business Development Executive",
+        "website": "https://www.crescentpumps.com",
+        "address": "Unit 14, Andheri Industrial Estate",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-classic-jpeg25-p9",
+      "layout": "classic",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "bytes": 23518,
+      "status": 200,
+      "error": "",
+      "ms": 412.4562090000036,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Mysore Precision Tools",
+        "contactName": "Lakshmi Rao",
+        "mobile": "+919886420157",
+        "email": "lakshmi.rao@mysoreprecision.com",
+        "designation": "Quality Assurance Lead",
+        "website": "https://Www.mysoreprecision.com",
+        "address": "61 Hebbal Industrial Area, Mysuru - 570016",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "570016"
+      }
+    },
+    {
+      "id": "ocr-banner-scan-p3",
+      "layout": "banner",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "bytes": 69449,
+      "status": 200,
+      "error": "",
+      "ms": 382.02291700000205,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Kerala Spice Exports",
+        "contactName": "Priyanka Nair",
+        "mobile": "+919946118820",
+        "email": "priyanka@keralaspice.net",
+        "designation": "Marketing Head",
+        "website": "https://www.keralaspice.net",
+        "address": "7th Floor, Marine Tower, MG Road, Kochi - 682011",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "682011"
+      }
+    },
+    {
+      "id": "ocr-banner-photo-p4",
+      "layout": "banner",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "bytes": 40176,
+      "status": 200,
+      "error": "",
+      "ms": 382.4406670000026,
+      "confidence": 91,
+      "lowConfidence": false,
+      "wordRecall": 0.9333333333333333,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "close",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [
+        "email"
+      ],
+      "values": {
+        "companyName": "Northline Automation Systems",
+        "contactName": "Arjun Kapoor",
+        "mobile": "+919811456702",
+        "email": "arjun.kapoor@northline.jo",
+        "designation": "Sales Director",
+        "website": "https://www.northline.io",
+        "address": "Sector 63, Block C, Noida - 201301",
+        "city": "Noida",
+        "state": "",
+        "country": "",
+        "pincode": "201301"
+      }
+    },
+    {
+      "id": "ocr-banner-lowres-p5",
+      "layout": "banner",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "bytes": 35307,
+      "status": 200,
+      "error": "",
+      "ms": 278.6232919999966,
+      "confidence": 84,
+      "lowConfidence": false,
+      "wordRecall": 0.9375,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "wrong",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [
+        "email"
+      ],
+      "values": {
+        "companyName": "Joshi Agro Industries",
+        "contactName": "Meera Joshi",
+        "mobile": "+919898765412",
+        "email": "joshi@joshiagro.com",
+        "designation": "Procurement Officer",
+        "website": "https://www.joshiagro.com",
+        "address": "Survey 88, Sachin GIDC, Surat - 394230",
+        "city": "Surat",
+        "state": "",
+        "country": "",
+        "pincode": "394230"
+      }
+    },
+    {
+      "id": "ocr-banner-blur-p6",
+      "layout": "banner",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "bytes": 132476,
+      "status": 200,
+      "error": "",
+      "ms": 415.74045900000056,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Deccan Robotics Pvt Ltd",
+        "contactName": "Karthik Reddy",
+        "mobile": "+919848033219",
+        "email": "karthik@deccanrobotics.ai",
+        "designation": "Chief Technology Officer",
+        "website": "https://www.deccanrobotics.ai",
+        "address": "Plot 5, HITEC City Phase 2, Hyderabad - 500081",
+        "city": "Hyderabad",
+        "state": "",
+        "country": "",
+        "pincode": "500081"
+      }
+    },
+    {
+      "id": "ocr-banner-rot8-p7",
+      "layout": "banner",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "bytes": 179920,
+      "status": 200,
+      "error": "",
+      "ms": 422.95966600000247,
+      "confidence": 64,
+      "lowConfidence": true,
+      "wordRecall": 0.6470588235294118,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "missing",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Gener) Manage",
+        "contactName": "Sneha Banerjee",
+        "mobile": "+919830512984",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "Eastern, Packaging Solutiong, 22 Park Street, 3rd Floor, Kolkatg - 700016",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "700016"
+      }
+    },
+    {
+      "id": "ocr-banner-skew-p8",
+      "layout": "banner",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "bytes": 179034,
+      "status": 200,
+      "error": "",
+      "ms": 486.6324999999997,
+      "confidence": 87,
+      "lowConfidence": false,
+      "wordRecall": 0.9444444444444444,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Crescent Pumps Corporation",
+        "contactName": "Imran Shaikh",
+        "mobile": "+919920318476",
+        "email": "",
+        "designation": "Business Development Executive",
+        "website": "https://www.crescentpumps.com",
+        "address": "Unit 14, Andheri Industrial Estate, Mumbai - 400093",
+        "city": "Mumbai",
+        "state": "",
+        "country": "",
+        "pincode": "400093"
+      }
+    },
+    {
+      "id": "ocr-banner-noise-p9",
+      "layout": "banner",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "bytes": 341054,
+      "status": 200,
+      "error": "",
+      "ms": 401.72087500000634,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Lakshmi Rao",
+        "contactName": "Mysore Precision Tools",
+        "mobile": "+919886420157",
+        "email": "lakshmi.rao@mysoreprecision.com",
+        "designation": "Quality Assurance Lead",
+        "website": "https://Www.mysoreprecision.com",
+        "address": "61 Hebbal Industrial Area, Mysuru - 570016",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "570016"
+      }
+    },
+    {
+      "id": "ocr-banner-dim-p0",
+      "layout": "banner",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "bytes": 62501,
+      "status": 200,
+      "error": "",
+      "ms": 214.84104100000695,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 0,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "missing",
+        "designation": "missing",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [],
+      "values": {
+        "companyName": "",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-banner-shadow-p1",
+      "layout": "banner",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "bytes": 200042,
+      "status": 200,
+      "error": "",
+      "ms": 429.1857500000042,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 0.47058823529411764,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "missing",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "wrong",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "website"
+      ],
+      "values": {
+        "companyName": "Ananya",
+        "contactName": "Coromandel \\",
+        "mobile": "+919840276651",
+        "email": "",
+        "designation": "",
+        "website": "https://www.co",
+        "address": "18 Industrial Estate Road, Gi",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-banner-jpeg25-p2",
+      "layout": "banner",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "bytes": 23384,
+      "status": 200,
+      "error": "",
+      "ms": 389.9284170000028,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Desai Fabrication Works",
+        "contactName": "Vikram Desai",
+        "mobile": "+919822043318",
+        "email": "vikram@desaifab.co.in",
+        "designation": "Managing Director",
+        "website": "https://www.desaifab.co.in",
+        "address": "Gat No 112, MIDC Bhosari, Pune - 411026",
+        "city": "Pune",
+        "state": "",
+        "country": "",
+        "pincode": "411026"
+      }
+    },
+    {
+      "id": "ocr-dark-scan-p6",
+      "layout": "dark",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "bytes": 83036,
+      "status": 200,
+      "error": "",
+      "ms": 597.5853750000024,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "DECCAN ROBOTICS PVT LTD",
+        "contactName": "Karthik Reddy",
+        "mobile": "+919848033219",
+        "email": "karthik@deccanrobotics.ai",
+        "designation": "Chief Technology Officer",
+        "website": "https://www.deccanrobotics.ai",
+        "address": "Plot 5, HITEC City Phase 2, Hyderabad - 500081",
+        "city": "Hyderabad",
+        "state": "",
+        "country": "",
+        "pincode": "500081"
+      }
+    },
+    {
+      "id": "ocr-dark-photo-p7",
+      "layout": "dark",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "bytes": 41113,
+      "status": 200,
+      "error": "",
+      "ms": 559.515625,
+      "confidence": 89,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "EASTERN PACKAGING SOLUTIONS",
+        "contactName": "Sneha Banerjee",
+        "mobile": "+919830512984",
+        "email": "sneha.b@easternpack.in",
+        "designation": "General Manager",
+        "website": "https://Www.easternpack.in",
+        "address": "22 Park Street, 3rd Floor, Kolkata - 700016",
+        "city": "Kolkata",
+        "state": "",
+        "country": "",
+        "pincode": "700016"
+      }
+    },
+    {
+      "id": "ocr-dark-lowres-p8",
+      "layout": "dark",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "bytes": 51846,
+      "status": 200,
+      "error": "",
+      "ms": 452.5625409999993,
+      "confidence": 91,
+      "lowConfidence": false,
+      "wordRecall": 0.9444444444444444,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Crescentpumps",
+        "contactName": "Imran Shaikh",
+        "mobile": "+919920318476",
+        "email": "imran.shaikh@crescentpumps.com",
+        "designation": "Business Development Executive",
+        "website": "https://www.crescentpumps.com",
+        "address": "Unit 14, Andheri Industrial Estate, Mumbai - 400093",
+        "city": "Mumbai",
+        "state": "",
+        "country": "",
+        "pincode": "400093"
+      }
+    },
+    {
+      "id": "ocr-dark-blur-p9",
+      "layout": "dark",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "bytes": 176556,
+      "status": 200,
+      "error": "",
+      "ms": 616.7741250000036,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Lakshmi Rao",
+        "contactName": "MYSORE PRECISION TOOLS",
+        "mobile": "+919886420157",
+        "email": "lakshmi.rao@mysoreprecision.com",
+        "designation": "Quality Assurance Lead",
+        "website": "https://www.mysoreprecision.com",
+        "address": "61 Hebbal Industrial Area, Mysuru - 570016",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "570016"
+      }
+    },
+    {
+      "id": "ocr-dark-rot8-p0",
+      "layout": "dark",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "bytes": 217209,
+      "status": 200,
+      "error": "",
+      "ms": 559.2755830000024,
+      "confidence": 65,
+      "lowConfidence": true,
+      "wordRecall": 0.7777777777777778,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "SUNRISE POLYMERs PvT LTD",
+        "contactName": "Rohan Mehta",
+        "mobile": "+919824512367",
+        "email": "",
+        "designation": "Purchase Manager",
+        "website": "",
+        "address": "Plot 42, GIbc Estate, Vatva, Abmedapgay - 382445",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "382445"
+      }
+    },
+    {
+      "id": "ocr-dark-skew-p1",
+      "layout": "dark",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "bytes": 207823,
+      "status": 200,
+      "error": "",
+      "ms": 617.7156249999971,
+      "confidence": 89,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "COROMANDEL VALVES LTD",
+        "contactName": "Ananya Iyer",
+        "mobile": "+919840276651",
+        "email": "ananya.iyer@coromandelvalves.com",
+        "designation": "Senior Engineer",
+        "website": "https://www.coromandelvalves.com",
+        "address": "18 Industrial Estate Road, Guindy, Chennai - 600032",
+        "city": "Chennai",
+        "state": "",
+        "country": "",
+        "pincode": "600032"
+      }
+    },
+    {
+      "id": "ocr-dark-noise-p2",
+      "layout": "dark",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "bytes": 385090,
+      "status": 200,
+      "error": "",
+      "ms": 525.5897499999992,
+      "confidence": 92,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "close",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "DESAI] FABRICATION WORKS",
+        "contactName": "Vikram Desai",
+        "mobile": "+919822043318",
+        "email": "vikram@desaifab.co.in",
+        "designation": "Managing Director",
+        "website": "https://www.desaifab.co.in",
+        "address": "Gat No 112, MIDC Bhosari, Pune - 411026",
+        "city": "Pune",
+        "state": "",
+        "country": "",
+        "pincode": "411026"
+      }
+    },
+    {
+      "id": "ocr-dark-dim-p3",
+      "layout": "dark",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "bytes": 68507,
+      "status": 200,
+      "error": "",
+      "ms": 216.47933299999568,
+      "confidence": 57,
+      "lowConfidence": true,
+      "wordRecall": 0,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "missing",
+        "designation": "missing",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [],
+      "values": {
+        "companyName": "",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-dark-shadow-p4",
+      "layout": "dark",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "bytes": 261593,
+      "status": 200,
+      "error": "",
+      "ms": 502.42862500000047,
+      "confidence": 93,
+      "lowConfidence": false,
+      "wordRecall": 0.9333333333333333,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "NORTHLINE AUTOMATION",
+        "contactName": "Arjun Kapoor",
+        "mobile": "+919811456702",
+        "email": "arjun.kapoor@northline.io",
+        "designation": "Sales Director",
+        "website": "https://www.northline.io",
+        "address": "Sector 63, Block C, Noida - 201301",
+        "city": "Noida",
+        "state": "",
+        "country": "",
+        "pincode": "201301"
+      }
+    },
+    {
+      "id": "ocr-dark-jpeg25-p5",
+      "layout": "dark",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "bytes": 24960,
+      "status": 200,
+      "error": "",
+      "ms": 602.9374169999937,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "JOSHI AGRO INDUSTRIES",
+        "contactName": "Meera Joshi",
+        "mobile": "+919898765412",
+        "email": "meera.joshi@joshiagro.com",
+        "designation": "Procurement Officer",
+        "website": "https://www.joshiagro.com",
+        "address": "Survey 88, Sachin GIDC, Surat - 394230",
+        "city": "Surat",
+        "state": "",
+        "country": "",
+        "pincode": "394230"
+      }
+    },
+    {
+      "id": "ocr-twocol-scan-p9",
+      "layout": "twocol",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "bytes": 80540,
+      "status": 200,
+      "error": "",
+      "ms": 366.658875000001,
+      "confidence": 90,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Tools",
+        "contactName": "ysore Precision Tel",
+        "mobile": "+919886420157",
+        "email": "lakshmi.rao@mysoreprecision.com",
+        "designation": "Quality Assurance Lead 61 Hebbal Industrial Area",
+        "website": "https://www.mysoreprecision.com",
+        "address": "Mysuru - 570016",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "570016"
+      }
+    },
+    {
+      "id": "ocr-twocol-photo-p0",
+      "layout": "twocol",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "bytes": 40439,
+      "status": 200,
+      "error": "",
+      "ms": 380.41849999999977,
+      "confidence": 84,
+      "lowConfidence": false,
+      "wordRecall": 0.8888888888888888,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "wrong",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "email"
+      ],
+      "values": {
+        "companyName": "td Email",
+        "contactName": "Sunrise Polymers Pvt Tel",
+        "mobile": "+919824512367",
+        "email": "mehta@sunrisepolymers.in",
+        "designation": "Purchase Manager",
+        "website": "https://www.sunrisepolymers.in",
+        "address": "Plot42 GIDC Estate, Vatva, Ahmedabad - 382445",
+        "city": "Ahmedabad",
+        "state": "",
+        "country": "",
+        "pincode": "382445"
+      }
+    },
+    {
+      "id": "ocr-twocol-lowres-p1",
+      "layout": "twocol",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "bytes": 45594,
+      "status": 200,
+      "error": "",
+      "ms": 276.0019160000011,
+      "confidence": 89,
+      "lowConfidence": false,
+      "wordRecall": 0.9411764705882353,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "wrong",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation",
+        "email"
+      ],
+      "values": {
+        "companyName": "Coromandel Valves Ltd Tol",
+        "contactName": "Ananya lyer ananya",
+        "mobile": "+919840276651",
+        "email": "iyer@coromandelvalves.com",
+        "designation": "Senior Engineer Web",
+        "website": "https://www.coromandelvalves.com",
+        "address": "18 Industrial Estate Road, Guindy, Chennai - 600032",
+        "city": "Chennai",
+        "state": "",
+        "country": "",
+        "pincode": "600032"
+      }
+    },
+    {
+      "id": "ocr-twocol-blur-p2",
+      "layout": "twocol",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "bytes": 152103,
+      "status": 200,
+      "error": "",
+      "ms": 327.56754199999705,
+      "confidence": 87,
+      "lowConfidence": false,
+      "wordRecall": 0.9411764705882353,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Desaifab",
+        "contactName": "sal Fabrication Tel",
+        "mobile": "+919822043318",
+        "email": "vikram@desaifab.co.in",
+        "designation": "Managing Director Pune - 411026",
+        "website": "https://www.desaifab.co.in",
+        "address": "Vikram Desai Gat No 112, MIDC Bhosari",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-twocol-rot8-p3",
+      "layout": "twocol",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "bytes": 195931,
+      "status": 200,
+      "error": "",
+      "ms": 415.8979169999948,
+      "confidence": 71,
+      "lowConfidence": true,
+      "wordRecall": 0.6666666666666666,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "missing",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Kerala Spice Exports Tel",
+        "contactName": "Emaijy- Pana @keratagpice ey",
+        "mobile": "+919946118820",
+        "email": "",
+        "designation": "Marketing Heaq 7th Floor, Marine Tower, MG Roagq",
+        "website": "",
+        "address": "Kochi - 682011",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "682011"
+      }
+    },
+    {
+      "id": "ocr-twocol-skew-p4",
+      "layout": "twocol",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "bytes": 179210,
+      "status": 200,
+      "error": "",
+      "ms": 429.320166000005,
+      "confidence": 77,
+      "lowConfidence": true,
+      "wordRecall": 0.8666666666666667,
+      "warnings": [
+        "email"
+      ],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "close",
+        "website": "wrong",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation",
+        "website"
+      ],
+      "values": {
+        "companyName": "Northline Automation Tel",
+        "contactName": "Systems oo Co",
+        "mobile": "+919811456702",
+        "email": "arjun.kapoor@northline. jo",
+        "designation": "Sales Director Noida - 201301",
+        "website": "https://www.northline. jo",
+        "address": "A rjun Kapoor Sector 63, Block C",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-twocol-noise-p5",
+      "layout": "twocol",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "bytes": 352948,
+      "status": 200,
+      "error": "",
+      "ms": 352.6177499999976,
+      "confidence": 88,
+      "lowConfidence": false,
+      "wordRecall": 0.9375,
+      "warnings": [
+        "mobile"
+      ],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "wrong",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Joshi Agro Industries Toh £",
+        "contactName": "Meera Joshi Web",
+        "mobile": "019898785412",
+        "email": "meera.joshi@joshiagro.com",
+        "designation": "Procurement Officer Survey 88, Sachin GIDC",
+        "website": "https://www.joshiagro.com",
+        "address": "Surat - 394230",
+        "city": "Surat",
+        "state": "",
+        "country": "",
+        "pincode": "394230"
+      }
+    },
+    {
+      "id": "ocr-twocol-dim-p6",
+      "layout": "twocol",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "bytes": 72086,
+      "status": 200,
+      "error": "",
+      "ms": 218.56429200000275,
+      "confidence": 41,
+      "lowConfidence": true,
+      "wordRecall": 0,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "missing",
+        "designation": "missing",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [],
+      "values": {
+        "companyName": "",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-twocol-shadow-p7",
+      "layout": "twocol",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "bytes": 349422,
+      "status": 200,
+      "error": "",
+      "ms": 230.65683400000125,
+      "confidence": 84,
+      "lowConfidence": false,
+      "wordRecall": 0.23529411764705882,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "wrong",
+        "designation": "close",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Sneha Banerjee 2",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "General Manager K",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-twocol-jpeg25-p8",
+      "layout": "twocol",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "bytes": 25149,
+      "status": 200,
+      "error": "",
+      "ms": 391.3287080000009,
+      "confidence": 85,
+      "lowConfidence": false,
+      "wordRecall": 0.9444444444444444,
+      "warnings": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "missing",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Corporation )",
+        "contactName": "Crescent Pumps Tel",
+        "mobile": "+919920318476",
+        "email": "imran.shaikh@crescentpumps.com",
+        "designation": "",
+        "website": "https://www.crescentpumps.com",
+        "address": "Business Development Unit 14, Andheri Industrial Estate, Exseulve Mumbai - 400093",
+        "city": "Mumbai",
+        "state": "",
+        "country": "",
+        "pincode": "400093"
+      }
+    },
+    {
+      "id": "ocr-smallprint-scan-p2",
+      "layout": "smallprint",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "bytes": 53364,
+      "status": 200,
+      "error": "",
+      "ms": 335.0856249999997,
+      "confidence": 92,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Desaifab",
+        "contactName": "Vikram Desai",
+        "mobile": "+919822043318",
+        "email": "vikram@desaifab.co.in",
+        "designation": "Managing Director, Desai Fabrication Works",
+        "website": "https://www.desaifab.co.in",
+        "address": "Gat No 112, MIDC Bhosari, Pune - 411026",
+        "city": "Pune",
+        "state": "",
+        "country": "",
+        "pincode": "411026"
+      }
+    },
+    {
+      "id": "ocr-smallprint-photo-p3",
+      "layout": "smallprint",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "bytes": 31234,
+      "status": 200,
+      "error": "",
+      "ms": 361.8995419999992,
+      "confidence": 89,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Keralaspice",
+        "contactName": "Priyanka Nair",
+        "mobile": "+919946118820",
+        "email": "priyanka@keralaspice.net",
+        "designation": "Marketing Head, Kerala Spice Exports",
+        "website": "https://www.keralaspice.net",
+        "address": "7th Floor, Marine Tower, MG Road, Kochi - 682011",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "682011"
+      }
+    },
+    {
+      "id": "ocr-smallprint-lowres-p4",
+      "layout": "smallprint",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "bytes": 23168,
+      "status": 200,
+      "error": "",
+      "ms": 238.41708300000028,
+      "confidence": 75,
+      "lowConfidence": true,
+      "wordRecall": 0.8666666666666667,
+      "warnings": [
+        "mobile"
+      ],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "wrong",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation",
+        "website"
+      ],
+      "values": {
+        "companyName": "arun kapoor@narthin fo",
+        "contactName": "Arjun Kapoor",
+        "mobile": "4919811456702",
+        "email": "",
+        "designation": "Sales Director, Northline Automation Systems",
+        "website": "https://wnwnorhine.io",
+        "address": "Sector 63, Block C, Noida - 201301",
+        "city": "Noida",
+        "state": "",
+        "country": "",
+        "pincode": "201301"
+      }
+    },
+    {
+      "id": "ocr-smallprint-blur-p5",
+      "layout": "smallprint",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "bytes": 77825,
+      "status": 200,
+      "error": "",
+      "ms": 341.14975000000413,
+      "confidence": 87,
+      "lowConfidence": false,
+      "wordRecall": 0.875,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "wrong",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation",
+        "email"
+      ],
+      "values": {
+        "companyName": "meera",
+        "contactName": "Meera Joshi",
+        "mobile": "+919898765412",
+        "email": "joshi@joshiagro.com",
+        "designation": "Procurement Officer, Joshi Agro Industries",
+        "website": "https://joshiagro.com",
+        "address": "Survey 88, Sachin GIDC, Surat - 394230",
+        "city": "Surat",
+        "state": "",
+        "country": "",
+        "pincode": "394230"
+      }
+    },
+    {
+      "id": "ocr-smallprint-rot8-p6",
+      "layout": "smallprint",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "bytes": 126752,
+      "status": 200,
+      "error": "",
+      "ms": 407.4615829999966,
+      "confidence": 66,
+      "lowConfidence": true,
+      "wordRecall": 0.7222222222222222,
+      "warnings": [],
+      "fields": {
+        "contactName": "close",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": ". rh @eccanropoys",
+        "contactName": "Karthijy Reddy",
+        "mobile": "+919848033219",
+        "email": "",
+        "designation": "Chief Technology Officer, Deccan Robotics Pvt Ltg",
+        "website": "",
+        "address": "Plot 5, HITEC City Phase 2, Hyderapaqg - 500081",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": "500081"
+      }
+    },
+    {
+      "id": "ocr-smallprint-skew-p7",
+      "layout": "smallprint",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "bytes": 114862,
+      "status": 200,
+      "error": "",
+      "ms": 405.40020899999945,
+      "confidence": 90,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Easternpack",
+        "contactName": "Sneha Banerjee",
+        "mobile": "+919830512984",
+        "email": "sneha.b@easternpack.in",
+        "designation": "General Manager, Eastern Packaging Solutions",
+        "website": "https://www.easternpack.in",
+        "address": "22 Park Street, 3rd Floor, Kolkata - 700016",
+        "city": "Kolkata",
+        "state": "",
+        "country": "",
+        "pincode": "700016"
+      }
+    },
+    {
+      "id": "ocr-smallprint-noise-p8",
+      "layout": "smallprint",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "bytes": 321385,
+      "status": 200,
+      "error": "",
+      "ms": 379.14450000000215,
+      "confidence": 88,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "missing",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName"
+      ],
+      "values": {
+        "companyName": "Business Development Executive, Crescent Pumps Corporation",
+        "contactName": "Imran Shaikh",
+        "mobile": "+919920318476",
+        "email": "imran.shaikh@crescentpumps.com",
+        "designation": "",
+        "website": "https://www.crescentpumps.com",
+        "address": "Unit 14, Andheri Industrial Estate, Mumbai - 400093",
+        "city": "Mumbai",
+        "state": "",
+        "country": "",
+        "pincode": "400093"
+      }
+    },
+    {
+      "id": "ocr-smallprint-dim-p9",
+      "layout": "smallprint",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "bytes": 47952,
+      "status": 200,
+      "error": "",
+      "ms": 211.92704200000298,
+      "confidence": 68,
+      "lowConfidence": true,
+      "wordRecall": 0,
+      "warnings": [],
+      "fields": {
+        "contactName": "missing",
+        "companyName": "missing",
+        "designation": "missing",
+        "mobile": "missing",
+        "email": "missing",
+        "website": "missing",
+        "city": "missing",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [],
+      "values": {
+        "companyName": "",
+        "contactName": "",
+        "mobile": "",
+        "email": "",
+        "designation": "",
+        "website": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-smallprint-shadow-p0",
+      "layout": "smallprint",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "bytes": 166243,
+      "status": 200,
+      "error": "",
+      "ms": 347.73662499999773,
+      "confidence": 88,
+      "lowConfidence": false,
+      "wordRecall": 0.8333333333333334,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "missing",
+        "website": "wrong",
+        "city": "correct",
+        "pincode": "missing"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "companyName",
+        "designation",
+        "website"
+      ],
+      "values": {
+        "companyName": "hta@sunrisepolym",
+        "contactName": "Rohan Mehta",
+        "mobile": "+919824512367",
+        "email": "",
+        "designation": "Purchase Manager, Sunrise Polymers Pvt Lt",
+        "website": "https://rohan.me",
+        "address": "Plot 42, GIDC Estate, Vatva, Ahmedabad - 382",
+        "city": "Ahmedabad",
+        "state": "",
+        "country": "",
+        "pincode": ""
+      }
+    },
+    {
+      "id": "ocr-smallprint-jpeg25-p1",
+      "layout": "smallprint",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "bytes": 16378,
+      "status": 200,
+      "error": "",
+      "ms": 348.18333300000086,
+      "confidence": 91,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "close",
+        "companyName": "wrong",
+        "designation": "wrong",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "designation"
+      ],
+      "values": {
+        "companyName": "Coromandelvalves",
+        "contactName": "Ananya lyer",
+        "mobile": "+919840276651",
+        "email": "ananya.iyer@coromandelvalves.com",
+        "designation": "Senior Engineer, Coromandel Valves Ltd",
+        "website": "https://www.coromandelvalves.com",
+        "address": "18 Industrial Estate Road, Guindy, Chennai - 600032",
+        "city": "Chennai",
+        "state": "",
+        "country": "",
+        "pincode": "600032"
+      }
+    },
+    {
+      "id": "ocr-classic-photo12mp-p4",
+      "layout": "classic",
+      "condition": "photo12mp",
+      "conditionDesc": "12 MP phone photo of the card",
+      "bytes": 212003,
+      "status": 200,
+      "error": "",
+      "ms": 972.099166,
+      "confidence": 94,
+      "lowConfidence": false,
+      "wordRecall": 1,
+      "warnings": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct",
+        "city": "correct",
+        "pincode": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": [],
+      "values": {
+        "companyName": "Northline Automation Systems",
+        "contactName": "Arjun Kapoor",
+        "mobile": "+919811456702",
+        "email": "arjun.kapoor@northline.io",
+        "designation": "Sales Director",
+        "website": "https://www.northline.io",
+        "address": "Sector 63, Block C, Noida - 201301",
+        "city": "Noida",
+        "state": "",
+        "country": "",
+        "pincode": "201301"
+      }
+    }
+  ],
+  "ocrConcurrency": {
+    "file": "ocr/ocr-classic-photo-p1.jpg",
+    "singleMs": 380.05625000000146,
+    "parallel": 4,
+    "wallMs": 457.43525000000227,
+    "eachMs": [
+      457,
+      455,
+      457,
+      455
+    ],
+    "allOk": true,
+    "rssPeakMb": 297
+  },
+  "e2e": [
+    {
+      "id": "qr-vcard-clean-p0",
+      "kind": "qr",
+      "reachedReview": true,
+      "ms": 246,
+      "method": "QR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    },
+    {
+      "id": "qr-vcard-small-p1",
+      "kind": "qr",
+      "reachedReview": true,
+      "ms": 200,
+      "method": "QR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    },
+    {
+      "id": "qr-vcard-photo12mp-p4",
+      "kind": "qr",
+      "reachedReview": true,
+      "ms": 399,
+      "method": "QR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    },
+    {
+      "id": "qr-mecard-blur2-p5",
+      "kind": "qr",
+      "reachedReview": true,
+      "ms": 224,
+      "method": "QR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    },
+    {
+      "id": "ocr-classic-scan-p0",
+      "kind": "ocr",
+      "reachedReview": true,
+      "ms": 1146,
+      "method": "OCR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    },
+    {
+      "id": "ocr-twocol-photo-p0",
+      "kind": "ocr",
+      "reachedReview": true,
+      "ms": 1498,
+      "method": "OCR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "wrong",
+        "companyName": "wrong",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "wrong",
+        "website": "correct"
+      },
+      "leadReady": false,
+      "silentErrors": [
+        "contactName",
+        "companyName",
+        "email"
+      ]
+    },
+    {
+      "id": "ocr-classic-photo12mp-p4",
+      "kind": "ocr",
+      "reachedReview": true,
+      "ms": 4224,
+      "method": "OCR",
+      "pageErrors": [],
+      "fields": {
+        "contactName": "correct",
+        "companyName": "correct",
+        "designation": "correct",
+        "mobile": "correct",
+        "email": "correct",
+        "website": "correct"
+      },
+      "leadReady": true,
+      "silentErrors": []
+    }
+  ],
+  "serverRss": {
+    "beforeMb": 88,
+    "peakMb": 245
+  },
+  "summary": {
+    "qr": {
+      "images": 41,
+      "decoded": 39,
+      "decodeRate": 95.1,
+      "decodedExact": 39,
+      "decodeMsDesktop": {
+        "n": 39,
+        "min": 5,
+        "median": 15,
+        "p90": 64,
+        "max": 78,
+        "mean": 23
+      },
+      "decodeMsPhone": {
+        "n": 39,
+        "min": 10,
+        "median": 68,
+        "p90": 146,
+        "max": 230,
+        "mean": 75
+      },
+      "failMsPhone": {
+        "n": 2,
+        "min": 140,
+        "median": 154,
+        "p90": 154,
+        "max": 154,
+        "mean": 147
+      },
+      "parseMs": {
+        "n": 34,
+        "min": 2,
+        "median": 3,
+        "p90": 3,
+        "max": 4,
+        "mean": 3
+      },
+      "crawlMs": {
+        "n": 5,
+        "min": 1142,
+        "median": 1317,
+        "p90": 1742,
+        "max": 1742,
+        "mean": 1366
+      }
+    },
+    "qrByCondition": {
+      "clean": {
+        "n": 7,
+        "decoded": 7,
+        "desc": "Sharp, straight, well lit"
+      },
+      "small": {
+        "n": 7,
+        "decoded": 7,
+        "desc": "Far away: 3 px per module"
+      },
+      "tiny": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Very far: 2 px per module"
+      },
+      "rot20": {
+        "n": 5,
+        "decoded": 5,
+        "desc": "Tilted 20 degrees"
+      },
+      "rot45": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Tilted 45 degrees"
+      },
+      "skew": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Held at an angle (perspective skew)"
+      },
+      "blur2": {
+        "n": 5,
+        "decoded": 5,
+        "desc": "Out of focus (2 px blur)"
+      },
+      "blur4": {
+        "n": 1,
+        "decoded": 0,
+        "desc": "Badly out of focus (4 px blur)"
+      },
+      "noise": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Dim hall, grainy sensor"
+      },
+      "lowcontrast": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Washed out, low contrast"
+      },
+      "shadow": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Hand shadow across half the code"
+      },
+      "glare": {
+        "n": 3,
+        "decoded": 2,
+        "desc": "Glare spot on a glossy badge"
+      },
+      "inverted": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "White code on a dark badge"
+      },
+      "jpeg20": {
+        "n": 1,
+        "decoded": 1,
+        "desc": "Heavy JPEG compression"
+      },
+      "photo12mp": {
+        "n": 5,
+        "decoded": 5,
+        "desc": "Code small in a 12 MP phone photo"
+      }
+    },
+    "qrByFormat": {
+      "vcard": {
+        "decoded": 19,
+        "fieldAccuracy": 100,
+        "leadReady": 19,
+        "perField": {
+          "contactName": {
+            "correct": 19,
+            "n": 19
+          },
+          "companyName": {
+            "correct": 19,
+            "n": 19
+          },
+          "designation": {
+            "correct": 19,
+            "n": 19
+          },
+          "mobile": {
+            "correct": 19,
+            "n": 19
+          },
+          "email": {
+            "correct": 19,
+            "n": 19
+          },
+          "website": {
+            "correct": 19,
+            "n": 19
+          },
+          "city": {
+            "correct": 19,
+            "n": 19
+          },
+          "pincode": {
+            "correct": 19,
+            "n": 19
+          }
+        },
+        "crawled": 0
+      },
+      "mecard": {
+        "decoded": 5,
+        "fieldAccuracy": 100,
+        "leadReady": 5,
+        "perField": {
+          "contactName": {
+            "correct": 5,
+            "n": 5
+          },
+          "companyName": {
+            "correct": 5,
+            "n": 5
+          },
+          "designation": {
+            "correct": 5,
+            "n": 5
+          },
+          "mobile": {
+            "correct": 5,
+            "n": 5
+          },
+          "email": {
+            "correct": 5,
+            "n": 5
+          },
+          "website": {
+            "correct": 5,
+            "n": 5
+          },
+          "city": {
+            "correct": 5,
+            "n": 5
+          },
+          "pincode": {
+            "correct": 5,
+            "n": 5
+          }
+        },
+        "crawled": 0
+      },
+      "json": {
+        "decoded": 5,
+        "fieldAccuracy": 100,
+        "leadReady": 5,
+        "perField": {
+          "contactName": {
+            "correct": 5,
+            "n": 5
+          },
+          "companyName": {
+            "correct": 5,
+            "n": 5
+          },
+          "designation": {
+            "correct": 5,
+            "n": 5
+          },
+          "mobile": {
+            "correct": 5,
+            "n": 5
+          },
+          "email": {
+            "correct": 5,
+            "n": 5
+          },
+          "website": {
+            "correct": 5,
+            "n": 5
+          },
+          "city": {
+            "correct": 5,
+            "n": 5
+          },
+          "pincode": {
+            "correct": 5,
+            "n": 5
+          }
+        },
+        "crawled": 0
+      },
+      "labelled": {
+        "decoded": 5,
+        "fieldAccuracy": 100,
+        "leadReady": 5,
+        "perField": {
+          "contactName": {
+            "correct": 5,
+            "n": 5
+          },
+          "companyName": {
+            "correct": 5,
+            "n": 5
+          },
+          "designation": {
+            "correct": 5,
+            "n": 5
+          },
+          "mobile": {
+            "correct": 5,
+            "n": 5
+          },
+          "email": {
+            "correct": 5,
+            "n": 5
+          },
+          "website": {
+            "correct": 5,
+            "n": 5
+          },
+          "pincode": {
+            "correct": 5,
+            "n": 5
+          }
+        },
+        "crawled": 0
+      },
+      "whatsapp": {
+        "decoded": 5,
+        "fieldAccuracy": 100,
+        "leadReady": 5,
+        "perField": {
+          "mobile": {
+            "correct": 5,
+            "n": 5
+          }
+        },
+        "crawled": 5
+      }
+    },
+    "ocr": {
+      "images": 51,
+      "ok": 51,
+      "leadReady": 18,
+      "leadReadyRate": 35.3,
+      "fieldAccuracy": 64.7,
+      "perField": {
+        "contactName": {
+          "correct": 31,
+          "close": 3,
+          "wrong": 11,
+          "missing": 6
+        },
+        "companyName": {
+          "correct": 19,
+          "close": 3,
+          "wrong": 24,
+          "missing": 5
+        },
+        "designation": {
+          "correct": 27,
+          "close": 1,
+          "wrong": 14,
+          "missing": 9
+        },
+        "mobile": {
+          "correct": 44,
+          "close": 0,
+          "wrong": 1,
+          "missing": 6
+        },
+        "email": {
+          "correct": 29,
+          "close": 3,
+          "wrong": 4,
+          "missing": 15
+        },
+        "website": {
+          "correct": 36,
+          "close": 0,
+          "wrong": 4,
+          "missing": 11
+        },
+        "city": {
+          "correct": 38,
+          "close": 0,
+          "wrong": 0,
+          "missing": 13
+        },
+        "pincode": {
+          "correct": 40,
+          "close": 0,
+          "wrong": 0,
+          "missing": 11
+        }
+      },
+      "silentErrorCards": 31,
+      "silentErrorsTotal": 66,
+      "lowConfidenceFlagged": 11,
+      "lowConfidenceButLeadReady": 1,
+      "highConfidenceButWrong": 25,
+      "wordRecall": 81.8,
+      "ms": {
+        "n": 51,
+        "min": 212,
+        "median": 391,
+        "p90": 560,
+        "max": 972,
+        "mean": 408
+      }
+    },
+    "ocrByCondition": {
+      "scan": {
+        "n": 5,
+        "leadReady": 3,
+        "desc": "Flat scan, 1050 px wide (300 dpi)",
+        "medianMs": 382,
+        "meanConfidence": 93,
+        "wordRecall": 100
+      },
+      "photo": {
+        "n": 5,
+        "leadReady": 2,
+        "desc": "Phone photo on a table, slight tilt",
+        "medianMs": 380,
+        "meanConfidence": 88,
+        "wordRecall": 96
+      },
+      "lowres": {
+        "n": 5,
+        "leadReady": 2,
+        "desc": "Low resolution, 500 px wide",
+        "medianMs": 276,
+        "meanConfidence": 85,
+        "wordRecall": 93
+      },
+      "blur": {
+        "n": 5,
+        "leadReady": 2,
+        "desc": "Out of focus (1.5 px blur)",
+        "medianMs": 397,
+        "meanConfidence": 90,
+        "wordRecall": 95
+      },
+      "rot8": {
+        "n": 5,
+        "leadReady": 1,
+        "desc": "Tilted 8 degrees",
+        "medianMs": 423,
+        "meanConfidence": 67,
+        "wordRecall": 71
+      },
+      "skew": {
+        "n": 5,
+        "leadReady": 3,
+        "desc": "Held at an angle (perspective skew)",
+        "medianMs": 487,
+        "meanConfidence": 85,
+        "wordRecall": 95
+      },
+      "noise": {
+        "n": 5,
+        "leadReady": 1,
+        "desc": "Dim hall, grainy sensor",
+        "medianMs": 385,
+        "meanConfidence": 91,
+        "wordRecall": 99
+      },
+      "dim": {
+        "n": 5,
+        "leadReady": 0,
+        "desc": "Poor lighting, low contrast",
+        "medianMs": 216,
+        "meanConfidence": 68,
+        "wordRecall": 0
+      },
+      "shadow": {
+        "n": 5,
+        "leadReady": 0,
+        "desc": "Shadow across half the card",
+        "medianMs": 429,
+        "meanConfidence": 90,
+        "wordRecall": 66
+      },
+      "jpeg25": {
+        "n": 5,
+        "leadReady": 3,
+        "desc": "Heavy JPEG compression",
+        "medianMs": 391,
+        "meanConfidence": 91,
+        "wordRecall": 99
+      },
+      "photo12mp": {
+        "n": 1,
+        "leadReady": 1,
+        "desc": "12 MP phone photo of the card",
+        "medianMs": 972,
+        "meanConfidence": 94,
+        "wordRecall": 100
+      }
+    },
+    "ocrByLayout": {
+      "classic": {
+        "n": 11,
+        "leadReady": 7,
+        "wordRecall": 85
+      },
+      "banner": {
+        "n": 10,
+        "leadReady": 6,
+        "wordRecall": 79
+      },
+      "dark": {
+        "n": 10,
+        "leadReady": 5,
+        "wordRecall": 87
+      },
+      "twocol": {
+        "n": 10,
+        "leadReady": 0,
+        "wordRecall": 74
+      },
+      "smallprint": {
+        "n": 10,
+        "leadReady": 0,
+        "wordRecall": 83
+      }
+    }
+  }
+}

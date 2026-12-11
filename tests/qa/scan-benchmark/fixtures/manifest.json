@@ -1,0 +1,1235 @@
+{
+  "qr": [
+    {
+      "id": "qr-vcard-clean-p0",
+      "file": "qr/qr-vcard-clean-p0.png",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 0,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Mehta;Rohan;;;\nFN:Rohan Mehta\nORG:Sunrise Polymers Pvt Ltd\nTITLE:Purchase Manager\nTEL;TYPE=CELL:+919824512367\nEMAIL:rohan.mehta@sunrisepolymers.in\nURL:https://www.sunrisepolymers.in\nADR;TYPE=WORK:;;Plot 42\\, GIDC Estate\\, Vatva;Ahmedabad;Gujarat;382445;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-small-p1",
+      "file": "qr/qr-vcard-small-p1.png",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 1,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Iyer;Ananya;;;\nFN:Ananya Iyer\nORG:Coromandel Valves Ltd\nTITLE:Senior Engineer\nTEL;TYPE=CELL:+919840276651\nEMAIL:ananya.iyer@coromandelvalves.com\nURL:https://www.coromandelvalves.com\nADR;TYPE=WORK:;;18 Industrial Estate Road\\, Guindy;Chennai;Tamil Nadu;600032;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-tiny-p2",
+      "file": "qr/qr-vcard-tiny-p2.png",
+      "format": "vcard",
+      "condition": "tiny",
+      "conditionDesc": "Very far: 2 px per module",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 2,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Desai;Vikram;;;\nFN:Vikram Desai\nORG:Desai Fabrication Works\nTITLE:Managing Director\nTEL;TYPE=CELL:+919822043318\nEMAIL:vikram@desaifab.co.in\nURL:https://www.desaifab.co.in\nADR;TYPE=WORK:;;Gat No 112\\, MIDC Bhosari;Pune;Maharashtra;411026;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-rot20-p3",
+      "file": "qr/qr-vcard-rot20-p3.png",
+      "format": "vcard",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 3,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Nair;Priyanka;;;\nFN:Priyanka Nair\nORG:Kerala Spice Exports\nTITLE:Marketing Head\nTEL;TYPE=CELL:+919946118820\nEMAIL:priyanka@keralaspice.net\nURL:https://www.keralaspice.net\nADR;TYPE=WORK:;;7th Floor\\, Marine Tower\\, MG Road;Kochi;Kerala;682011;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-rot45-p4",
+      "file": "qr/qr-vcard-rot45-p4.png",
+      "format": "vcard",
+      "condition": "rot45",
+      "conditionDesc": "Tilted 45 degrees",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 4,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Kapoor;Arjun;;;\nFN:Arjun Kapoor\nORG:Northline Automation Systems\nTITLE:Sales Director\nTEL;TYPE=CELL:+919811456702\nEMAIL:arjun.kapoor@northline.io\nURL:https://www.northline.io\nADR;TYPE=WORK:;;Sector 63\\, Block C;Noida;Uttar Pradesh;201301;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-skew-p5",
+      "file": "qr/qr-vcard-skew-p5.png",
+      "format": "vcard",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 5,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Joshi;Meera;;;\nFN:Meera Joshi\nORG:Joshi Agro Industries\nTITLE:Procurement Officer\nTEL;TYPE=CELL:+919898765412\nEMAIL:meera.joshi@joshiagro.com\nURL:https://www.joshiagro.com\nADR;TYPE=WORK:;;Survey 88\\, Sachin GIDC;Surat;Gujarat;394230;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-blur2-p6",
+      "file": "qr/qr-vcard-blur2-p6.png",
+      "format": "vcard",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 6,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Reddy;Karthik;;;\nFN:Karthik Reddy\nORG:Deccan Robotics Pvt Ltd\nTITLE:Chief Technology Officer\nTEL;TYPE=CELL:+919848033219\nEMAIL:karthik@deccanrobotics.ai\nURL:https://www.deccanrobotics.ai\nADR;TYPE=WORK:;;Plot 5\\, HITEC City Phase 2;Hyderabad;Telangana;500081;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-blur4-p7",
+      "file": "qr/qr-vcard-blur4-p7.png",
+      "format": "vcard",
+      "condition": "blur4",
+      "conditionDesc": "Badly out of focus (4 px blur)",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 7,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Banerjee;Sneha;;;\nFN:Sneha Banerjee\nORG:Eastern Packaging Solutions\nTITLE:General Manager\nTEL;TYPE=CELL:+919830512984\nEMAIL:sneha.b@easternpack.in\nURL:https://www.easternpack.in\nADR;TYPE=WORK:;;22 Park Street\\, 3rd Floor;Kolkata;West Bengal;700016;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-noise-p8",
+      "file": "qr/qr-vcard-noise-p8.png",
+      "format": "vcard",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-lowcontrast-p9",
+      "file": "qr/qr-vcard-lowcontrast-p9.png",
+      "format": "vcard",
+      "condition": "lowcontrast",
+      "conditionDesc": "Washed out, low contrast",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 9,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Rao;Lakshmi;;;\nFN:Lakshmi Rao\nORG:Mysore Precision Tools\nTITLE:Quality Assurance Lead\nTEL;TYPE=CELL:+919886420157\nEMAIL:lakshmi.rao@mysoreprecision.com\nURL:https://www.mysoreprecision.com\nADR;TYPE=WORK:;;61 Hebbal Industrial Area;Mysuru;Karnataka;570016;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-shadow-p0",
+      "file": "qr/qr-vcard-shadow-p0.png",
+      "format": "vcard",
+      "condition": "shadow",
+      "conditionDesc": "Hand shadow across half the code",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 0,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Mehta;Rohan;;;\nFN:Rohan Mehta\nORG:Sunrise Polymers Pvt Ltd\nTITLE:Purchase Manager\nTEL;TYPE=CELL:+919824512367\nEMAIL:rohan.mehta@sunrisepolymers.in\nURL:https://www.sunrisepolymers.in\nADR;TYPE=WORK:;;Plot 42\\, GIDC Estate\\, Vatva;Ahmedabad;Gujarat;382445;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-glare-p1",
+      "file": "qr/qr-vcard-glare-p1.png",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 1,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Iyer;Ananya;;;\nFN:Ananya Iyer\nORG:Coromandel Valves Ltd\nTITLE:Senior Engineer\nTEL;TYPE=CELL:+919840276651\nEMAIL:ananya.iyer@coromandelvalves.com\nURL:https://www.coromandelvalves.com\nADR;TYPE=WORK:;;18 Industrial Estate Road\\, Guindy;Chennai;Tamil Nadu;600032;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-inverted-p2",
+      "file": "qr/qr-vcard-inverted-p2.png",
+      "format": "vcard",
+      "condition": "inverted",
+      "conditionDesc": "White code on a dark badge",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 2,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Desai;Vikram;;;\nFN:Vikram Desai\nORG:Desai Fabrication Works\nTITLE:Managing Director\nTEL;TYPE=CELL:+919822043318\nEMAIL:vikram@desaifab.co.in\nURL:https://www.desaifab.co.in\nADR;TYPE=WORK:;;Gat No 112\\, MIDC Bhosari;Pune;Maharashtra;411026;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-jpeg20-p3",
+      "file": "qr/qr-vcard-jpeg20-p3.jpg",
+      "format": "vcard",
+      "condition": "jpeg20",
+      "conditionDesc": "Heavy JPEG compression",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 3,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Nair;Priyanka;;;\nFN:Priyanka Nair\nORG:Kerala Spice Exports\nTITLE:Marketing Head\nTEL;TYPE=CELL:+919946118820\nEMAIL:priyanka@keralaspice.net\nURL:https://www.keralaspice.net\nADR;TYPE=WORK:;;7th Floor\\, Marine Tower\\, MG Road;Kochi;Kerala;682011;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-photo12mp-p4",
+      "file": "qr/qr-vcard-photo12mp-p4.jpg",
+      "format": "vcard",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 4,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Kapoor;Arjun;;;\nFN:Arjun Kapoor\nORG:Northline Automation Systems\nTITLE:Sales Director\nTEL;TYPE=CELL:+919811456702\nEMAIL:arjun.kapoor@northline.io\nURL:https://www.northline.io\nADR;TYPE=WORK:;;Sector 63\\, Block C;Noida;Uttar Pradesh;201301;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-mecard-clean-p5",
+      "file": "qr/qr-mecard-clean-p5.png",
+      "format": "mecard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 10,
+      "person": 5,
+      "payload": "MECARD:N:Meera Joshi;ORG:Joshi Agro Industries;TEL:+919898765412;EMAIL:meera.joshi@joshiagro.com;URL:https://www.joshiagro.com;ADR:Survey 88, Sachin GIDC, Surat, Gujarat 394230;NOTE:Procurement Officer;;",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-mecard-small-p5",
+      "file": "qr/qr-mecard-small-p5.png",
+      "format": "mecard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 10,
+      "person": 5,
+      "payload": "MECARD:N:Meera Joshi;ORG:Joshi Agro Industries;TEL:+919898765412;EMAIL:meera.joshi@joshiagro.com;URL:https://www.joshiagro.com;ADR:Survey 88, Sachin GIDC, Surat, Gujarat 394230;NOTE:Procurement Officer;;",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-mecard-blur2-p5",
+      "file": "qr/qr-mecard-blur2-p5.png",
+      "format": "mecard",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 10,
+      "person": 5,
+      "payload": "MECARD:N:Meera Joshi;ORG:Joshi Agro Industries;TEL:+919898765412;EMAIL:meera.joshi@joshiagro.com;URL:https://www.joshiagro.com;ADR:Survey 88, Sachin GIDC, Surat, Gujarat 394230;NOTE:Procurement Officer;;",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-mecard-rot20-p5",
+      "file": "qr/qr-mecard-rot20-p5.png",
+      "format": "mecard",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 10,
+      "person": 5,
+      "payload": "MECARD:N:Meera Joshi;ORG:Joshi Agro Industries;TEL:+919898765412;EMAIL:meera.joshi@joshiagro.com;URL:https://www.joshiagro.com;ADR:Survey 88, Sachin GIDC, Surat, Gujarat 394230;NOTE:Procurement Officer;;",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-mecard-photo12mp-p9",
+      "file": "qr/qr-mecard-photo12mp-p9.jpg",
+      "format": "mecard",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 11,
+      "person": 9,
+      "payload": "MECARD:N:Lakshmi Rao;ORG:Mysore Precision Tools;TEL:+919886420157;EMAIL:lakshmi.rao@mysoreprecision.com;URL:https://www.mysoreprecision.com;ADR:61 Hebbal Industrial Area, Mysuru, Karnataka 570016;NOTE:Quality Assurance Lead;;",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-json-clean-p8",
+      "file": "qr/qr-json-clean-p8.png",
+      "format": "json",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 8,
+      "payload": "{\"name\":\"Imran Shaikh\",\"company\":\"Crescent Pumps Corporation\",\"title\":\"Business Development Executive\",\"mobile\":\"+919920318476\",\"email\":\"imran.shaikh@crescentpumps.com\",\"website\":\"www.crescentpumps.com\",\"address\":\"Unit 14, Andheri Industrial Estate, Mumbai\",\"city\":\"Mumbai\",\"state\":\"Maharashtra\",\"pincode\":\"400093\"}",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-json-small-p8",
+      "file": "qr/qr-json-small-p8.png",
+      "format": "json",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 8,
+      "payload": "{\"name\":\"Imran Shaikh\",\"company\":\"Crescent Pumps Corporation\",\"title\":\"Business Development Executive\",\"mobile\":\"+919920318476\",\"email\":\"imran.shaikh@crescentpumps.com\",\"website\":\"www.crescentpumps.com\",\"address\":\"Unit 14, Andheri Industrial Estate, Mumbai\",\"city\":\"Mumbai\",\"state\":\"Maharashtra\",\"pincode\":\"400093\"}",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-json-blur2-p8",
+      "file": "qr/qr-json-blur2-p8.png",
+      "format": "json",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 8,
+      "payload": "{\"name\":\"Imran Shaikh\",\"company\":\"Crescent Pumps Corporation\",\"title\":\"Business Development Executive\",\"mobile\":\"+919920318476\",\"email\":\"imran.shaikh@crescentpumps.com\",\"website\":\"www.crescentpumps.com\",\"address\":\"Unit 14, Andheri Industrial Estate, Mumbai\",\"city\":\"Mumbai\",\"state\":\"Maharashtra\",\"pincode\":\"400093\"}",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-json-rot20-p8",
+      "file": "qr/qr-json-rot20-p8.png",
+      "format": "json",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 13,
+      "person": 8,
+      "payload": "{\"name\":\"Imran Shaikh\",\"company\":\"Crescent Pumps Corporation\",\"title\":\"Business Development Executive\",\"mobile\":\"+919920318476\",\"email\":\"imran.shaikh@crescentpumps.com\",\"website\":\"www.crescentpumps.com\",\"address\":\"Unit 14, Andheri Industrial Estate, Mumbai\",\"city\":\"Mumbai\",\"state\":\"Maharashtra\",\"pincode\":\"400093\"}",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-json-photo12mp-p2",
+      "file": "qr/qr-json-photo12mp-p2.jpg",
+      "format": "json",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 12,
+      "person": 2,
+      "payload": "{\"name\":\"Vikram Desai\",\"company\":\"Desai Fabrication Works\",\"title\":\"Managing Director\",\"mobile\":\"+919822043318\",\"email\":\"vikram@desaifab.co.in\",\"website\":\"www.desaifab.co.in\",\"address\":\"Gat No 112, MIDC Bhosari, Pune\",\"city\":\"Pune\",\"state\":\"Maharashtra\",\"pincode\":\"411026\"}",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-labelled-clean-p1",
+      "file": "qr/qr-labelled-clean-p1.png",
+      "format": "labelled",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 11,
+      "person": 1,
+      "payload": "Name: Ananya Iyer\nCompany: Coromandel Valves Ltd\nDesignation: Senior Engineer\nMobile: +91 98402 76651\nEmail: ananya.iyer@coromandelvalves.com\nWebsite: www.coromandelvalves.com\nAddress: 18 Industrial Estate Road, Guindy, Chennai 600032",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-labelled-small-p1",
+      "file": "qr/qr-labelled-small-p1.png",
+      "format": "labelled",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 11,
+      "person": 1,
+      "payload": "Name: Ananya Iyer\nCompany: Coromandel Valves Ltd\nDesignation: Senior Engineer\nMobile: +91 98402 76651\nEmail: ananya.iyer@coromandelvalves.com\nWebsite: www.coromandelvalves.com\nAddress: 18 Industrial Estate Road, Guindy, Chennai 600032",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-labelled-blur2-p1",
+      "file": "qr/qr-labelled-blur2-p1.png",
+      "format": "labelled",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 11,
+      "person": 1,
+      "payload": "Name: Ananya Iyer\nCompany: Coromandel Valves Ltd\nDesignation: Senior Engineer\nMobile: +91 98402 76651\nEmail: ananya.iyer@coromandelvalves.com\nWebsite: www.coromandelvalves.com\nAddress: 18 Industrial Estate Road, Guindy, Chennai 600032",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-labelled-rot20-p1",
+      "file": "qr/qr-labelled-rot20-p1.png",
+      "format": "labelled",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 11,
+      "person": 1,
+      "payload": "Name: Ananya Iyer\nCompany: Coromandel Valves Ltd\nDesignation: Senior Engineer\nMobile: +91 98402 76651\nEmail: ananya.iyer@coromandelvalves.com\nWebsite: www.coromandelvalves.com\nAddress: 18 Industrial Estate Road, Guindy, Chennai 600032",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-labelled-photo12mp-p5",
+      "file": "qr/qr-labelled-photo12mp-p5.jpg",
+      "format": "labelled",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 10,
+      "person": 5,
+      "payload": "Name: Meera Joshi\nCompany: Joshi Agro Industries\nDesignation: Procurement Officer\nMobile: +91 98987 65412\nEmail: meera.joshi@joshiagro.com\nWebsite: www.joshiagro.com\nAddress: Survey 88, Sachin GIDC, Surat 394230",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-whatsapp-clean-p4",
+      "file": "qr/qr-whatsapp-clean-p4.png",
+      "format": "whatsapp",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "M",
+      "qrVersion": 2,
+      "person": 4,
+      "payload": "https://wa.me/919811456702",
+      "fieldsCarried": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "qr-whatsapp-small-p4",
+      "file": "qr/qr-whatsapp-small-p4.png",
+      "format": "whatsapp",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "M",
+      "qrVersion": 2,
+      "person": 4,
+      "payload": "https://wa.me/919811456702",
+      "fieldsCarried": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "qr-whatsapp-blur2-p4",
+      "file": "qr/qr-whatsapp-blur2-p4.png",
+      "format": "whatsapp",
+      "condition": "blur2",
+      "conditionDesc": "Out of focus (2 px blur)",
+      "ecc": "M",
+      "qrVersion": 2,
+      "person": 4,
+      "payload": "https://wa.me/919811456702",
+      "fieldsCarried": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "qr-whatsapp-rot20-p4",
+      "file": "qr/qr-whatsapp-rot20-p4.png",
+      "format": "whatsapp",
+      "condition": "rot20",
+      "conditionDesc": "Tilted 20 degrees",
+      "ecc": "M",
+      "qrVersion": 2,
+      "person": 4,
+      "payload": "https://wa.me/919811456702",
+      "fieldsCarried": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "qr-whatsapp-photo12mp-p8",
+      "file": "qr/qr-whatsapp-photo12mp-p8.jpg",
+      "format": "whatsapp",
+      "condition": "photo12mp",
+      "conditionDesc": "Code small in a 12 MP phone photo",
+      "ecc": "M",
+      "qrVersion": 2,
+      "person": 8,
+      "payload": "https://wa.me/919920318476",
+      "fieldsCarried": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "qr-vcard-clean-eccL-p8",
+      "file": "qr/qr-vcard-clean-eccL-p8.png",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "L",
+      "qrVersion": 11,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-glare-eccL-p8",
+      "file": "qr/qr-vcard-glare-eccL-p8.png",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "L",
+      "qrVersion": 11,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-small-eccL-p8",
+      "file": "qr/qr-vcard-small-eccL-p8.png",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "L",
+      "qrVersion": 11,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-clean-eccH-p8",
+      "file": "qr/qr-vcard-clean-eccH-p8.png",
+      "format": "vcard",
+      "condition": "clean",
+      "conditionDesc": "Sharp, straight, well lit",
+      "ecc": "H",
+      "qrVersion": 19,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-glare-eccH-p8",
+      "file": "qr/qr-vcard-glare-eccH-p8.png",
+      "format": "vcard",
+      "condition": "glare",
+      "conditionDesc": "Glare spot on a glossy badge",
+      "ecc": "H",
+      "qrVersion": 19,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    },
+    {
+      "id": "qr-vcard-small-eccH-p8",
+      "file": "qr/qr-vcard-small-eccH-p8.png",
+      "format": "vcard",
+      "condition": "small",
+      "conditionDesc": "Far away: 3 px per module",
+      "ecc": "H",
+      "qrVersion": 19,
+      "person": 8,
+      "payload": "BEGIN:VCARD\nVERSION:3.0\nN:Shaikh;Imran;;;\nFN:Imran Shaikh\nORG:Crescent Pumps Corporation\nTITLE:Business Development Executive\nTEL;TYPE=CELL:+919920318476\nEMAIL:imran.shaikh@crescentpumps.com\nURL:https://www.crescentpumps.com\nADR;TYPE=WORK:;;Unit 14\\, Andheri Industrial Estate;Mumbai;Maharashtra;400093;India\nEND:VCARD",
+      "fieldsCarried": [
+        "contactName",
+        "companyName",
+        "designation",
+        "mobile",
+        "email",
+        "website",
+        "city",
+        "pincode"
+      ]
+    }
+  ],
+  "ocr": [
+    {
+      "id": "ocr-classic-scan-p0",
+      "file": "ocr/ocr-classic-scan-p0.png",
+      "layout": "classic",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "person": 0
+    },
+    {
+      "id": "ocr-classic-photo-p1",
+      "file": "ocr/ocr-classic-photo-p1.jpg",
+      "layout": "classic",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "person": 1
+    },
+    {
+      "id": "ocr-classic-lowres-p2",
+      "file": "ocr/ocr-classic-lowres-p2.png",
+      "layout": "classic",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "person": 2
+    },
+    {
+      "id": "ocr-classic-blur-p3",
+      "file": "ocr/ocr-classic-blur-p3.png",
+      "layout": "classic",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "person": 3
+    },
+    {
+      "id": "ocr-classic-rot8-p4",
+      "file": "ocr/ocr-classic-rot8-p4.png",
+      "layout": "classic",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "person": 4
+    },
+    {
+      "id": "ocr-classic-skew-p5",
+      "file": "ocr/ocr-classic-skew-p5.png",
+      "layout": "classic",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "person": 5
+    },
+    {
+      "id": "ocr-classic-noise-p6",
+      "file": "ocr/ocr-classic-noise-p6.jpg",
+      "layout": "classic",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "person": 6
+    },
+    {
+      "id": "ocr-classic-dim-p7",
+      "file": "ocr/ocr-classic-dim-p7.png",
+      "layout": "classic",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "person": 7
+    },
+    {
+      "id": "ocr-classic-shadow-p8",
+      "file": "ocr/ocr-classic-shadow-p8.png",
+      "layout": "classic",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "person": 8
+    },
+    {
+      "id": "ocr-classic-jpeg25-p9",
+      "file": "ocr/ocr-classic-jpeg25-p9.jpg",
+      "layout": "classic",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "person": 9
+    },
+    {
+      "id": "ocr-banner-scan-p3",
+      "file": "ocr/ocr-banner-scan-p3.png",
+      "layout": "banner",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "person": 3
+    },
+    {
+      "id": "ocr-banner-photo-p4",
+      "file": "ocr/ocr-banner-photo-p4.jpg",
+      "layout": "banner",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "person": 4
+    },
+    {
+      "id": "ocr-banner-lowres-p5",
+      "file": "ocr/ocr-banner-lowres-p5.png",
+      "layout": "banner",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "person": 5
+    },
+    {
+      "id": "ocr-banner-blur-p6",
+      "file": "ocr/ocr-banner-blur-p6.png",
+      "layout": "banner",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "person": 6
+    },
+    {
+      "id": "ocr-banner-rot8-p7",
+      "file": "ocr/ocr-banner-rot8-p7.png",
+      "layout": "banner",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "person": 7
+    },
+    {
+      "id": "ocr-banner-skew-p8",
+      "file": "ocr/ocr-banner-skew-p8.png",
+      "layout": "banner",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "person": 8
+    },
+    {
+      "id": "ocr-banner-noise-p9",
+      "file": "ocr/ocr-banner-noise-p9.jpg",
+      "layout": "banner",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "person": 9
+    },
+    {
+      "id": "ocr-banner-dim-p0",
+      "file": "ocr/ocr-banner-dim-p0.png",
+      "layout": "banner",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "person": 0
+    },
+    {
+      "id": "ocr-banner-shadow-p1",
+      "file": "ocr/ocr-banner-shadow-p1.png",
+      "layout": "banner",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "person": 1
+    },
+    {
+      "id": "ocr-banner-jpeg25-p2",
+      "file": "ocr/ocr-banner-jpeg25-p2.jpg",
+      "layout": "banner",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "person": 2
+    },
+    {
+      "id": "ocr-dark-scan-p6",
+      "file": "ocr/ocr-dark-scan-p6.png",
+      "layout": "dark",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "person": 6
+    },
+    {
+      "id": "ocr-dark-photo-p7",
+      "file": "ocr/ocr-dark-photo-p7.jpg",
+      "layout": "dark",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "person": 7
+    },
+    {
+      "id": "ocr-dark-lowres-p8",
+      "file": "ocr/ocr-dark-lowres-p8.png",
+      "layout": "dark",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "person": 8
+    },
+    {
+      "id": "ocr-dark-blur-p9",
+      "file": "ocr/ocr-dark-blur-p9.png",
+      "layout": "dark",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "person": 9
+    },
+    {
+      "id": "ocr-dark-rot8-p0",
+      "file": "ocr/ocr-dark-rot8-p0.png",
+      "layout": "dark",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "person": 0
+    },
+    {
+      "id": "ocr-dark-skew-p1",
+      "file": "ocr/ocr-dark-skew-p1.png",
+      "layout": "dark",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "person": 1
+    },
+    {
+      "id": "ocr-dark-noise-p2",
+      "file": "ocr/ocr-dark-noise-p2.jpg",
+      "layout": "dark",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "person": 2
+    },
+    {
+      "id": "ocr-dark-dim-p3",
+      "file": "ocr/ocr-dark-dim-p3.png",
+      "layout": "dark",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "person": 3
+    },
+    {
+      "id": "ocr-dark-shadow-p4",
+      "file": "ocr/ocr-dark-shadow-p4.png",
+      "layout": "dark",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "person": 4
+    },
+    {
+      "id": "ocr-dark-jpeg25-p5",
+      "file": "ocr/ocr-dark-jpeg25-p5.jpg",
+      "layout": "dark",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "person": 5
+    },
+    {
+      "id": "ocr-twocol-scan-p9",
+      "file": "ocr/ocr-twocol-scan-p9.png",
+      "layout": "twocol",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "person": 9
+    },
+    {
+      "id": "ocr-twocol-photo-p0",
+      "file": "ocr/ocr-twocol-photo-p0.jpg",
+      "layout": "twocol",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "person": 0
+    },
+    {
+      "id": "ocr-twocol-lowres-p1",
+      "file": "ocr/ocr-twocol-lowres-p1.png",
+      "layout": "twocol",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "person": 1
+    },
+    {
+      "id": "ocr-twocol-blur-p2",
+      "file": "ocr/ocr-twocol-blur-p2.png",
+      "layout": "twocol",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "person": 2
+    },
+    {
+      "id": "ocr-twocol-rot8-p3",
+      "file": "ocr/ocr-twocol-rot8-p3.png",
+      "layout": "twocol",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "person": 3
+    },
+    {
+      "id": "ocr-twocol-skew-p4",
+      "file": "ocr/ocr-twocol-skew-p4.png",
+      "layout": "twocol",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "person": 4
+    },
+    {
+      "id": "ocr-twocol-noise-p5",
+      "file": "ocr/ocr-twocol-noise-p5.jpg",
+      "layout": "twocol",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "person": 5
+    },
+    {
+      "id": "ocr-twocol-dim-p6",
+      "file": "ocr/ocr-twocol-dim-p6.png",
+      "layout": "twocol",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "person": 6
+    },
+    {
+      "id": "ocr-twocol-shadow-p7",
+      "file": "ocr/ocr-twocol-shadow-p7.png",
+      "layout": "twocol",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "person": 7
+    },
+    {
+      "id": "ocr-twocol-jpeg25-p8",
+      "file": "ocr/ocr-twocol-jpeg25-p8.jpg",
+      "layout": "twocol",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "person": 8
+    },
+    {
+      "id": "ocr-smallprint-scan-p2",
+      "file": "ocr/ocr-smallprint-scan-p2.png",
+      "layout": "smallprint",
+      "condition": "scan",
+      "conditionDesc": "Flat scan, 1050 px wide (300 dpi)",
+      "person": 2
+    },
+    {
+      "id": "ocr-smallprint-photo-p3",
+      "file": "ocr/ocr-smallprint-photo-p3.jpg",
+      "layout": "smallprint",
+      "condition": "photo",
+      "conditionDesc": "Phone photo on a table, slight tilt",
+      "person": 3
+    },
+    {
+      "id": "ocr-smallprint-lowres-p4",
+      "file": "ocr/ocr-smallprint-lowres-p4.png",
+      "layout": "smallprint",
+      "condition": "lowres",
+      "conditionDesc": "Low resolution, 500 px wide",
+      "person": 4
+    },
+    {
+      "id": "ocr-smallprint-blur-p5",
+      "file": "ocr/ocr-smallprint-blur-p5.png",
+      "layout": "smallprint",
+      "condition": "blur",
+      "conditionDesc": "Out of focus (1.5 px blur)",
+      "person": 5
+    },
+    {
+      "id": "ocr-smallprint-rot8-p6",
+      "file": "ocr/ocr-smallprint-rot8-p6.png",
+      "layout": "smallprint",
+      "condition": "rot8",
+      "conditionDesc": "Tilted 8 degrees",
+      "person": 6
+    },
+    {
+      "id": "ocr-smallprint-skew-p7",
+      "file": "ocr/ocr-smallprint-skew-p7.png",
+      "layout": "smallprint",
+      "condition": "skew",
+      "conditionDesc": "Held at an angle (perspective skew)",
+      "person": 7
+    },
+    {
+      "id": "ocr-smallprint-noise-p8",
+      "file": "ocr/ocr-smallprint-noise-p8.jpg",
+      "layout": "smallprint",
+      "condition": "noise",
+      "conditionDesc": "Dim hall, grainy sensor",
+      "person": 8
+    },
+    {
+      "id": "ocr-smallprint-dim-p9",
+      "file": "ocr/ocr-smallprint-dim-p9.png",
+      "layout": "smallprint",
+      "condition": "dim",
+      "conditionDesc": "Poor lighting, low contrast",
+      "person": 9
+    },
+    {
+      "id": "ocr-smallprint-shadow-p0",
+      "file": "ocr/ocr-smallprint-shadow-p0.png",
+      "layout": "smallprint",
+      "condition": "shadow",
+      "conditionDesc": "Shadow across half the card",
+      "person": 0
+    },
+    {
+      "id": "ocr-smallprint-jpeg25-p1",
+      "file": "ocr/ocr-smallprint-jpeg25-p1.jpg",
+      "layout": "smallprint",
+      "condition": "jpeg25",
+      "conditionDesc": "Heavy JPEG compression",
+      "person": 1
+    },
+    {
+      "id": "ocr-classic-photo12mp-p4",
+      "file": "ocr/ocr-classic-photo12mp-p4.jpg",
+      "layout": "classic",
+      "condition": "photo12mp",
+      "conditionDesc": "12 MP phone photo of the card",
+      "person": 4
+    }
+  ]
+}

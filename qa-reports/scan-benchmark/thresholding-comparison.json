@@ -1,0 +1,38 @@
+{
+ "0": {
+  "fieldAccuracy": 64.7,
+  "leadReady": "18/51",
+  "avgRecognizeMs": 226,
+  "byCondition": {
+   "scan": "3/5",
+   "photo": "2/5",
+   "lowres": "2/5",
+   "blur": "2/5",
+   "rot8": "1/5",
+   "skew": "3/5",
+   "noise": "1/5",
+   "dim": "0/5",
+   "shadow": "0/5",
+   "jpeg25": "3/5",
+   "photo12mp": "1/1"
+  }
+ },
+ "2": {
+  "fieldAccuracy": 68.4,
+  "leadReady": "17/51",
+  "avgRecognizeMs": 305,
+  "byCondition": {
+   "scan": "3/5",
+   "photo": "1/5",
+   "lowres": "1/5",
+   "blur": "2/5",
+   "rot8": "0/5",
+   "skew": "2/5",
+   "noise": "1/5",
+   "dim": "1/5",
+   "shadow": "2/5",
+   "jpeg25": "3/5",
+   "photo12mp": "1/1"
+  }
+ }
+}

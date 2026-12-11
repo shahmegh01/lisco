@@ -24,7 +24,75 @@ const COMPANY_SUFFIXES = [
   'tech', 'solutions', 'systems', 'industries', 'enterprises', 'engineering',
   'exports', 'imports', 'group', 'services', 'manufacturing', 'works',
   'automation', 'controls', 'associates', 'traders', 'global', 'india',
+  // Words that end the names of the manufacturers and suppliers who visit industrial exhibitions.
+  'tools', 'pumps', 'valves', 'polymers', 'plastics', 'chemicals', 'fabrication', 'robotics',
+  'packaging', 'textiles', 'steels', 'machines', 'machinery', 'motors', 'castings', 'forgings',
+  'instruments', 'electricals', 'electronics', 'pharma', 'foods', 'agro',
 ];
+
+// OCR reads a two-column card straight across, so one line holds the left column's text and the
+// right column's: "Lakshmi Rao Web: www.mysoreprecision.com". A contact label part-way along a line
+// marks where the right column starts; so does an address that starts after a job title.
+const COLUMN_LABEL_RE = /\s+(?=(?:tel|phone|ph|mob|mobile|cell|m|email|e-mail|e|web|website|w)\s*:)/i;
+function splitAcrossColumns(line) {
+  const parts = line.split(COLUMN_LABEL_RE).map((p) => p.trim()).filter(Boolean);
+  return parts.flatMap((part) => {
+    const m = part.match(/^([A-Za-z][A-Za-z&.,' -]{2,48}?)\s+(\d[\w/-]*,?\s.*)$/);
+    if (m && hasDesignationWord(m[1]) && (/\b[1-9]\d{5}\b/.test(m[2]) || ADDRESS_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(m[2])))) {
+      return [m[1].trim(), m[2].trim()];
+    }
+    return [part];
+  });
+}
+
+// Mailboxes that belong to a team, not a person, so their local part names nobody.
+const GENERIC_MAILBOXES = new Set(['info', 'sales', 'contact', 'admin', 'office', 'enquiry', 'enquiries', 'support', 'hr', 'mail', 'hello', 'marketing', 'accounts', 'purchase', 'export', 'exports']);
+const FREE_MAIL_DOMAINS = new Set(['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'proton', 'protonmail', 'rediffmail', 'live', 'ymail', 'aol', 'zoho']);
+
+const lettersOnly = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+
+// Length of the longest run of letters two strings share.
+function commonRun(a, b) {
+  let best = 0;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      let k = 0;
+      while (a[i + k] && a[i + k] === b[j + k]) k++;
+      if (k > best) best = k;
+    }
+  }
+  return best;
+}
+
+// What the email address says about the card: the person's name parts and the company's domain.
+function emailHints(email) {
+  const [local = '', domain = ''] = String(email || '').toLowerCase().split('@');
+  const domainBase = lettersOnly(domain.split('.')[0]);
+  const nameParts = GENERIC_MAILBOXES.has(local) ? [] : local.split(/[._-]+/).map(lettersOnly).filter((t) => t.length >= 3);
+  return { nameParts, domainBase: FREE_MAIL_DOMAINS.has(domainBase) ? '' : domainBase };
+}
+
+// A line names the company when it shares most of the email's domain: "Mysore Precision Tools"
+// and mysoreprecision.com, "Desai Fabrication Works" and desaifab.co.in.
+function matchesDomain(line, domainBase) {
+  if (!domainBase || domainBase.length < 4 || /\d|@/.test(line)) return false;
+  const run = commonRun(lettersOnly(line), domainBase);
+  return run >= Math.min(domainBase.length, 6) && run >= domainBase.length * 0.5;
+}
+
+// A line names the person when one of its words is a name part of the email's local part.
+function matchesPerson(line, nameParts) {
+  if (!nameParts.length || /\d|@/.test(line)) return false;
+  const words = line.split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 4 || line.length > 40) return false;
+  return words.some((w) => {
+    const lw = lettersOnly(w);
+    return lw.length >= 3 && nameParts.some((p) => p === lw || (p.length >= 4 && (lw.startsWith(p) || p.startsWith(lw))));
+  });
+}
+
+const hasDesignationWord = (l) => DESIGNATION_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(l));
+const looksLikeCompany = (l, domainBase) => matchesDomain(l, domainBase) || COMPANY_SUFFIXES.some((sfx) => l.toLowerCase().includes(sfx));
 
 const ADDRESS_KEYWORDS = [
   'road', 'rd', 'street', 'st', 'avenue', 'ave', 'lane', 'plot', 'sector',
@@ -305,6 +373,7 @@ function parseRawText(rawText) {
     .replace(/\r\n/g, '\n')
     .split(/\n+|\s*\|\s*|\s*;\s*|\t+/)
     .map((l) => l.replace(/[•·]/g, ' ').replace(/\s+/g, ' ').trim())
+    .flatMap(splitAcrossColumns)
     .filter((l) => l.length >= 2);
 
   // 0. Check explicit labeled key-value lines first (e.g. "Name: John Doe", "Company: Acme")
@@ -376,12 +445,68 @@ function parseRawText(rawText) {
   });
 
   const usedLines = new Set();
+  const hints = emailHints(result.email);
+
+  // 3a. "Managing Director, Desai Fabrication Works" on one line is a designation and a company.
+  for (let i = 0; i < residualLines.length; i++) {
+    const l = residualLines[i];
+    if (!l || result.designation || result.companyName) break;
+    const m = l.match(/^([^,]{3,50}),\s*(.{3,65})$/);
+    if (m && hasDesignationWord(m[1]) && !hasDesignationWord(m[2]) && looksLikeCompany(m[2], hints.domainBase)) {
+      result.designation = m[1].trim();
+      result.companyName = m[2].trim();
+      usedLines.add(i);
+    }
+  }
+
+  // 3b. The email says which line is the company and which is the person. OCR reads both lines
+  // well; without this the parser can only guess from word endings and swaps them.
+  if (!result.companyName && hints.domainBase) {
+    const i = residualLines.findIndex((l, idx) => l && !usedLines.has(idx) && matchesDomain(l, hints.domainBase)
+      && !(matchesPerson(l, hints.nameParts) && !COMPANY_SUFFIXES.some((sfx) => l.toLowerCase().includes(sfx))));
+    if (i !== -1) {
+      result.companyName = residualLines[i];
+      usedLines.add(i);
+      // A long company name wraps: "Mysore Precision" then "Tools" on the next line of the column.
+      const next = residualLines.findIndex((l, idx) => idx > i && l);
+      if (next !== -1 && !usedLines.has(next)) {
+        // Only the company ending itself is taken ("Systems" from "Systems Co Co", "Pvt Ltd" whole),
+        // never the rest of a line that OCR filled with specks.
+        const words = residualLines[next].split(' ').map((w) => w.replace(/[^A-Za-z&]/g, ''));
+        const isSuffix = (w) => w && COMPANY_SUFFIXES.includes(w.toLowerCase());
+        if (words.length <= 3 && isSuffix(words[0]) && !/\b(?:ltd|limited|llp|llc|inc|corp)\.?$/i.test(result.companyName)) {
+          const pair = `${words[0]} ${words[1] || ''}`.toLowerCase();
+          const tail = ['pvt ltd', 'private limited'].includes(pair) ? `${words[0]} ${words[1]}` : words[0];
+          result.companyName = `${result.companyName} ${tail}`;
+          usedLines.add(next);
+        }
+      }
+    }
+  }
+  if (!result.contactName && hints.nameParts.length) {
+    const i = residualLines.findIndex((l, idx) => l && !usedLines.has(idx) && matchesPerson(l, hints.nameParts) && !hasDesignationWord(l));
+    if (i !== -1) {
+      result.contactName = residualLines[i];
+      usedLines.add(i);
+    }
+  }
+  // OCR mixes up look-alike letters ("lyer" for "Iyer"). When a name word is one letter away from
+  // the same part of the email address, the email's spelling is the one to trust.
+  if (result.contactName && hints.nameParts.length) {
+    result.contactName = result.contactName.split(' ').map((word) => {
+      const lw = word.toLowerCase();
+      const part = hints.nameParts.find((p) => p.length === lw.length && p.length >= 3 && p !== lw
+        && [...p].filter((ch, k) => ch !== lw[k]).length === 1 && /^[a-z]+$/i.test(word));
+      if (!part) return word;
+      return word === word.toUpperCase() ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1);
+    }).join(' ');
+  }
 
   // 4. Designation
   if (!result.designation) {
     for (let i = 0; i < residualLines.length; i++) {
       const l = residualLines[i];
-      if (!l) continue;
+      if (!l || usedLines.has(i)) continue;
       const lower = l.toLowerCase();
       if (PROMO_OR_NAV_REGEX.test(l) || /\(.*\)/.test(l)) continue;
       if (DESIGNATION_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(lower)) && l.length <= 50) {

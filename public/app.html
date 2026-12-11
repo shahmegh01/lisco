@@ -192,13 +192,12 @@
 
             <div id="scanStatusBox" class="hidden" style="padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-subtle); font-size:12.5px; margin-bottom:12px;"></div>
 
-            <div class="card" style="background:var(--bg-subtle); margin-bottom:14px;">
-              <div class="card-body" style="padding:12px 14px;">
-                <div style="font-size:11.5px; font-weight:600; color:var(--text-muted);  letter-spacing:0.03em; margin-bottom:8px;">
-                  QR Payload / URL Extractor &amp; Sample Test Cards
-                </div>
+            <details class="card more-capture" id="moreCaptureOptions" style="background:var(--bg-subtle); margin-bottom:14px;">
+              <summary>Paste QR text or try a sample card</summary>
+              <div class="card-body" style="padding:4px 14px 12px;">
+                <label for="manualQrTextInput" class="field-hint" style="display:block; margin:0 0 6px;">Paste the text from a QR code: vCard, MECARD, phone, email or a website link.</label>
                 <div style="display:flex; gap:6px; margin-bottom:8px;">
-                  <input type="text" id="manualQrTextInput" class="form-control" placeholder="Paste vCard, MECARD, phone, email, or website URL..." />
+                  <input type="text" id="manualQrTextInput" class="form-control" placeholder="Paste QR text or link" />
                   <button type="button" class="btn btn-secondary btn-sm" id="parseManualQrBtn">Extract</button>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -206,7 +205,7 @@
                   <button type="button" class="btn btn-secondary btn-sm" id="demoQrCardBtn">Sample vCard QR</button>
                 </div>
               </div>
-            </div>
+            </details>
 
             <button type="button" class="btn btn-primary btn-block" id="goToVisitorReviewBtn">Continue to Visitor Information &rarr;</button>
           </div>
@@ -498,6 +497,7 @@
 
   <script src="/vendor/jsqr/jsQR.js" defer></script>
   <script src="/js/icons.js" defer></script>
+  <script src="/js/scan-prep.js" defer></script>
   <script src="/js/app.js" defer></script>
   <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
     <div class="modal" style="max-width: 460px;">
