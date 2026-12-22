@@ -10,6 +10,7 @@ const salespersonRoutes = require('./routes/salespeople');
 const catalogRoutes = require('./routes/catalog');
 const enquiryRoutes = require('./routes/enquiries');
 const chatwootRoutes = require('./routes/chatwoot');
+const welcomeTemplateRoutes = require('./routes/welcomeTemplates');
 const reportRoutes = require('./routes/reports');
 const documentRoutes = require('./routes/documents');
 
@@ -71,6 +72,7 @@ function createApp() {
   app.use('/api', catalogRoutes);
   app.use('/api/enquiries', enquiryRoutes);
   app.use('/api/chatwoot', chatwootRoutes);
+  app.use('/api/welcome-templates', welcomeTemplateRoutes);
   app.use('/api/reports', reportRoutes);
   app.use('/api/documents', documentRoutes);
   app.use('/d', documentRoutes.publicRouter);

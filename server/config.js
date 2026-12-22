@@ -4,7 +4,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 // Automated tests (node --test sets NODE_TEST_CONTEXT) must never reach a real Chatwoot
 // configured in .env: that would create contacts and send WhatsApp messages to real numbers.
 if (process.env.NODE_TEST_CONTEXT && !process.env.LISCO_TEST_ALLOW_CHATWOOT) {
-  for (const k of ['CHATWOOT_URL', 'CHATWOOT_PUBLIC_URL', 'CHATWOOT_PLATFORM_TOKEN', 'CHATWOOT_WEBHOOK_BASE']) {
+  for (const k of ['CHATWOOT_URL', 'CHATWOOT_PUBLIC_URL', 'CHATWOOT_PLATFORM_TOKEN', 'CHATWOOT_WEBHOOK_BASE', 'META_ACCESS_TOKEN', 'META_WABA_ID']) {
     process.env[k] = '';
   }
 }
@@ -64,6 +64,14 @@ module.exports = {
   // downloaded and sent inside an open chat, but not through a WhatsApp template.
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
   // Chatwoot handles every customer conversation (WhatsApp included).
+  // Optional. With both set, admins can write new WhatsApp templates in LISCO and submit them to Meta
+  // for approval. Without them, admins choose from templates already created at Meta.
+  meta: {
+    // A System User token with whatsapp_business_management (business.facebook.com > System users).
+    accessToken: (process.env.META_ACCESS_TOKEN || '').trim(),
+    // The WhatsApp Business Account ID (WhatsApp > API Setup).
+    wabaId: (process.env.META_WABA_ID || '').trim(),
+  },
   chatwoot: {
     // Address LISCO's server uses to talk to Chatwoot.
     url: (process.env.CHATWOOT_URL || '').trim(),

@@ -1726,6 +1726,13 @@
 
   $('openNewExhibitionBtn').addEventListener('click', () => openExhibitionModal(null));
 
+  function welcomeOptionsHtml(selectedId) {
+    const def = state.welcomeTemplates.find((w) => w.isDefault);
+    const first = `<option value="">Default${def ? `: ${escapeHtml(def.label)}` : ' (none set yet)'}</option>`;
+    return first + state.welcomeTemplates.filter((w) => !w.isDefault || Number(selectedId) === w.id)
+      .map((w) => `<option value="${w.id}" ${Number(selectedId) === w.id ? 'selected' : ''}>${escapeHtml(w.label)}</option>`).join('');
+  }
+
   function openExhibitionDrawer(ex) {
     const reps = state.salespeople.filter((sp) => (sp.exhibitions || []).some((x) => x.id === ex.id));
     const statusClass = ex.status === 'active' ? 'badge-green' : (ex.status === 'cancelled' ? 'badge-soft-red' : 'badge-gray');
@@ -1735,6 +1742,7 @@
         <div><span>Dates</span><b class="tabular">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</b></div>
         <div><span>Venue</span><b>${escapeHtml([ex.venue, ex.city, ex.country].filter(Boolean).join(', '))}</b></div>
         <div><span>Hall / stall</span><b>${escapeHtml(ex.hall_stall || 'Not set')}</b></div>
+        <div><span>Welcome message</span><b>${escapeHtml(ex.welcome_template_label || 'Default')}</b></div>
         <div><span>Enquiries captured</span><b class="tabular">${Number(ex.enquiry_count || 0)}</b></div>
       </div>
       <div class="section-head"><span>Assigned team (${reps.length})</span></div>
@@ -1753,7 +1761,16 @@
     });
   }
 
-  function openExhibitionModal(ex) {
+  async function openExhibitionModal(ex) {
+    if (!state.wtLoaded) {
+      try {
+        const res = await api('/api/welcome-templates');
+        state.welcomeTemplates = res.templates || [];
+        state.wtMeta = { metaEnabled: !!res.metaEnabled, fields: res.fields || {} };
+      } catch {
+        state.welcomeTemplates = [];
+      }
+    }
     const isEdit = !!ex;
     const assignedIds = new Set((ex?.salespeople || []).map((s) => s.id));
     const spChecks = state.salespeople
@@ -1814,6 +1831,11 @@
           </select>
         </div>
         <div class="form-group">
+          <label class="form-label" for="exWelcome">WhatsApp welcome message</label>
+          <select id="exWelcome" class="form-control">${welcomeOptionsHtml(ex?.welcome_template_id)}</select>
+          <p class="field-hint">Sent to this exhibition's visitors when they are saved. Manage messages in Integrations.</p>
+        </div>
+        <div class="form-group">
           <label class="form-label">Assign Salespeople</label>
           <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); max-height:130px; overflow-y:auto;">${spChecks}</div>
         </div>
@@ -1841,6 +1863,7 @@
         end_date: $('exEnd').value,
         status: $('exStatus').value,
         salesperson_ids: spIds,
+        welcome_template_id: $('exWelcome').value || null,
       };
       try {
         if (isEdit) await api(`/api/exhibitions/${ex.id}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -2320,6 +2343,7 @@
     }
     renderInboxOptions(st.welcome || {});
     renderChatwootUsers(st.users || []);
+    await loadWelcomeTemplates();
   }
 
   function renderChatwootStatus(st) {
@@ -2356,57 +2380,10 @@
       inboxSel.innerHTML = '<option value="">Choose an inbox</option>' + wa.map((i) => `<option value="${i.id}">${escapeHtml(i.name)}${i.phoneNumber ? ` (${escapeHtml(i.phoneNumber)})` : ''}</option>`).join('');
       if (welcome.inboxId) inboxSel.value = String(welcome.inboxId);
     }
-    renderTemplateOptions(welcome);
   }
 
   function selectedInbox() {
     return state.cwInboxes.find((i) => String(i.id) === $('cwInboxSelect').value) || null;
-  }
-
-  function renderTemplateOptions(welcome = {}) {
-    const inbox = selectedInbox();
-    const sel = $('cwTemplateSelect');
-    if (!inbox) {
-      sel.innerHTML = '<option value="">Choose an inbox first</option>';
-      renderTemplatePreview();
-      return;
-    }
-    const order = { approved: 0, pending: 1 };
-    const list = [...inbox.templates].sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2));
-    sel.innerHTML = '<option value="">Choose a template</option>' + list.map((t) => {
-      const st = String(t.status || '').toLowerCase();
-      return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
-    }).join('');
-    if (welcome.templateName) sel.value = `${welcome.templateName}|${welcome.language}`;
-    renderTemplatePreview(welcome.params);
-  }
-
-  function selectedTemplate() {
-    const inbox = selectedInbox();
-    if (!inbox || !$('cwTemplateSelect').value) return null;
-    const [name, language] = $('cwTemplateSelect').value.split('|');
-    return inbox.templates.find((t) => t.name === name && t.language === language) || null;
-  }
-
-  function renderTemplatePreview(savedParams) {
-    const t = selectedTemplate();
-    const prev = $('cwTemplatePreview');
-    const wrap = $('cwParamsWrap');
-    if (!t) {
-      prev.classList.add('hidden');
-      wrap.classList.add('hidden');
-      return;
-    }
-    prev.textContent = t.body || '(This template has no text body.)';
-    prev.classList.remove('hidden');
-    const fields = (state.cw && state.cw.templateFields) || {};
-    const current = Array.isArray(savedParams) ? savedParams : Array.from($('cwParamsList').querySelectorAll('select')).map((s) => s.value);
-    const defaults = ['customer_name', 'company_name', 'exhibition_name'];
-    $('cwParamsList').innerHTML = Array.from({ length: t.variableCount }, (_, i) => {
-      const value = current[i] || defaults[i] || 'customer_name';
-      return `<label class="param-row"><code>{{${i + 1}}}</code><select class="form-control" data-param-index="${i}">${Object.entries(fields).map(([k, v]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}</select></label>`;
-    }).join('');
-    wrap.classList.toggle('hidden', t.variableCount === 0);
   }
 
   function renderChatwootUsers(users) {
@@ -2421,8 +2398,6 @@
     `).join('') || '<tr><td colspan="4" class="empty-state">Connect Chatwoot to create logins.</td></tr>';
   }
 
-  $('cwInboxSelect').addEventListener('change', () => renderTemplateOptions({}));
-  $('cwTemplateSelect').addEventListener('change', () => renderTemplatePreview([]));
 
   $('cwConnectBtn').addEventListener('click', async () => {
     const btn = $('cwConnectBtn');
@@ -2478,26 +2453,320 @@
     const btn = $('cwSaveSettingsBtn');
     btn.disabled = true;
     try {
-      const t = selectedTemplate();
       const body = {
         companyName: $('setCompanyName').value.trim(),
         autoSend: $('cwAutoSend').value === 'true',
       };
       if (state.cwInboxes.length) {
         body.inboxId = $('cwInboxSelect').value || null;
-        body.templateName = t ? t.name : '';
-        body.language = t ? t.language : 'en';
-        body.params = Array.from($('cwParamsList').querySelectorAll('select')).map((s) => s.value);
       }
       const st = await api('/api/chatwoot/settings', { method: 'PUT', body: JSON.stringify(body) });
       state.cw = st;
       $('companyBrandLabel').textContent = st.companyName || 'Exhibition portal';
-      const warn = t && String(t.status || '').toLowerCase() !== 'approved';
-      showToast(warn ? 'Saved. This template is not approved by Meta yet, so welcomes will fail until it is.' : 'Saved', warn);
+      showToast('Saved');
+      renderWelcomeTemplates();
     } catch (err) {
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  // Welcome-message library: each entry is a Meta template plus what fills its placeholders.
+  state.welcomeTemplates = [];
+  state.wtMeta = { metaEnabled: false, fields: {} };
+
+  async function loadWelcomeTemplates() {
+    try {
+      const res = await api('/api/welcome-templates');
+      state.welcomeTemplates = res.templates || [];
+      state.wtMeta = { metaEnabled: !!res.metaEnabled, fields: res.fields || {} };
+      state.wtLoaded = true;
+    } catch (err) {
+      state.welcomeTemplates = [];
+      showToast(err.message, true);
+    }
+    renderWelcomeTemplates();
+  }
+
+  function welcomeInbox() {
+    return selectedInbox() || state.cwInboxes.find((i) => i.isWhatsApp) || null;
+  }
+
+  function metaTemplateFor(entry) {
+    const inbox = welcomeInbox();
+    if (!inbox) return null;
+    return inbox.templates.find((t) => t.name === entry.templateName && String(t.language).toLowerCase() === String(entry.language).toLowerCase()) || null;
+  }
+
+  function metaStatusBadge(t) {
+    if (!t) return '<span class="badge badge-gray">Not found yet</span>';
+    const st = String(t.status || '').toLowerCase();
+    if (st === 'approved') return '<span class="badge badge-green">Approved</span>';
+    if (st === 'rejected') return '<span class="badge badge-soft-red">Rejected</span>';
+    return `<span class="badge badge-amber">${escapeHtml(st ? st[0].toUpperCase() + st.slice(1) : 'Pending')}</span>`;
+  }
+
+  function renderWelcomeTemplates() {
+    const body = $('wtTableBody');
+    if (!body) return;
+    body.innerHTML = state.welcomeTemplates.map((w) => {
+      const t = metaTemplateFor(w);
+      return `
+        <tr>
+          <td><strong>${escapeHtml(w.label)}</strong>${w.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}</td>
+          <td><code>${escapeHtml(w.templateName)}</code><div class="cell-empty">${escapeHtml(w.language)}</div></td>
+          <td>${metaStatusBadge(t)}</td>
+          <td class="tabular">${w.isDefault ? 'All other exhibitions' : `${w.exhibitionCount} exhibition${w.exhibitionCount === 1 ? '' : 's'}`}</td>
+          <td>
+            <div style="display:flex; gap:6px; justify-content:flex-end;">
+              ${w.isDefault ? '' : `<button type="button" class="btn btn-ghost btn-sm wt-default-btn" data-id="${w.id}">Make default</button>`}
+              <button type="button" class="btn btn-secondary btn-sm wt-edit-btn" data-id="${w.id}">Edit</button>
+              <button type="button" class="btn btn-outline btn-sm wt-del-btn" data-id="${w.id}">Remove</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="5" class="empty-state">No welcome messages yet. Click "Add welcome message".</td></tr>';
+
+    body.querySelectorAll('.wt-edit-btn').forEach((b) => b.addEventListener('click', () => {
+      const w = state.welcomeTemplates.find((x) => x.id === Number(b.dataset.id));
+      if (w) openWelcomeTemplateModal(w);
+    }));
+    body.querySelectorAll('.wt-default-btn').forEach((b) => b.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/welcome-templates/${b.dataset.id}`, { method: 'PUT', body: JSON.stringify({ isDefault: true }) });
+        state.welcomeTemplates = res.templates || [];
+        renderWelcomeTemplates();
+        showToast('Default welcome message changed');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }));
+    body.querySelectorAll('.wt-del-btn').forEach((b) => b.addEventListener('click', () => {
+      const w = state.welcomeTemplates.find((x) => x.id === Number(b.dataset.id));
+      if (!w) return;
+      const note = w.exhibitionCount ? ` ${w.exhibitionCount} exhibition(s) using it will use the default instead.` : '';
+      confirmAction('Remove welcome message?', `"${w.label}" is removed from LISCO. The template stays at Meta.${note}`, 'Remove', async () => {
+        try {
+          const res = await api(`/api/welcome-templates/${w.id}`, { method: 'DELETE' });
+          state.welcomeTemplates = res.templates || [];
+          renderWelcomeTemplates();
+          showToast('Welcome message removed');
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    }));
+  }
+
+  function fieldOptions(selected) {
+    return Object.entries(state.wtMeta.fields).map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
+  }
+
+  // Sample values for the WhatsApp-style preview.
+  const WT_SAMPLE = {
+    customer_name: 'Ravi Kumar', company_name: 'Your company', visitor_company: 'Kumar Engineering',
+    exhibition_name: 'IND-TECH Expo 2026', salesperson_name: 'Rahul Sharma', enquiry_code: 'ENQ-2026-0001', products: 'Hydraulic pumps',
+  };
+
+  function openWelcomeTemplateModal(entry) {
+    const isEdit = !!entry;
+    const inbox = welcomeInbox();
+    const canWrite = state.wtMeta.metaEnabled && !isEdit;
+    const order = { approved: 0, pending: 1 };
+    const templates = inbox ? [...inbox.templates].sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2)) : [];
+    const fieldButtons = Object.entries(state.wtMeta.fields).map(([k, v]) => `<button type="button" class="btn btn-ghost btn-sm wt-insert" data-field="${k}">+ ${escapeHtml(v)}</button>`).join('');
+
+    openModal(isEdit ? `Edit welcome message: ${entry.label}` : 'Add welcome message', `
+      <form id="wtForm">
+        <div class="form-group">
+          <label class="form-label" for="wtLabel">Name in LISCO <span class="req">*</span></label>
+          <input type="text" id="wtLabel" class="form-control" maxlength="120" required value="${escapeHtml(entry?.label || '')}" placeholder="e.g. Pharma expo welcome" />
+        </div>
+        ${canWrite ? `
+        <div class="chip-row" style="margin-bottom:14px;">
+          <button type="button" class="filter-chip active" data-wtmode="existing">Use a template from Meta</button>
+          <button type="button" class="filter-chip" data-wtmode="new">Write a new one</button>
+        </div>` : ''}
+        <div id="wtExisting">
+          <div class="form-group">
+            <label class="form-label" for="wtTemplate">Meta template <span class="req">*</span></label>
+            <select id="wtTemplate" class="form-control">
+              ${inbox ? '<option value="">Choose a template</option>' + templates.map((t) => {
+                const st = String(t.status || '').toLowerCase();
+                return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
+              }).join('') : '<option value="">Choose the WhatsApp inbox above first</option>'}
+            </select>
+            ${state.wtMeta.metaEnabled ? '' : '<p class="field-hint">Templates are created at Meta (WhatsApp Manager → Message templates). After creating one, click "Refresh from Meta". To write them here instead, set META_ACCESS_TOKEN and META_WABA_ID in .env.</p>'}
+          </div>
+          <div id="wtPreview" class="template-preview hidden"></div>
+          <div id="wtParamsWrap" class="hidden">
+            <div class="form-label">Fill the placeholders with</div>
+            <div id="wtParamsList" class="params-list"></div>
+          </div>
+        </div>
+        ${canWrite ? `
+        <div id="wtNew" class="hidden">
+          <div class="form-group">
+            <label class="form-label" for="wtBody">Message <span class="req">*</span></label>
+            <textarea id="wtBody" class="form-control" rows="6" maxlength="1024" placeholder="Hello {{customer_name}}, thank you for visiting {{company_name}} at {{exhibition_name}}. Our team will contact you shortly."></textarea>
+            <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;">${fieldButtons}</div>
+            <p class="field-hint">Placeholders are filled with each visitor's details. Meta does not accept a message that starts or ends with a placeholder.</p>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="wtCategory">Category</label>
+              <select id="wtCategory" class="form-control">
+                <option value="UTILITY">Utility (confirms their visit)</option>
+                <option value="MARKETING">Marketing (offers, promotions)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="wtLanguage">Language</label>
+              <select id="wtLanguage" class="form-control">
+                <option value="en">English</option><option value="en_US">English (US)</option><option value="hi">Hindi</option><option value="gu">Gujarati</option><option value="mr">Marathi</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-label">Preview</div>
+          <div id="wtNewPreview" class="template-preview">Type a message to see it here.</div>
+          <p class="field-hint">Meta reviews new templates, usually within minutes. Visitors get it once it is approved.</p>
+        </div>` : ''}
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0 16px;">
+          <input type="checkbox" id="wtDefault" ${entry?.isDefault ? 'checked disabled' : ''} style="accent-color:#B3261E;" />
+          <span>Default: used for every exhibition that has not chosen another</span>
+        </label>
+        <button type="submit" id="wtSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save' : 'Add welcome message'}</button>
+      </form>
+    `);
+
+    let mode = 'existing';
+    const chosenTemplate = () => {
+      const v = $('wtTemplate').value;
+      if (!v || !inbox) return null;
+      const [name, language] = v.split('|');
+      return inbox.templates.find((t) => t.name === name && t.language === language) || null;
+    };
+    const renderParams = (saved) => {
+      const t = chosenTemplate();
+      if (!t) {
+        $('wtPreview').classList.add('hidden');
+        $('wtParamsWrap').classList.add('hidden');
+        return;
+      }
+      $('wtPreview').textContent = t.body || '(This template has no text body.)';
+      $('wtPreview').classList.remove('hidden');
+      const defaults = ['customer_name', 'company_name', 'exhibition_name'];
+      $('wtParamsList').innerHTML = Array.from({ length: t.variableCount }, (_, i) => `
+        <label class="param-row"><code>{{${i + 1}}}</code><select class="form-control">${fieldOptions((saved && saved[i]) || defaults[i] || 'customer_name')}</select></label>`).join('');
+      $('wtParamsWrap').classList.toggle('hidden', t.variableCount === 0);
+    };
+
+    if (entry) {
+      $('wtTemplate').value = `${entry.templateName}|${entry.language}`;
+      if (!$('wtTemplate').value) {
+        // The template is no longer in the inbox (removed at Meta, or not synced yet): keep it selectable.
+        $('wtTemplate').insertAdjacentHTML('beforeend', `<option value="${escapeHtml(`${entry.templateName}|${entry.language}`)}">${escapeHtml(entry.templateName)} · ${escapeHtml(entry.language)} (not found at Meta)</option>`);
+        $('wtTemplate').value = `${entry.templateName}|${entry.language}`;
+      }
+    }
+    renderParams(entry ? entry.params : null);
+    $('wtTemplate').addEventListener('change', () => renderParams(null));
+
+    if (canWrite) {
+      document.querySelectorAll('[data-wtmode]').forEach((chip) => chip.addEventListener('click', () => {
+        mode = chip.dataset.wtmode;
+        document.querySelectorAll('[data-wtmode]').forEach((c) => c.classList.toggle('active', c === chip));
+        $('wtExisting').classList.toggle('hidden', mode !== 'existing');
+        $('wtNew').classList.toggle('hidden', mode !== 'new');
+      }));
+      const renderNewPreview = () => {
+        const v = $('wtBody').value;
+        $('wtNewPreview').textContent = v
+          ? v.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, f) => WT_SAMPLE[f] || m)
+          : 'Type a message to see it here.';
+      };
+      $('wtBody').addEventListener('input', renderNewPreview);
+      document.querySelectorAll('.wt-insert').forEach((b) => b.addEventListener('click', () => {
+        const ta = $('wtBody');
+        const token = `{{${b.dataset.field}}}`;
+        const start = ta.selectionStart ?? ta.value.length;
+        ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
+        ta.focus();
+        ta.selectionStart = ta.selectionEnd = start + token.length;
+        renderNewPreview();
+      }));
+    }
+
+    $('wtForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('wtSubmitBtn');
+      const label = $('wtLabel').value.trim();
+      const isDefault = $('wtDefault').checked;
+      let url = '/api/welcome-templates';
+      let method = 'POST';
+      let payload;
+      if (mode === 'new') {
+        payload = { label, body: $('wtBody').value.trim(), category: $('wtCategory').value, language: $('wtLanguage').value, isDefault };
+        url = '/api/welcome-templates/meta';
+      } else {
+        const t = chosenTemplate();
+        const v = $('wtTemplate').value;
+        if (!v) { showToast('Choose a Meta template', true); return; }
+        const [name, language] = v.split('|');
+        payload = { label, templateName: name, language, params: Array.from($('wtParamsList').querySelectorAll('select')).map((s) => s.value), isDefault };
+        if (isEdit) { url = `/api/welcome-templates/${entry.id}`; method = 'PUT'; }
+        if (t && String(t.status || '').toLowerCase() !== 'approved') payload.warn = true;
+      }
+      btn.disabled = true;
+      btn.textContent = mode === 'new' ? 'Sending to Meta…' : 'Saving…';
+      try {
+        const warn = payload.warn;
+        delete payload.warn;
+        const res = await api(url, { method, body: JSON.stringify(payload) });
+        state.welcomeTemplates = res.templates || [];
+        closeModal();
+        if (mode === 'new') {
+          showToast('Sent to Meta for approval. Click "Refresh from Meta" in a few minutes to see its status.');
+          await reloadInboxTemplates();
+        } else {
+          showToast(warn ? 'Saved. Meta has not approved this template yet, so visitors will not get it until it is.' : 'Saved', warn);
+        }
+        renderWelcomeTemplates();
+      } catch (err) {
+        showToast(err.message, true);
+        btn.disabled = false;
+        btn.textContent = isEdit ? 'Save' : 'Add welcome message';
+      }
+    });
+  }
+
+  async function reloadInboxTemplates() {
+    try {
+      const res = await api('/api/chatwoot/inboxes');
+      state.cwInboxes = res.inboxes || [];
+    } catch {
+      // keep the old list
+    }
+  }
+
+  $('wtAddBtn').addEventListener('click', () => openWelcomeTemplateModal(null));
+  $('wtRefreshBtn').addEventListener('click', async () => {
+    const btn = $('wtRefreshBtn');
+    btn.disabled = true;
+    btn.textContent = 'Refreshing…';
+    try {
+      await api('/api/welcome-templates/refresh', { method: 'POST' });
+      // Chatwoot fetches from Meta in the background; give it a moment.
+      await new Promise((r) => setTimeout(r, 2500));
+      await reloadInboxTemplates();
+      renderWelcomeTemplates();
+      showToast('Templates refreshed from Meta');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Refresh from Meta';
     }
   });
 

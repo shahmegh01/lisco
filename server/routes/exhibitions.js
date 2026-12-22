@@ -12,6 +12,17 @@ function isValidDateStr(s) {
   return isRealDate(s);
 }
 
+// '' or null means "use the default welcome message".
+async function welcomeTemplateId(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0 || !(await db.get('SELECT id FROM welcome_templates WHERE id = ?', [id]))) {
+    throw new InputError('Choose a welcome message from the list');
+  }
+  return id;
+}
+
 function exhibitionError(res, err) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
   if (isUniqueViolation(err)) return res.status(409).json({ error: 'An exhibition with this code already exists' });
@@ -22,10 +33,11 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const includeArchived = req.query.includeArchived === 'true' && req.user.role === 'admin';
     let sql = `
-      SELECT e.*,
+      SELECT e.*, wt.label AS welcome_template_label,
         (SELECT COUNT(*) FROM enquiries en WHERE en.exhibition_id = e.id) AS enquiry_count,
         (SELECT COUNT(*) FROM exhibition_salespeople es WHERE es.exhibition_id = e.id) AS salesperson_count
       FROM exhibitions e
+      LEFT JOIN welcome_templates wt ON wt.id = e.welcome_template_id
       WHERE 1=1
     `;
     const params = [];
@@ -83,10 +95,11 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Status must be active, upcoming, completed, or cancelled' });
     }
 
+    const welcomeId = (await welcomeTemplateId(b.welcome_template_id)) ?? null;
     const exCode = (code || `EXH-${Date.now().toString(36).toUpperCase()}`).toUpperCase();
     const result = await db.run(
-      `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description, welcome_template_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name,
         exCode,
@@ -98,6 +111,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
         end_date,
         finalStatus,
         description,
+        welcomeId,
       ]
     );
 
@@ -155,10 +169,11 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Status must be active, upcoming, completed, or cancelled' });
     }
 
+    const nextWelcome = await welcomeTemplateId(b.welcome_template_id);
     await db.run(
       `UPDATE exhibitions
        SET name = ?, code = ?, venue = ?, city = ?, country = ?, hall_stall = ?,
-           start_date = ?, end_date = ?, status = ?, description = ?
+           start_date = ?, end_date = ?, status = ?, description = ?, welcome_template_id = ?
        WHERE id = ?`,
       [
         name,
@@ -171,6 +186,7 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
         nextEnd,
         nextStatus,
         description,
+        nextWelcome === undefined ? existing.welcome_template_id : nextWelcome,
         id,
       ]
     );
