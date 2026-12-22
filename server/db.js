@@ -123,6 +123,7 @@ function getSqliteSchema() {
       requirement_notes TEXT DEFAULT ''
     );
 
+    -- Legacy: WhatsApp now runs through Chatwoot. Kept so older records and migrations still work.
     CREATE TABLE IF NOT EXISTS whatsapp_templates (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
@@ -341,9 +342,9 @@ async function seedInitialData() {
   // 1. Settings
   const defaultSettings = [
     ['company_name', config.companyName],
-    ['whatsapp_mode', config.whatsapp.mode],
-    ['whatsapp_phone_number_id', config.whatsapp.phoneNumberId || ''],
-    ['whatsapp_auto_send', 'true'],
+    ['chatwoot_auto_send', 'true'],
+    ['chatwoot_welcome_language', 'en'],
+    ['chatwoot_welcome_params', 'customer_name,company_name,exhibition_name'],
   ];
   for (const [k, v] of defaultSettings) {
     await run(
@@ -558,30 +559,7 @@ async function seedInitialData() {
     prodIds.push(res.lastInsertRowid);
   }
 
-  // 6. WhatsApp Templates
-  const tpl1 = await run(
-    `INSERT INTO whatsapp_templates (name, meta_template_name, language_code, body, approval_status, is_default, is_active)
-     VALUES (?, ?, ?, ?, 'approved', 1, 1)`,
-    [
-      'Exhibition Visitor Welcome',
-      'exhibition_visitor_welcome',
-      'en',
-      `Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products ({{products}}). Your Enquiry ID is {{enquiry_id}}. Our team will contact you shortly.\n\nRegards,\n{{company_name}}`,
-    ]
-  );
-
-  await run(
-    `INSERT INTO whatsapp_templates (name, meta_template_name, language_code, body, approval_status, is_default, is_active)
-     VALUES (?, ?, ?, ?, 'approved', 0, 1)`,
-    [
-      'Product Catalog Follow-up',
-      'exhibition_catalog_followup',
-      'en',
-      `Dear {{customer_name}},\n\nGreat meeting you at {{exhibition_name}}! As discussed with {{salesperson_name}}, we have noted your enquiry ({{enquiry_id}}) for {{products}}.\n\nOur technical specialist will share pricing & datasheets shortly.\n\nBest regards,\n{{company_name}}`,
-    ]
-  );
-
-  // 7. Sample Enquiries + Products (with historical snapshots) + WhatsApp Logs
+  // 6. Sample Enquiries + Products (with historical snapshots)
   const sampleEnquiries = [
     {
       code: 'ENQ-2026-1001',
@@ -598,7 +576,6 @@ async function seedInitialData() {
       scan: 'ocr',
       dayOffset: -2,
       items: [[prodIds[0], 10, 'Need EtherCAT configuration'], [prodIds[1], 10, 'Panel mount 10 inch']],
-      waStatus: 'read',
     },
     {
       code: 'ENQ-2026-1002',
@@ -615,7 +592,6 @@ async function seedInitialData() {
       scan: 'qr',
       dayOffset: -2,
       items: [[prodIds[3], 25, 'High-speed conveyor detection'], [prodIds[7], 8, 'Packaging line safety']],
-      waStatus: 'delivered',
     },
     {
       code: 'ENQ-2026-1003',
@@ -632,7 +608,6 @@ async function seedInitialData() {
       scan: 'ocr',
       dayOffset: -1,
       items: [[prodIds[4], 15, '350 bar rated'], [prodIds[2], 4, 'Remote pressure monitoring']],
-      waStatus: 'read',
     },
     {
       code: 'ENQ-2026-1004',
@@ -649,7 +624,6 @@ async function seedInitialData() {
       scan: 'qr',
       dayOffset: -1,
       items: [[prodIds[5], 6, '15kW 3-phase vector drive'], [prodIds[2], 6, 'IIoT energy logging']],
-      waStatus: 'delivered',
     },
     {
       code: 'ENQ-2026-1005',
@@ -666,7 +640,6 @@ async function seedInitialData() {
       scan: 'ocr',
       dayOffset: 0,
       items: [[prodIds[6], 12, '23-bit encoder required'], [prodIds[0], 4, 'Master PLC controller']],
-      waStatus: 'read',
     },
     {
       code: 'ENQ-2026-1006',
@@ -683,7 +656,6 @@ async function seedInitialData() {
       scan: 'qr',
       dayOffset: 0,
       items: [[prodIds[1], 8, 'IP65 front bezel'], [prodIds[7], 6, 'Blister packing machine guard']],
-      waStatus: 'delivered',
     },
     {
       code: 'ENQ-2026-1007',
@@ -700,7 +672,6 @@ async function seedInitialData() {
       scan: 'manual',
       dayOffset: 0,
       items: [[prodIds[5], 20, 'Loom drive upgrade'], [prodIds[3], 15, 'Yarn break optical check']],
-      waStatus: 'sent',
     },
   ];
 
@@ -718,7 +689,6 @@ async function seedInitialData() {
       ]
     );
 
-    const productNames = [];
     for (const [prodId, qty, reqNotes] of e.items) {
       const pRow = await get(
         'SELECT p.name, p.sku, p.unit_price, p.unit_label, COALESCE(c.name, \'\') AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ?',
@@ -740,30 +710,7 @@ async function seedInitialData() {
           reqNotes,
         ]
       );
-      if (pRow) productNames.push(pRow.name);
     }
-
-    const exRow = await get('SELECT name FROM exhibitions WHERE id = ?', [e.exId]);
-    const msgBody = `Hello ${e.contact},\n\nThank you for visiting ${config.companyName} at ${exRow.name}.\n\nWe appreciate your interest in our products (${productNames.join(', ')}). Your Enquiry ID is ${e.code}. Our team will contact you shortly.\n\nRegards,\n${config.companyName}`;
-
-    await run(
-      `INSERT INTO whatsapp_logs (
-        enquiry_id, template_id, recipient_phone, recipient_name, message_body,
-        provider_message_id, delivery_status, mode, sent_at, delivered_at, read_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sandbox', ?, ?, ?)`,
-      [
-        enqRes.lastInsertRowid,
-        tpl1.lastInsertRowid,
-        e.mobile,
-        e.contact,
-        msgBody,
-        `wamid.HBgM${Math.random().toString(36).slice(2, 12).toUpperCase()}`,
-        e.waStatus,
-        createdAt,
-        e.waStatus === 'delivered' || e.waStatus === 'read' ? createdAt : null,
-        e.waStatus === 'read' ? createdAt : null,
-      ]
-    );
   }
 
   printSeedCredentials(seedCredentials);

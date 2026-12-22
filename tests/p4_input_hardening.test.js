@@ -46,21 +46,25 @@ test('enquiry create: oversized and non-text fields are rejected with 400', asyn
 
 test('unauthenticated and rep access to admin endpoints is blocked', async () => {
   assert.equal((await fetch(base + '/api/enquiries')).status, 401);
-  for (const u of ['/api/salespeople', '/api/reports/dashboard', '/api/enquiries/export/csv', '/api/whatsapp/templates']) {
+  for (const u of ['/api/salespeople', '/api/reports/dashboard', '/api/enquiries/export/csv', '/api/chatwoot/status']) {
     assert.equal((await fetch(base + u, { headers: { authorization: `Bearer ${repToken}` } })).status, 403, u);
   }
 });
 
-test('whatsapp templates: default cannot be deleted, others delete once, repeat/unknown give 404', async () => {
+test('chatwoot settings reject unknown template fields, bad inbox ids and over-long values', async () => {
   const adminToken = (await (await post('/api/auth/login', { username: 'admin', password: 'admin123' })).json()).token;
-  const h = { authorization: `Bearer ${adminToken}` };
-  const list = async () => (await (await fetch(base + '/api/whatsapp/templates', { headers: h })).json()).templates;
-  const def = (await list()).find((t) => t.is_default);
-  assert.equal((await fetch(base + `/api/whatsapp/templates/${def.id}`, { method: 'DELETE', headers: h })).status, 400);
-  const created = await post('/api/whatsapp/templates', { name: 'Tmp delete me', body: 'Hi {{customer_name}}' }, adminToken);
-  assert.equal(created.status, 201);
-  const tmp = (await list()).find((t) => t.name === 'Tmp delete me');
-  assert.equal((await fetch(base + `/api/whatsapp/templates/${tmp.id}`, { method: 'DELETE', headers: h })).status, 200);
-  assert.equal((await fetch(base + `/api/whatsapp/templates/${tmp.id}`, { method: 'DELETE', headers: h })).status, 404);
-  assert.equal((await fetch(base + '/api/whatsapp/templates/99999', { method: 'DELETE', headers: h })).status, 404);
+  const put = (body) => fetch(base + '/api/chatwoot/settings', {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await put({ params: ['customer_name', 'password_hash'] })).status, 400);
+  assert.equal((await put({ params: 'customer_name' })).status, 400);
+  assert.equal((await put({ inboxId: -3 })).status, 400);
+  assert.equal((await put({ inboxId: 'abc' })).status, 400);
+  assert.equal((await put({ autoSend: 'maybe' })).status, 400);
+  assert.equal((await put({ companyName: 'Z'.repeat(121) })).status, 400);
+  const ok = await put({ params: ['customer_name', 'company_name', 'exhibition_name'], autoSend: false });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).welcome.autoSend, false);
 });

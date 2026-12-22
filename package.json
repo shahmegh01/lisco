@@ -7,11 +7,12 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/p7_whatsapp_regeneration.test.js tests/ui_sort.test.js tests/p8_qa_fixes.test.js tests/p9_ocr_quality.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js",
-    "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js",
+    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/p8_qa_fixes.test.js tests/p9_ocr_quality.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js",
+    "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js",
     "test:ui": "node --test tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/p8_qa_fixes.test.js",
     "test:qa": "node --test --test-concurrency=1 tests/qa/",
-    "bench:scan": "node tests/qa/scan-benchmark/run-benchmark.js"
+    "bench:scan": "node tests/qa/scan-benchmark/run-benchmark.js",
+    "meta:setup": "node scripts/meta-whatsapp-setup.js"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -23,6 +24,7 @@
     "jsqr": "^1.4.0",
     "multer": "^1.4.5-lts.1",
     "mysql2": "^3.11.5",
+    "pdfkit": "^0.15.2",
     "tesseract.js": "^5.1.1"
   },
   "optionalDependencies": {

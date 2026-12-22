@@ -2,8 +2,10 @@ const migration001 = require('./001_p0_enterprise_integrity');
 const migration002 = require('./002_p1_crm_and_followups');
 const migration003 = require('./003_p2_password_hygiene');
 const migration004 = require('./004_p2_whatsapp_regeneration');
+const migration005 = require('./005_chatwoot');
+const migration006 = require('./006_sales_documents');
 
-const MIGRATIONS = [migration001, migration002, migration003, migration004];
+const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006];
 
 async function runMigrations(ctx) {
   const isMysql = ctx.dbClient === 'mysql';

@@ -72,7 +72,7 @@ test('P1-1: Migration 002 applied and catalog PUT negative-price validation + GE
   assert.equal(badUpdate.status, 400);
 });
 
-test('P1-2: Enquiry pagination, sorting, WhatsApp status filter, and RFC-4180 CSV export', async () => {
+test('P1-2: Enquiry pagination, sorting, Chatwoot status filter, and RFC-4180 CSV export', async () => {
   const page1Res = await fetch(`${baseUrl}/api/enquiries?page=1&limit=3&sortBy=enquiry_code&sortDir=ASC`, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
@@ -84,11 +84,19 @@ test('P1-2: Enquiry pagination, sorting, WhatsApp status filter, and RFC-4180 CS
   assert.ok(p1.pagination.total >= 7);
   assert.ok(p1.enquiries[0].enquiry_code < p1.enquiries[1].enquiry_code);
 
-  const waFilterRes = await fetch(`${baseUrl}/api/enquiries?whatsappStatus=read`, {
+  const firstId = p1.enquiries[0].id;
+  await db.run("UPDATE enquiries SET chatwoot_status = 'welcome_sent' WHERE id = ?", [firstId]);
+  const cwFilterRes = await fetch(`${baseUrl}/api/enquiries?chatwootStatus=welcome_sent`, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
-  const waFiltered = await waFilterRes.json();
-  assert.ok(waFiltered.enquiries.every((e) => e.whatsapp?.delivery_status === 'read'));
+  const cwFiltered = await cwFilterRes.json();
+  assert.ok(cwFiltered.enquiries.length >= 1);
+  assert.ok(cwFiltered.enquiries.every((e) => e.chatwoot?.status === 'welcome_sent'));
+  const multiRes = await (await fetch(`${baseUrl}/api/enquiries?chatwootStatus=failed,welcome_failed`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  })).json();
+  assert.ok(multiRes.enquiries.every((e) => ['failed', 'welcome_failed'].includes(e.chatwoot?.status)));
+  await db.run("UPDATE enquiries SET chatwoot_status = 'not_synced' WHERE id = ?", [firstId]);
 
   const csvRes = await fetch(`${baseUrl}/api/enquiries/export/csv`, {
     headers: { Authorization: `Bearer ${adminToken}` },
@@ -209,13 +217,13 @@ test('P1-4: Salesperson detail API & Dashboard/Reports SQL consistency check', a
 
   const sqlTotal = (await db.get('SELECT COUNT(*) AS c FROM enquiries WHERE exhibition_id = 1')).c;
   const sqlQr = (await db.get("SELECT COUNT(*) AS c FROM enquiries WHERE exhibition_id = 1 AND scan_method = 'qr'")).c;
-  const sqlFailed = (await db.get("SELECT COUNT(*) AS c FROM whatsapp_logs wl JOIN enquiries en ON en.id = wl.enquiry_id WHERE en.exhibition_id = 1 AND wl.delivery_status = 'failed'")).c;
+  const sqlFailed = (await db.get("SELECT COUNT(*) AS c FROM enquiries WHERE exhibition_id = 1 AND chatwoot_status IN ('failed', 'welcome_failed')")).c;
 
   assert.equal(dash.kpis.totalEnquiries, sqlTotal);
   assert.equal(rep.kpis.totalEnquiries, sqlTotal);
   assert.equal(dash.scanBreakdown.qr, sqlQr);
   assert.equal(rep.scanBreakdown.qr, sqlQr);
-  assert.equal(dash.kpis.whatsappFailed, sqlFailed);
+  assert.equal(dash.kpis.chatwootFailed, sqlFailed);
   // Zero-enquiry products must still appear in byProduct when filtered
   assert.equal(rep.byProduct.length, (await db.get('SELECT COUNT(*) AS c FROM products')).c);
 });

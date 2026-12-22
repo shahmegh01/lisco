@@ -9,8 +9,9 @@ const exhibitionRoutes = require('./routes/exhibitions');
 const salespersonRoutes = require('./routes/salespeople');
 const catalogRoutes = require('./routes/catalog');
 const enquiryRoutes = require('./routes/enquiries');
-const whatsappRoutes = require('./routes/whatsapp');
+const chatwootRoutes = require('./routes/chatwoot');
 const reportRoutes = require('./routes/reports');
+const documentRoutes = require('./routes/documents');
 
 function createApp() {
   const app = express();
@@ -51,7 +52,7 @@ function createApp() {
         status: 'ok',
         database: 'connected',
         dbClient: config.dbClient,
-        whatsappMode: config.whatsapp.mode,
+        chatwoot: config.chatwoot.url && config.chatwoot.platformToken ? 'configured' : 'not_configured',
         timestamp: new Date().toISOString(),
       });
     } catch {
@@ -69,8 +70,10 @@ function createApp() {
   app.use('/api/salespeople', salespersonRoutes);
   app.use('/api', catalogRoutes);
   app.use('/api/enquiries', enquiryRoutes);
-  app.use('/api/whatsapp', whatsappRoutes);
+  app.use('/api/chatwoot', chatwootRoutes);
   app.use('/api/reports', reportRoutes);
+  app.use('/api/documents', documentRoutes);
+  app.use('/d', documentRoutes.publicRouter);
 
   // Page routes
   app.get('/admin', (req, res) => {

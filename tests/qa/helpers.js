@@ -36,7 +36,6 @@ async function start() {
   process.env.DB_CLIENT = 'sqlite';
   process.env.INITIAL_ADMIN_PASSWORD = ADMIN_PASSWORD;
   process.env.INITIAL_SALES_PASSWORD = SALES_PASSWORD;
-  process.env.WHATSAPP_MODE = 'sandbox';
   db = require('../../server/db');
   const { createApp } = require('../../server/index');
   await db.initDb({ seed: true });

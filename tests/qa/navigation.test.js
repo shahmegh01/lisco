@@ -72,7 +72,7 @@ async function adminPage(width) {
   return { ctx, page, errors };
 }
 
-const VIEWS = ['dashboard', 'enquiries', 'salespeople', 'exhibitions', 'products', 'whatsapp', 'reports'];
+const VIEWS = ['dashboard', 'enquiries', 'salespeople', 'exhibitions', 'products', 'inbox', 'integrations', 'reports'];
 
 test('NAV05 admin sidebar opens every view on desktop', async () => {
   const { ctx, page, errors } = await adminPage(1366);

@@ -777,7 +777,7 @@ table.table {
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   z-index: 65;
   box-shadow: 0 -2px 10px rgba(31, 30, 28, 0.06);
 }
@@ -1048,3 +1048,6 @@ details.more-capture[open] > summary::after { content: '\2212'; }
 img.img-fallback { object-fit: contain !important; background: var(--bg-subtle); padding: 4px; }
 /* Enquiry numbers are identifiers, not alerts: graphite on stone, in a fixed-width face */
 .badge-code { background: var(--bg-subtle); color: var(--text-primary); border-color: var(--border-strong); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; letter-spacing: 0; }
+
+/* Quotes & invoices in the salesperson app's visitor details */
+.sp-docs-title { margin: 20px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }

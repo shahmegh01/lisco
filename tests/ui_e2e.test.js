@@ -178,12 +178,14 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   assert.match(await page.textContent('#summaryProvenanceBadge'), /1 Verified/);
   await page.click('#submitEnquiryBtn');
 
-  // Success Confirmation & WhatsApp Status
+  // Success Confirmation & Chatwoot status (not connected in tests, so never "sent")
   await page.waitForSelector('#stepSuccessPane:not(.hidden)');
   const enqCode = await page.textContent('#createdEnquiryCode');
   assert.match(enqCode, /^ENQ-\d{4}-\d+$/);
-  const waMsg = await page.textContent('#waMessagePreview');
-  assert.match(waMsg, /Rohan/);
+  assert.match(await page.textContent('#cwStatusBadge'), /Adding|Chatwoot off/);
+  assert.ok((await page.textContent('#cwStatusText')).trim().length > 0);
+  assert.equal(await page.locator('#cwOpenChatBtn.hidden').count(), 1, 'No chat link before a conversation exists');
+  assert.ok(await page.isVisible('#navChatsBtn'), 'Chats button in the bottom navigation');
 
   // Screen 7: My Enquiries Search + Detail Modal
   await page.click('#viewMyEnquiriesAfterBtn');
@@ -228,11 +230,13 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.ok(totalEnq >= 8);
   assert.ok(await page.isVisible('#qaAddSalespersonBtn'));
   assert.ok(await page.isVisible('#autoSyncToggleBtn'));
-  assert.ok(await page.isVisible('#kpiCardWaFailed'));
+  assert.ok(await page.isVisible('#kpiCardCwFailed'));
+  assert.ok(await page.isVisible('#kpiCardCwSynced'));
 
-  // Verify the graphite sidebar (#1F1E1C -> rgb(31, 30, 28))
+  // The redesigned sidebar is light, with the Conversations group
   const sidebarBg = await page.locator('#adminSidebar').evaluate((el) => getComputedStyle(el).backgroundColor);
-  assert.equal(sidebarBg, 'rgb(31, 30, 28)');
+  assert.equal(sidebarBg, 'rgb(255, 255, 255)');
+  assert.equal(await page.locator('.side-link[data-view="whatsapp"]').count(), 0, 'Old WhatsApp center is gone');
 
   // 2. Enquiries Management (Quick Chips + Instant Search + Slide-Over Drawer + Follow-up/Note + Status Update)
   await page.click('.side-link[data-view="enquiries"]');
@@ -286,21 +290,17 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.match(await page.textContent('#categoriesTableBody'), /Industrial Automation/);
   await page.click('[data-prodtab="list"]');
 
-  // 6. WhatsApp Center (Live Template Preview + Logs + Settings)
-  await page.click('.side-link[data-view="whatsapp"]');
-  await page.waitForSelector('#view-whatsapp:not(.hidden)');
-  await page.click('#openNewTemplateBtn');
-  await page.waitForSelector('#tplForm');
-  await page.click('.var-chip[data-var="{{enquiry_id}}"]');
-  const livePreview = await page.textContent('#tplLivePreview');
-  assert.match(livePreview, /ENQ-2026-1099/, 'Live WhatsApp preview should render variables dynamically');
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('#modalBackdrop', { state: 'hidden' });
-
-  await page.click('[data-watab="logs"]');
-  await page.waitForSelector('#waLogsPane:not(.hidden)');
-  await page.click('[data-watab="settings"]');
-  await page.waitForSelector('#waSettingsPane:not(.hidden)');
+  // 6. Chatwoot: Integrations page and the Inbox (not connected in tests)
+  await page.click('.side-link[data-view="integrations"]');
+  await page.waitForSelector('#view-integrations:not(.hidden)');
+  await page.waitForFunction(() => (document.querySelector('#cwStatusBadge')?.textContent || '').trim().length > 0);
+  assert.ok(await page.isVisible('#cwConnectBtn'));
+  assert.ok(await page.isVisible('#cwSettingsForm'));
+  await page.click('.side-link[data-view="inbox"]');
+  await page.waitForSelector('#view-inbox:not(.hidden)');
+  await page.waitForSelector('#inboxEmpty:not(.hidden)');
+  assert.match(await page.textContent('#inboxEmpty'), /Chatwoot/);
+  await page.click('.side-link[data-view="dashboard"]');
 
   // 7. Reports & Analytics
   await page.click('.side-link[data-view="reports"]');

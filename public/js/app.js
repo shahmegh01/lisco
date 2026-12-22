@@ -109,6 +109,9 @@
     setTimeout(() => toast.remove(), isError ? 5000 : 3000);
   }
 
+  // Quotations and proforma invoices (shared with the admin): only this salesperson's own visitors.
+  window.LiscoDocs.init({ token: () => state.token, toast: (msg, isError) => showToast(msg, isError), isAdmin: false });
+
   async function api(path, options = {}) {
     const headers = options.headers ? { ...options.headers } : {};
     if (state.token) {
@@ -623,9 +626,10 @@
     window.scrollTo(0, 0);
   }
 
-  document.querySelectorAll('.pwa-nav-btn').forEach((btn) => {
+  document.querySelectorAll('.pwa-nav-btn[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+  $('navChatsBtn').addEventListener('click', () => openChats());
 
   $('startNewEnquiryBtn').addEventListener('click', () => {
     const ex = getSelectedExhibition();
@@ -1570,21 +1574,7 @@
       $('createdEnquiryCode').textContent = res.enquiry.enquiry_code;
       $('createdEnquiryMeta').textContent = `Exhibition: ${res.enquiry.exhibition_name} • Captured by ${res.enquiry.salesperson_name}`;
 
-      const badge = $('waStatusBadge');
-      if (res.whatsapp && !res.whatsapp.skipped) {
-        const st = String(res.whatsapp.deliveryStatus || 'queued').toUpperCase();
-        const mode = String(res.whatsapp.mode || 'sandbox').toUpperCase();
-        badge.textContent = `${st} (${mode})`;
-        badge.className = `badge ${st === 'FAILED' ? 'badge-soft-red' : (st === 'QUEUED' ? 'badge-amber' : 'badge-green')}`;
-        $('waMessagePreview').textContent = res.whatsapp.messageBody || '';
-        const errPart = res.whatsapp.errorMessage ? ` • Note: ${res.whatsapp.errorMessage}` : '';
-        $('waMetaInfo').textContent = `Recipient: ${res.enquiry.whatsapp_number || res.enquiry.mobile} • Template: ${res.whatsapp.templateName}${errPart}`;
-      } else {
-        badge.textContent = 'SKIPPED';
-        badge.className = 'badge badge-gray';
-        $('waMessagePreview').textContent = res.whatsapp?.reason || 'WhatsApp dispatch skipped (consent not granted or auto-send disabled).';
-        $('waMetaInfo').textContent = '';
-      }
+      renderChatwootResult(res.enquiry, res.chatwoot || res.enquiry.chatwoot);
 
       await loadMyEnquiries();
       goToStep(7);
@@ -1646,29 +1636,80 @@
             <div class="clamp-2" style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
             <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.created_at || '')}</div>
           </div>
-          <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">${escapeHtml((e.whatsapp?.delivery_status || 'none').toUpperCase())}</span>
+          ${cwBadge(cwStatusOf(e))}
         </div>
       `)
       .join('');
   }
 
-  function waBadgeClass(status) {
-    const s = String(status || '').toLowerCase();
-    if (s === 'delivered' || s === 'read' || s === 'sent') return 'badge-green';
-    if (s === 'failed') return 'badge-soft-red';
-    if (s === 'queued') return 'badge-amber';
-    return 'badge-gray';
+  // Chatwoot sync status of an enquiry: label and badge colour.
+  const CW_STATUS = {
+    welcome_sent: ['Welcome sent', 'badge-green'],
+    contact_synced: ['In Chatwoot', 'badge-green'],
+    welcome_failed: ['Welcome failed', 'badge-soft-red'],
+    failed: ['Not synced', 'badge-soft-red'],
+    pending: ['Adding', 'badge-amber'],
+    not_connected: ['Chatwoot off', 'badge-gray'],
+    not_synced: ['Not synced', 'badge-gray'],
+  };
+  function cwStatusOf(e) {
+    return String(e?.chatwoot?.status || e?.chatwoot_status || 'not_synced');
+  }
+  function cwBadge(status) {
+    const [label, cls] = CW_STATUS[status] || [status, 'badge-gray'];
+    return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
+  }
+
+  function renderChatwootResult(enquiry, cw) {
+    const status = cw?.status || 'pending';
+    const [label, cls] = CW_STATUS[status] || [status, 'badge-gray'];
+    const badge = $('cwStatusBadge');
+    badge.textContent = label;
+    badge.className = `badge ${cls}`;
+    const consent = Number(enquiry?.whatsapp_consent ?? 1) === 1;
+    let text;
+    if (status === 'not_connected') text = 'Chatwoot is not connected, so the visitor was saved in LISCO only.';
+    else if (status === 'pending') text = consent
+      ? 'The visitor is being added to Chatwoot. If a welcome template is approved, the WhatsApp welcome is sent and the chat is assigned to you.'
+      : 'The visitor is being added to Chatwoot. No welcome message, because WhatsApp consent was not given.';
+    else if (status === 'welcome_sent') text = 'The WhatsApp welcome was sent. Replies will appear in Chats.';
+    else if (status === 'contact_synced') text = 'The visitor was added to Chatwoot.';
+    else text = cw?.error || 'Chatwoot sync did not finish. An admin can retry it.';
+    $('cwStatusText').textContent = text;
+    const btn = $('cwOpenChatBtn');
+    btn.classList.toggle('hidden', !cw?.conversationUrl);
+    btn.onclick = () => openChats(cw?.conversationUrl);
+  }
+
+  // Opens Chatwoot signed in as this salesperson. A direct conversation link is
+  // followed after sign-in by Chatwoot itself, since the session cookie is then set.
+  async function openChats(targetUrl) {
+    const win = window.open('about:blank', '_blank');
+    try {
+      const link = await api('/api/chatwoot/sso');
+      if (!link?.url) throw new Error('Chatwoot did not return a sign-in link.');
+      if (win) {
+        win.location.href = link.url;
+        if (targetUrl) setTimeout(() => { try { win.location.href = targetUrl; } catch { /* cross-origin after sign-in */ } }, 2500);
+      } else {
+        window.location.href = link.url;
+      }
+    } catch (err) {
+      if (win) win.close();
+      showToast(err.message, true);
+    }
   }
 
   function renderMyEnquiriesList() {
     const q = $('historySearchInput').value.trim().toLowerCase();
     const exId = $('historyExhibitionFilter').value;
-    const waStatus = $('historyWaFilter').value;
+    const cwFilter = $('historyCwFilter').value;
+    const cwAllowed = cwFilter ? cwFilter.split(',') : null;
     const todayStr = new Date().toISOString().slice(0, 10);
 
     const filtered = state.myEnquiries.filter((e) => {
       if (exId && String(e.exhibition_id) !== String(exId)) return false;
-      if (waStatus && String(e.whatsapp?.delivery_status || '').toLowerCase() !== waStatus) return false;
+      if (cwAllowed && !cwAllowed.includes(cwStatusOf(e))) return false;
       if (state.historyTodayOnly && !(e.created_at || '').startsWith(todayStr)) return false;
       if (q) {
         const hay = `${e.enquiry_code} ${e.company_name} ${e.contact_name} ${e.mobile} ${e.email}`.toLowerCase();
@@ -1690,14 +1731,13 @@
       const card = document.createElement('div');
       card.className = 'card';
       card.style.marginBottom = '10px';
-      const waSt = (e.whatsapp?.delivery_status || 'none').toUpperCase();
       card.innerHTML = `
         <div class="card-body" style="padding:13px 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
             <span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span>
             <div style="display:flex; gap:6px; align-items:center;">
               <span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span>
-              <span class="badge ${waBadgeClass(e.whatsapp?.delivery_status)}">WA: ${escapeHtml(waSt)}</span>
+              ${cwBadge(cwStatusOf(e))}
             </div>
           </div>
           <div class="clamp-2" style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
@@ -1753,8 +1793,11 @@
       <div style="margin-bottom:12px;">
         ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
       </div>
-      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">WhatsApp Status</div>
-      <div class="wa-preview-box">${escapeHtml(en.whatsapp?.message_body || 'No message log')}</div>
+      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Chats</div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        ${cwBadge(cwStatusOf(en))}
+        ${en.chatwoot?.error ? `<span style="font-size:12px; color:var(--text-muted);">${escapeHtml(en.chatwoot.error)}</span>` : ''}
+      </div>
     `;
   }
 
@@ -1765,9 +1808,12 @@
       <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
         <button type="button" class="btn btn-primary btn-sm" id="editMyEnqBtn">Edit details</button>
         <button type="button" class="btn btn-secondary btn-sm" id="editMyEnqProductsBtn">Edit products</button>
-      </div>`;
+      </div>
+      <h4 class="sp-docs-title">Quotes &amp; invoices</h4>
+      <div id="spDocsPanel"></div>`;
     body.querySelector('#editMyEnqBtn').addEventListener('click', () => renderMyEnquiryEditForm(en));
     body.querySelector('#editMyEnqProductsBtn').addEventListener('click', () => renderMyEnquiryProductsForm(en));
+    window.LiscoDocs.renderEnquiryPanel(body.querySelector('#spDocsPanel'), Number(en.id));
   }
 
   function renderMyEnquiryEditForm(en) {
@@ -2036,7 +2082,7 @@
   });
 
   $('historySearchInput').addEventListener('input', renderMyEnquiriesList);
-  ['historyExhibitionFilter', 'historyWaFilter'].forEach((id) => {
+  ['historyExhibitionFilter', 'historyCwFilter'].forEach((id) => {
     $(id).addEventListener('change', renderMyEnquiriesList);
   });
 
@@ -2049,7 +2095,7 @@
   $('historyClearFiltersBtn').addEventListener('click', () => {
     $('historySearchInput').value = '';
     $('historyExhibitionFilter').value = '';
-    $('historyWaFilter').value = '';
+    $('historyCwFilter').value = '';
     state.historyTodayOnly = false;
     $('historyTodayChip').classList.remove('active');
     renderMyEnquiriesList();

@@ -56,7 +56,7 @@ for (const width of [375, 768, 1366, 1920]) {
     await page.fill('#adminPassword', qa.ADMIN_PASSWORD);
     await page.click('#adminLoginBtn');
     await page.waitForSelector('#view-dashboard:not(.hidden)');
-    for (const v of ['dashboard', 'enquiries', 'salespeople', 'exhibitions', 'products', 'whatsapp', 'reports']) {
+    for (const v of ['dashboard', 'enquiries', 'salespeople', 'exhibitions', 'products', 'inbox', 'integrations', 'reports']) {
       await page.evaluate((view) => window.adminNav(view), v);
       await page.waitForSelector(`#view-${v}:not(.hidden)`);
       await page.waitForLoadState('networkidle');
