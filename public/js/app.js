@@ -980,20 +980,27 @@
   }
 
   async function runImageExtraction(blobOrFile) {
-    setScanStatus('Scanning image for QR codes and running OCR text extraction...');
-    try {
-      const qrText = await tryQrOnImage(blobOrFile);
-      if (qrText) {
-        await handleDecodedText(qrText, 'qr');
-        return;
-      }
-      // In QR mode the salesperson asked for the code, not the card's print: a photo with no
-      // readable code says so, rather than quietly reading the card as text.
-      if (state.scanMode === 'qr') {
+    // Each mode does one job. QR mode reads only the code (and follows its link); Card OCR
+    // reads only the printed text on the card, even when the card also carries a QR code.
+    if (state.scanMode === 'qr') {
+      setScanStatus('Looking for a QR code in the image...');
+      try {
+        const qrText = await tryQrOnImage(blobOrFile);
+        if (qrText) {
+          await handleDecodedText(qrText, 'qr');
+          return;
+        }
         setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, switch to <strong>Card OCR</strong>.', 'warning');
         showToast('No QR code found. Try again or switch to Card OCR', true);
-        return;
+      } catch (err) {
+        setScanStatus(`QR scan failed: ${escapeHtml(err.message)}`, 'error');
+        showToast(err.message, true);
       }
+      return;
+    }
+
+    setScanStatus('Reading the text printed on the card...');
+    try {
 
       const formData = new FormData();
       let prepared = null;
