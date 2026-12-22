@@ -432,7 +432,7 @@ async function loadEnquiry(enquiryId) {
     `SELECT en.*, u.name AS salesperson_name, u.chatwoot_user_id AS salesperson_chatwoot_id,
             u.id AS salesperson_user_id, u.email AS salesperson_email, u.username AS salesperson_username,
             u.role AS salesperson_role, u.is_active AS salesperson_active,
-            ex.name AS exhibition_name, ex.code AS exhibition_code
+            ex.name AS exhibition_name, ex.code AS exhibition_code, ex.welcome_template_id AS exhibition_welcome_template_id
      FROM enquiries en
      JOIN users u ON u.id = en.salesperson_id
      JOIN exhibitions ex ON ex.id = en.exhibition_id
@@ -590,27 +590,45 @@ async function getInbox(inboxId) {
   return app('GET', `/inboxes/${inboxId}`);
 }
 
+function parseParams(raw) {
+  return String(raw || '').split(',').map((x) => x.trim()).filter((x) => TEMPLATE_FIELDS[x]);
+}
+
+// Which welcome message a visitor gets: the one chosen for their exhibition, else the default entry
+// of the welcome-message library, else the single template set before the library existed.
+async function resolveWelcomeTemplate(en, settings) {
+  let row = null;
+  if (en.exhibition_welcome_template_id) {
+    row = await db.get('SELECT * FROM welcome_templates WHERE id = ?', [en.exhibition_welcome_template_id]);
+  }
+  if (!row) row = await db.get('SELECT * FROM welcome_templates WHERE is_default = 1 ORDER BY id LIMIT 1');
+  if (row) return { name: row.template_name, language: row.language || 'en', params: parseParams(row.params), label: row.label };
+  if (!settings.templateName) return null;
+  return { name: settings.templateName, language: settings.language, params: settings.params, label: settings.templateName };
+}
+
 async function sendWelcome(en, contactId) {
   const settings = await welcomeSettings();
   if (!settings.autoSend) return { sent: false, reason: 'Automatic welcome message is switched off' };
-  if (!settings.inboxId || !settings.templateName) return { sent: false, reason: 'No WhatsApp inbox or welcome template chosen in Integrations' };
+  const chosen = await resolveWelcomeTemplate(en, settings);
+  if (!settings.inboxId || !chosen) return { sent: false, reason: 'No WhatsApp inbox or welcome message chosen in Integrations' };
   if (!Number(en.whatsapp_consent)) return { sent: false, reason: 'Visitor did not agree to WhatsApp messages' };
   if (!toE164(en.whatsapp_number || en.mobile)) return { sent: false, reason: 'No valid WhatsApp number' };
 
   const inbox = await getInbox(settings.inboxId);
   const templates = Array.isArray(inbox?.message_templates) ? inbox.message_templates : [];
-  const template = templates.find((t) => t.name === settings.templateName
-    && String(t.language || '').toLowerCase() === settings.language.toLowerCase());
+  const template = templates.find((t) => t.name === chosen.name
+    && String(t.language || '').toLowerCase() === chosen.language.toLowerCase());
   if (!template) {
-    throw new ChatwootError(`Template "${settings.templateName}" (${settings.language}) is not in the WhatsApp inbox. Sync templates in Chatwoot.`);
+    throw new ChatwootError(`Template "${chosen.name}" (${chosen.language}) is not in the WhatsApp inbox. Click "Refresh from Meta" in Integrations.`);
   }
   if (String(template.status || '').toLowerCase() !== 'approved') {
-    throw new ChatwootError(`Template "${settings.templateName}" is ${String(template.status || 'not approved').toLowerCase()} at Meta, so WhatsApp will not send it yet.`);
+    throw new ChatwootError(`Template "${chosen.name}" is ${String(template.status || 'not approved').toLowerCase()} at Meta, so WhatsApp will not send it yet.`);
   }
 
   const companyName = await getSetting('company_name', config.companyName);
   const values = {};
-  settings.params.forEach((field, i) => { values[String(i + 1)] = templateValue(field, en, companyName); });
+  chosen.params.forEach((field, i) => { values[String(i + 1)] = templateValue(field, en, companyName); });
 
   const conversation = await app('POST', '/conversations', {
     inbox_id: settings.inboxId,
@@ -827,6 +845,11 @@ async function status(req) {
   return out;
 }
 
+// Asks Chatwoot to fetch the inbox's templates from Meta again (new ones, and approval changes).
+async function syncTemplates(inboxId) {
+  await app('POST', `/inboxes/${inboxId}/sync_templates`);
+}
+
 async function listInboxes() {
   const res = await app('GET', '/inboxes');
   const list = res?.payload || [];
@@ -869,6 +892,9 @@ module.exports = {
   handleWebhook,
   status,
   listInboxes,
+  syncTemplates,
+  welcomeSettings,
+  templateValue,
   toE164,
   renderTemplateText,
 };
