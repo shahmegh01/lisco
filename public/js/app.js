@@ -857,16 +857,19 @@
           canvas.height = Math.round(vh * scale);
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         }
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        if (typeof window.jsQR === 'function') {
+        let found = await detectQrNative(canvas);
+        if (!state.cameraStream || state.scanMode !== 'qr') return;
+        if (!found && typeof window.jsQR === 'function') {
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
             inversionAttempts: 'attemptBoth',
           });
-          if (code && code.data) {
-            stopCamera();
-            await handleDecodedText(code.data, 'qr');
-            return;
-          }
+          found = code && code.data ? code.data : null;
+        }
+        if (found) {
+          stopCamera();
+          await handleDecodedText(found, 'qr');
+          return;
         }
       }
       state.qrLoopTimer = requestAnimationFrame(tick);
@@ -911,8 +914,33 @@
     e.target.value = '';
   });
 
+  // The phone's own barcode reader (Chrome on Android, and others that ship BarcodeDetector) reads
+  // codes jsQR misses: glare, a screen's moiré, a code held at an angle. jsQR stays the fallback.
+  let nativeQrDetector;
+  function getNativeQrDetector() {
+    if (nativeQrDetector !== undefined) return nativeQrDetector;
+    nativeQrDetector = null;
+    try {
+      if ('BarcodeDetector' in window) nativeQrDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    } catch {
+      nativeQrDetector = null;
+    }
+    return nativeQrDetector;
+  }
+  async function detectQrNative(source) {
+    const detector = getNativeQrDetector();
+    if (!detector) return null;
+    try {
+      const codes = await detector.detect(source);
+      const hit = codes.find((c) => c && c.rawValue);
+      return hit ? hit.rawValue : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function tryQrOnImage(blobOrFile) {
-    if (typeof window.jsQR !== 'function') return null;
+    if (typeof window.jsQR !== 'function' && !getNativeQrDetector()) return null;
     const imgUrl = URL.createObjectURL(blobOrFile);
     try {
       const img = await new Promise((resolve, reject) => {
@@ -921,6 +949,10 @@
         el.onerror = reject;
         el.src = imgUrl;
       });
+      const nativeHit = await detectQrNative(img);
+      if (nativeHit) return nativeHit;
+      if (typeof window.jsQR !== 'function') return null;
+
       const canvas = $('scanCanvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const maxDim = Math.max(img.width, img.height);
@@ -953,6 +985,13 @@
       const qrText = await tryQrOnImage(blobOrFile);
       if (qrText) {
         await handleDecodedText(qrText, 'qr');
+        return;
+      }
+      // In QR mode the salesperson asked for the code, not the card's print: a photo with no
+      // readable code says so, rather than quietly reading the card as text.
+      if (state.scanMode === 'qr') {
+        setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, switch to <strong>Card OCR</strong>.', 'warning');
+        showToast('No QR code found. Try again or switch to Card OCR', true);
         return;
       }
 
@@ -1061,6 +1100,7 @@
       pincode: fields.pincode || '',
     };
 
+    state.scanWebsite = incomingMap.website;
     TRACKED_FIELDS.forEach((f) => {
       const val = incomingMap[f.key] || '';
       $(f.id).value = val;
@@ -1164,6 +1204,17 @@
         body: JSON.stringify({ rawText: rawUrl, mode: 'qr' }),
       });
       const f = res.fields || {};
+      // Values left by an earlier scan are only a guess ('extracted'). When the salesperson fetches a
+      // different site than the one that scan read, those guesses belong to someone else, so the
+      // site's details replace them. What they typed or marked Verified is never overwritten, and
+      // fetching the scanned card's own site only fills the gaps.
+      const hostOf = (u) => {
+        try { return new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname.replace(/^www\./, ''); } catch { return ''; }
+      };
+      const sameSiteAsScan = Boolean(state.scanWebsite) && hostOf(state.scanWebsite) === hostOf(f.website || rawUrl);
+      const canReplace = (key, id) => !$(id).value.trim() || (!sameSiteAsScan && state.fieldSources[key] === 'extracted');
+      const FIELD_LABELS = { companyName: 'company', contactName: 'name', mobile: 'phone', email: 'email', designation: 'designation', address: 'address' };
+      const filled = [];
       const mapPairs = [
         ['vCompanyName', 'companyName', f.companyName],
         ['vContactName', 'contactName', f.contactName],
@@ -1173,12 +1224,13 @@
         ['vAddress', 'address', foldAddressExtras(f.address, [f.city, f.state, f.country, f.pincode])],
       ];
       mapPairs.forEach(([id, key, val]) => {
-        if (val && !$(id).value.trim()) {
+        if (val && canReplace(key, id) && $(id).value.trim() !== val) {
           $(id).value = val;
           state.fieldSources[key] = 'extracted';
+          filled.push(FIELD_LABELS[key]);
         }
       });
-      if ($('vSameAsMobile').checked && $('vMobile').value.trim() && !$('vWhatsappNumber').value.trim()) {
+      if ($('vSameAsMobile').checked && $('vMobile').value.trim() && (!$('vWhatsappNumber').value.trim() || filled.includes('phone'))) {
         $('vWhatsappNumber').value = $('vMobile').value.trim();
         state.fieldSources.whatsappNumber = state.fieldSources.mobile || 'extracted';
       }
@@ -1188,9 +1240,9 @@
       }
       renderAllProvenanceBadges();
       saveDraft();
-      if (res.crawled) showToast('Public company details fetched (marked Extracted)');
-      else if (res.crawlWarning) showToast(res.crawlWarning, true);
-      else showToast('Parsed available details from URL');
+      if (res.crawlWarning) showToast(res.crawlWarning, true);
+      else if (filled.length) showToast(`Filled ${filled.join(', ')} from the website (marked Extracted)`);
+      else showToast('No new details found on that website', true);
     } catch (err) {
       showToast(err.message, true);
     } finally {
