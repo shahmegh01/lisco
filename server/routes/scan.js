@@ -59,6 +59,30 @@ function buildExtractedFieldSources(fields) {
   return sources;
 }
 
+// The salesperson sees this at the stall, so it says what happened in plain words and what to do,
+// not a network error code.
+function friendlyCrawlWarning(link, err) {
+  const msg = String(err && err.message || '');
+  const code = String(err && (err.code || err.cause?.code) || '');
+  let why;
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(msg + code)) {
+    why = 'this website does not exist (the address is not registered or is misspelled)';
+  } else if (/ECONNREFUSED|ECONNRESET|EHOSTUNREACH|certificate|SSL|TLS/i.test(msg + code)) {
+    why = 'the website could not be opened';
+  } else if (/timeout|timed out|aborted/i.test(msg + code)) {
+    why = 'the website took too long to respond';
+  } else if (/placeholder|parked|no content/i.test(msg)) {
+    why = 'the website has no content yet (it shows a parked or placeholder page)';
+  } else if (/CAPTCHA|anti-bot/i.test(msg)) {
+    why = 'the website blocks automatic reading';
+  } else if (/HTTP \d+/.test(msg)) {
+    why = `the website returned an error (${msg.match(/HTTP \d+/)[0]})`;
+  } else {
+    why = msg || 'the website could not be read';
+  }
+  return `Link found (${link}), but ${why}. Check the link with the visitor or enter their details by hand.`;
+}
+
 router.post('/parse-text', requireAuth, async (req, res) => {
   const { rawText } = req.body || {};
   if (!rawText || typeof rawText !== 'string') {
@@ -83,7 +107,7 @@ router.post('/parse-text', requireAuth, async (req, res) => {
       crawled = true;
       sourceType = crawlRes.sourceType;
     } catch (err) {
-      crawlWarning = `QR link detected (${rawText.trim()}), auto-crawl skipped: ${err.message}`;
+      crawlWarning = friendlyCrawlWarning(rawText.trim(), err);
     }
   }
 

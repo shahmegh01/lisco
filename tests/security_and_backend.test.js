@@ -501,7 +501,7 @@ test('L100+: QR Auto-Crawler parses digital card HTML, vCard URLs, delimited QR 
   assert.equal(apiWarnRes.status, 200);
   const apiWarnJson = await apiWarnRes.json();
   assert.equal(apiWarnJson.crawled, false);
-  assert.match(apiWarnJson.crawlWarning, /auto-crawl skipped/i);
+  assert.match(apiWarnJson.crawlWarning, /Link found .*enter their details by hand/i);
 
   // 5. Large >20KB page preserves <footer>/<address>, contactPoint JSON-LD, and prioritizes contact@ over hr@
   const longFiller = '<p>' + 'Industrial automation equipment manufacturing '.repeat(500) + '</p>';
