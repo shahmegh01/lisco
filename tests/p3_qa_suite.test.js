@@ -437,7 +437,7 @@ test('P3-3: Pagination boundaries, invalid inputs, Unicode safety & empty report
   })).json();
   assert.equal(dashFuture.kpis.totalEnquiries, 0);
   assert.equal(repFuture.kpis.totalEnquiries, 0);
-  assert.equal(dashFuture.kpis.whatsappSent, 0);
+  assert.equal(dashFuture.kpis.chatwootWelcomeSent, 0);
 });
 
 test('P3-4: Accessibility audit - labels, ARIA dialogs, keyboard navigation, Escape focus restore & alt attributes (Module N)', async () => {

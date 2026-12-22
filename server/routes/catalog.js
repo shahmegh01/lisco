@@ -205,6 +205,20 @@ router.get('/products/:id', requireAuth, async (req, res) => {
   }
 });
 
+// HSN is 4 to 8 digits; GST is a percentage from 0 to 40. Empty values keep the defaults.
+function taxFields(body, existing = {}) {
+  const hsnRaw = body?.hsn_code;
+  const gstRaw = body?.gst_rate;
+  const hsn = hsnRaw === undefined ? (existing.hsn_code || '') : text(hsnRaw, 'HSN code', { max: 20 });
+  if (hsn && !/^\d{4,8}$/.test(hsn)) return { error: 'HSN code must be 4 to 8 digits' };
+  let gst = existing.gst_rate ?? 18;
+  if (gstRaw !== undefined && gstRaw !== '') {
+    gst = Number(gstRaw);
+    if (!Number.isFinite(gst) || gst < 0 || gst > 40) return { error: 'GST % must be between 0 and 40' };
+  }
+  return { hsn, gst: Math.round(Number(gst) * 100) / 100 };
+}
+
 router.post('/products', requireAuth, requireAdmin, upload.single('image'), checkUploadedImage, async (req, res) => {
   try {
     const { category_id, unit_price, is_active, image_url } = req.body || {};
@@ -217,12 +231,17 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
       discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
+    const tax = taxFields(req.body);
+    if (tax.error) {
+      discardUpload(req);
+      return res.status(400).json({ error: tax.error });
+    }
     const finalSku = sku ? sku.toUpperCase() : `PRD-${Date.now().toString(36).toUpperCase()}`;
     const uploadedUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || '');
 
     const result = await db.run(
-      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active, hsn_code, gst_rate)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         category_id ? Number(category_id) : null,
         finalSku,
@@ -232,6 +251,8 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
         unitLabel,
         uploadedUrl,
         is_active === 'false' || is_active === false || is_active === '0' ? 0 : 1,
+        tax.hsn,
+        tax.gst,
       ]
     );
 
@@ -278,6 +299,12 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
 
+    const tax = taxFields(req.body, existing);
+    if (tax.error) {
+      discardUpload(req);
+      return res.status(400).json({ error: tax.error });
+    }
+
     const finalImageUrl = req.file
       ? `/uploads/products/${req.file.filename}`
       : (image_url !== undefined ? image_url : existing.image_url);
@@ -289,7 +316,7 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     await db.run(
       `UPDATE products
-       SET category_id = ?, sku = ?, name = ?, description = ?, unit_price = ?, unit_label = ?, image_url = ?, is_active = ?, updated_at = ?
+       SET category_id = ?, sku = ?, name = ?, description = ?, unit_price = ?, unit_label = ?, image_url = ?, is_active = ?, hsn_code = ?, gst_rate = ?, updated_at = ?
        WHERE id = ?`,
       [
         category_id !== undefined ? (category_id ? Number(category_id) : null) : existing.category_id,
@@ -300,6 +327,8 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
         unitLabel,
         finalImageUrl,
         activeFlag,
+        tax.hsn,
+        tax.gst,
         nowStr,
         id,
       ]

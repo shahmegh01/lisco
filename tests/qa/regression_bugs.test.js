@@ -157,7 +157,7 @@ test('QA-012 non-text and empty names get a clear 400 on every admin form', asyn
   const calls = [
     ['POST', '/api/categories', { name: ['a'] }],
     ['POST', '/api/exhibitions', { name: { a: 1 }, venue: 'v', start_date: '2026-12-01', end_date: '2026-12-02' }],
-    ['POST', '/api/whatsapp/templates', { name: ['x'], body: 'x' }],
+    ['PUT', '/api/chatwoot/settings', { companyName: ['x'] }],
     ['PUT', '/api/products/1', { name: '' }],
     ['PUT', '/api/products/1', { name: { a: 1 } }],
   ];
@@ -191,12 +191,13 @@ test('QA-015 exhibitions refuse dates that are not on the calendar', async () =>
   assert.equal(ok.status, 201);
 });
 
-test('QA-016 WhatsApp settings only accept known modes and sane company names', async () => {
-  assert.equal((await c.api('PUT', '/api/whatsapp/settings', { token: admin, body: { whatsapp_mode: 'garbage' } })).status, 400);
-  assert.equal((await c.api('PUT', '/api/whatsapp/settings', { token: admin, body: { company_name: 'Z'.repeat(121) } })).status, 400);
-  assert.equal((await c.api('PUT', '/api/whatsapp/settings', { token: admin, body: { whatsapp_auto_send: 'maybe' } })).status, 400);
-  const settings = (await c.api('GET', '/api/whatsapp/settings', { token: admin })).body.settings;
-  assert.notEqual(settings.whatsapp_mode, 'garbage');
+test('QA-016 Chatwoot settings only accept known template fields and sane company names', async () => {
+  assert.equal((await c.api('PUT', '/api/chatwoot/settings', { token: admin, body: { params: ['garbage'] } })).status, 400);
+  assert.equal((await c.api('PUT', '/api/chatwoot/settings', { token: admin, body: { companyName: 'Z'.repeat(121) } })).status, 400);
+  assert.equal((await c.api('PUT', '/api/chatwoot/settings', { token: admin, body: { autoSend: 'maybe' } })).status, 400);
+  const st = (await c.api('GET', '/api/chatwoot/status', { token: admin })).body;
+  assert.ok(!st.welcome.params.includes('garbage'));
+  assert.notEqual(st.companyName, 'Z'.repeat(121));
 });
 
 test('QA-017 duplicates get a friendly 409 instead of a raw database message', async () => {

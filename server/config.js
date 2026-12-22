@@ -1,6 +1,14 @@
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+// Automated tests (node --test sets NODE_TEST_CONTEXT) must never reach a real Chatwoot
+// configured in .env: that would create contacts and send WhatsApp messages to real numbers.
+if (process.env.NODE_TEST_CONTEXT && !process.env.LISCO_TEST_ALLOW_CHATWOOT) {
+  for (const k of ['CHATWOOT_URL', 'CHATWOOT_PUBLIC_URL', 'CHATWOOT_PLATFORM_TOKEN', 'CHATWOOT_WEBHOOK_BASE']) {
+    process.env[k] = '';
+  }
+}
+
 const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase();
 const envJwtSecret = process.env.JWT_SECRET || '';
 
@@ -51,12 +59,21 @@ module.exports = {
     password: process.env.MYSQL_PASSWORD || '',
     database: process.env.MYSQL_DATABASE || 'exhibition_leads',
   },
-  whatsapp: {
-    mode: (process.env.WHATSAPP_MODE || 'sandbox').toLowerCase(),
-    apiVersion: process.env.WHATSAPP_API_VERSION || 'v20.0',
-    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
-    accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
-    webhookVerifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '',
-    appSecret: process.env.WHATSAPP_APP_SECRET || '',
+  // LISCO's own address on the internet (a tunnel or your domain). WhatsApp downloads quotation
+  // and proforma PDFs from here, so it must be reachable from outside. Empty: PDFs can be
+  // downloaded and sent inside an open chat, but not through a WhatsApp template.
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+  // Chatwoot handles every customer conversation (WhatsApp included).
+  chatwoot: {
+    // Address LISCO's server uses to talk to Chatwoot.
+    url: (process.env.CHATWOOT_URL || '').trim(),
+    // Address browsers use when LISCO is opened from another device (a tunnel or your domain).
+    // Pages opened on this computer use CHATWOOT_URL when it is a localhost address.
+    publicUrl: (process.env.CHATWOOT_PUBLIC_URL || process.env.CHATWOOT_URL || '').trim(),
+    // Platform App token from Chatwoot's super admin console (Platform Apps).
+    platformToken: (process.env.CHATWOOT_PLATFORM_TOKEN || '').trim(),
+    // Address Chatwoot uses to reach LISCO, for message status updates (delivered, read, failed).
+    // With Chatwoot in Docker on the same computer: http://host.docker.internal:<PORT>. Empty: no updates.
+    webhookBase: (process.env.CHATWOOT_WEBHOOK_BASE || '').trim(),
   },
 };

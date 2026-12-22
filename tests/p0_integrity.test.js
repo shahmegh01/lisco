@@ -10,11 +10,12 @@ process.env.DB_CLIENT = 'sqlite';
 process.env.INITIAL_ADMIN_PASSWORD = 'admin123';
 process.env.INITIAL_SALES_PASSWORD = 'sales123';
 process.env.PORT = '0';
-process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN = 'test-verify-token';
 
 const db = require('../server/db');
 const { createApp } = require('../server/index');
-const { processWebhookStatusUpdate } = require('../server/utils/whatsapp');
+const http = require('node:http');
+const config = require('../server/config');
+const chatwoot = require('../server/utils/chatwoot');
 
 let server;
 let baseUrl;
@@ -270,113 +271,121 @@ test('P0-4: Concurrent enquiry submissions, idempotency replay, duplicate detect
   assert.equal(histData.enquiry.products[0].sku, 'APX-HMI-10T');
 });
 
-test('P0-5: WhatsApp truthfulness, approval enforcement, failure resilience, retry & webhook idempotency', async () => {
-  // 1. Sandbox mode logs 'queued' (never fake 'delivered')
-  const sandboxEnq = await fetch(`${baseUrl}/api/enquiries`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      exhibition_id: 1,
-      company_name: 'Sandbox Truth Corp',
-      contact_name: 'Truth Tester',
-      mobile: '+919833334444',
-      products: [{ product_id: 1, quantity: 1 }],
-    }),
-  });
-  assert.equal(sandboxEnq.status, 201);
-  const sandboxData = await sandboxEnq.json();
-  assert.equal(sandboxData.whatsapp.deliveryStatus, 'queued');
+test('P0-5: Chatwoot truthfulness: never claims a welcome was sent, refuses unapproved templates, keeps the enquiry when Chatwoot fails', async () => {
+  let seq = 0;
+  const createEnquiry = async (overrides = {}) => {
+    seq += 1;
+    const r = await fetch(`${baseUrl}/api/enquiries`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        exhibition_id: 1,
+        company_name: 'Truth Corp',
+        contact_name: 'Truth Tester',
+        mobile: `98333${String(4400 + seq).padStart(5, '0')}`,
+        whatsapp_consent: true,
+        products: [{ product_id: 1, quantity: 1 }],
+        ...overrides,
+      }),
+    });
+    assert.equal(r.status, 201);
+    return r.json();
+  };
+  const statusOf = async (id) => db.get('SELECT chatwoot_status, chatwoot_error, chatwoot_contact_id, chatwoot_conversation_id FROM enquiries WHERE id = ?', [id]);
+  const settle = () => new Promise((r) => setTimeout(r, 150));
 
-  // 2. Cloud mode without credentials logs 'failed' AND enquiry still persists (201)
-  await fetch(`${baseUrl}/api/whatsapp/settings`, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ whatsapp_mode: 'cloud', whatsapp_phone_number_id: '' }),
-  });
+  // 1. Chatwoot not connected: the enquiry saves, and is marked not_connected (never "sent").
+  const saved = config.chatwoot;
+  config.chatwoot = { ...saved, url: '', platformToken: '' };
+  const plain = await createEnquiry({ company_name: 'No Chatwoot Corp' });
+  assert.equal(plain.chatwoot.status, 'pending');
+  await settle();
+  assert.equal((await statusOf(plain.enquiry.id)).chatwoot_status, 'not_connected');
 
-  const failCloudEnq = await fetch(`${baseUrl}/api/enquiries`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      exhibition_id: 1,
-      company_name: 'Cloud Failure Resilient Corp',
-      contact_name: 'Resilient Visitor',
-      mobile: '+919844445555',
-      products: [{ product_id: 1, quantity: 1 }],
-    }),
+  // 2. A fake Chatwoot that records what LISCO sends.
+  let templateStatus = 'PENDING';
+  let failContacts = false;
+  const conversations = [];
+  const fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+      assert.equal(req.headers['api-access-token'], 'fake-token');
+      const p = req.url.replace('/api/v1/accounts/1', '');
+      if (failContacts && p.startsWith('/contacts')) return send(500, { error: 'boom' });
+      if (p.startsWith('/contacts/search')) return send(200, { payload: [] });
+      if (req.method === 'POST' && p === '/contacts') return send(200, { payload: { contact: { id: 501 } } });
+      if (p.startsWith('/contacts/')) return send(200, { payload: [] });
+      if (p === '/inboxes/9') {
+        return send(200, { id: 9, message_templates: [{ name: 'welcome_tpl', language: 'en', status: templateStatus, category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, thanks for visiting {{2}} at {{3}}.' }] }] });
+      }
+      if (req.method === 'POST' && p === '/conversations') { conversations.push(JSON.parse(body)); return send(200, { id: 777 + conversations.length }); }
+      return send(404, { error: 'not found' });
+    });
   });
-  assert.equal(failCloudEnq.status, 201);
-  const failCloudData = await failCloudEnq.json();
-  assert.equal(failCloudData.whatsapp.deliveryStatus, 'failed');
-  assert.match(failCloudData.whatsapp.errorMessage, /not configured/i);
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  config.chatwoot = { ...saved, url: `http://127.0.0.1:${fake.address().port}`, platformToken: 'platform-fake' };
+  await chatwoot.setSetting('chatwoot_account_id', '1');
+  await chatwoot.setSetting('chatwoot_api_token', 'fake-token');
+  await chatwoot.setSetting('chatwoot_whatsapp_inbox_id', '9');
+  await chatwoot.setSetting('chatwoot_welcome_template', 'welcome_tpl');
+  await chatwoot.setSetting('chatwoot_welcome_language', 'en');
+  await chatwoot.setSetting('chatwoot_auto_send', 'true');
+  await chatwoot.setSetting('chatwoot_welcome_params', 'customer_name,company_name,exhibition_name');
+  await db.run("UPDATE users SET chatwoot_user_id = 31 WHERE username = 'rahul'");
 
-  // 3. Retry failed log updates existing row (retry_count = 1)
-  const retryRes = await fetch(`${baseUrl}/api/whatsapp/logs/${failCloudData.whatsapp.logId}/retry`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.equal(retryRes.status, 200);
-  const retryJson = await retryRes.json();
-  assert.equal(retryJson.log.retry_count, 1);
+  try {
+    // 3. Template still pending at Meta: contact is created, no conversation, status welcome_failed with the reason.
+    const pending = await createEnquiry({ company_name: 'Pending Template Corp' });
+    await settle();
+    let st = await statusOf(pending.enquiry.id);
+    assert.equal(st.chatwoot_status, 'welcome_failed');
+    assert.equal(st.chatwoot_contact_id, 501);
+    assert.equal(st.chatwoot_conversation_id, null);
+    assert.match(st.chatwoot_error, /pending/i);
+    assert.equal(conversations.length, 0);
 
-  // 4. Retrying an already 'delivered'/'sent' log returns 409 (duplicate send blocked)
-  const allLogsRes = await fetch(`${baseUrl}/api/whatsapp/logs`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  const { logs } = await allLogsRes.json();
-  const deliveredLog = logs.find((l) => l.delivery_status === 'delivered' || l.delivery_status === 'read');
-  assert.ok(deliveredLog);
-  const blockedRetry = await fetch(`${baseUrl}/api/whatsapp/logs/${deliveredLog.id}/retry`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  assert.equal(blockedRetry.status, 409);
+    // 4. No consent: contact only, no message, and not an error.
+    const noConsent = await createEnquiry({ company_name: 'No Consent Corp', whatsapp_consent: false });
+    await settle();
+    st = await statusOf(noConsent.enquiry.id);
+    assert.equal(st.chatwoot_status, 'contact_synced');
+    assert.match(st.chatwoot_error, /did not agree/i);
+    assert.equal(conversations.length, 0);
 
-  // 5. Webhook verification challenge + monotonic status update
-  const verifyOk = await fetch(`${baseUrl}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=test-verify-token&hub.challenge=123456`);
-  assert.equal(verifyOk.status, 200);
-  assert.equal(await verifyOk.text(), '123456');
+    // 5. Approved template: one conversation, assigned to the salesperson, with the filled-in template.
+    templateStatus = 'APPROVED';
+    const approved = await createEnquiry({ company_name: 'Approved Corp', contact_name: 'Asha Verma' });
+    await settle();
+    st = await statusOf(approved.enquiry.id);
+    assert.equal(st.chatwoot_status, 'welcome_sent');
+    assert.equal(st.chatwoot_conversation_id, 778);
+    assert.equal(conversations.length, 1);
+    const conv = conversations[0];
+    assert.equal(conv.inbox_id, 9);
+    assert.equal(conv.contact_id, 501);
+    assert.equal(conv.assignee_id, 31);
+    assert.equal(conv.message.template_params.name, 'welcome_tpl');
+    assert.equal(conv.message.template_params.processed_params.body['1'], 'Asha Verma');
+    assert.match(conv.message.content, /^Hi Asha Verma, thanks for visiting /);
 
-  const verifyFail = await fetch(`${baseUrl}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123`);
-  assert.equal(verifyFail.status, 403);
+    // 6. A re-sync never sends the welcome twice.
+    await chatwoot.syncEnquiry(approved.enquiry.id, { sendWelcomeMessage: true });
+    assert.equal(conversations.length, 1);
+    assert.equal((await statusOf(approved.enquiry.id)).chatwoot_status, 'welcome_sent');
 
-  // Cannot regress 'read' -> 'delivered'
-  const readLog = logs.find((l) => l.delivery_status === 'read' && l.provider_message_id);
-  const regressRes = await processWebhookStatusUpdate({
-    providerMessageId: readLog.provider_message_id,
-    status: 'delivered',
-  });
-  assert.equal(regressRes.updated, false);
-
-  // 6. Unapproved default template fails cleanly when dispatching
-  await fetch(`${baseUrl}/api/whatsapp/settings`, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ whatsapp_mode: 'sandbox' }),
-  });
-  await fetch(`${baseUrl}/api/whatsapp/templates`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'Pending Unapproved Template',
-      body: 'Hi {{customer_name}}',
-      approval_status: 'pending',
-      is_default: true,
-    }),
-  });
-  const unapprovedEnq = await fetch(`${baseUrl}/api/enquiries`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      exhibition_id: 1,
-      company_name: 'Template Approval Check Corp',
-      contact_name: 'Approval Tester',
-      mobile: '+919855556666',
-      products: [{ product_id: 1, quantity: 1 }],
-    }),
-  });
-  assert.equal(unapprovedEnq.status, 201);
-  const unapprovedData = await unapprovedEnq.json();
-  assert.equal(unapprovedData.whatsapp.deliveryStatus, 'failed');
-  assert.match(unapprovedData.whatsapp.errorMessage, /pending/i);
+    // 7. Chatwoot errors: the enquiry is still saved (201) and marked failed.
+    failContacts = true;
+    const broken = await createEnquiry({ company_name: 'Broken Chatwoot Corp' });
+    await settle();
+    st = await statusOf(broken.enquiry.id);
+    assert.equal(st.chatwoot_status, 'failed');
+    assert.ok(st.chatwoot_error.length > 0);
+  } finally {
+    config.chatwoot = saved;
+    await chatwoot.setSetting('chatwoot_api_token', '');
+    await chatwoot.setSetting('chatwoot_account_id', '');
+    await new Promise((r) => fake.close(r));
+  }
 });

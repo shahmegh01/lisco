@@ -136,7 +136,8 @@ test('FUNC01 manual capture end to end: draft survives refresh, one submit, save
   assert.equal(saved.mobile, mobile);
   assert.equal(saved.products_total_quantity, 3);
   assert.equal(saved.salesperson_username, 'rahul');
-  assert.ok(saved.whatsapp, 'a WhatsApp message was queued or sent');
+  assert.ok(saved.chatwoot, 'the Chatwoot sync state is reported');
+  assert.notEqual(saved.chatwoot.status, 'welcome_sent', 'never claims a welcome was sent when Chatwoot is not connected');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

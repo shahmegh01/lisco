@@ -149,29 +149,23 @@ test('UI SORT20: numbers sort numerically, dates chronologically, and the choice
     .filter((n) => Number.isFinite(n));
   assert.deepEqual(rebuilt, rebuilt.slice().sort((a, b) => a - b), 'rebuilt rows are still sorted');
 
-  // Dates: the WhatsApp log list sorts by when the message went out.
-  await page.click('.side-link[data-view="whatsapp"]');
-  await page.waitForTimeout(900);
-  await page.click('.wa-tab[data-watab="logs"]').catch(() => {});
-  await page.waitForTimeout(600);
-  const logTable = await page.$('#waLogsTableBody');
-  if (logTable) {
-    const logHeaders = await page.$$eval('#waLogsTableBody', () => {
-      const table = document.querySelector('#waLogsTableBody').closest('table');
-      return Array.from(table.tHead.rows[0].cells).map((th) => th.textContent.trim());
-    });
-    const sentIndex = logHeaders.findIndex((h) => /sent|date|time/i.test(h));
-    if (sentIndex >= 0) {
-      await page.locator('#waLogsTableBody').evaluate((tb, i) => {
-        const table = tb.closest('table');
-        table.tHead.rows[0].cells[i].querySelector('.sort-btn').click();
-      }, sentIndex);
-      await page.waitForTimeout(200);
-      const stamps = await columnText(page, '#waLogsTableBody', sentIndex);
-      const parsed = stamps.map((s) => Date.parse(s.replace(' ', 'T'))).filter((n) => !Number.isNaN(n));
-      if (parsed.length > 1) {
-        assert.deepEqual(parsed, parsed.slice().sort((a, b) => a - b), 'dates ascend chronologically');
-      }
+  // Dates: the exhibition list sorts by when the exhibition starts.
+  await page.evaluate(() => document.querySelector('.side-link[data-view="exhibitions"]').click());
+  await page.waitForSelector('#exhibitionsTableBody tr');
+  const exHeaders = await page.$$eval('#exhibitionsTableBody', () => {
+    const table = document.querySelector('#exhibitionsTableBody').closest('table');
+    return Array.from(table.tHead.rows[0].cells).map((th) => th.textContent.trim());
+  });
+  const dateIndex = exHeaders.findIndex((h) => /date/i.test(h));
+  assert.ok(dateIndex >= 0, `a date column exists in ${exHeaders.join(' | ')}`);
+  const dateBtn = page.locator('#view-exhibitions thead th').nth(dateIndex).locator('.sort-btn');
+  if (await dateBtn.count()) {
+    await dateBtn.click();
+    await page.waitForTimeout(400);
+    const stamps = await columnText(page, '#exhibitionsTableBody', dateIndex);
+    const parsed = stamps.map((t) => (t.match(/\d{4}-\d{2}-\d{2}/) || [])[0]).filter(Boolean).map((d) => Date.parse(d));
+    if (parsed.length > 1) {
+      assert.deepEqual(parsed, parsed.slice().sort((x, y) => x - y), 'dates ascend chronologically');
     }
   }
 

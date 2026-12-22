@@ -4,7 +4,7 @@ const ExcelJS = require('exceljs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { isSalespersonAssignedToExhibition } = require('./auth');
-const { dispatchEnquiryWhatsApp, renderEnquiryMessageBody } = require('../utils/whatsapp');
+const chatwoot = require('../utils/chatwoot');
 const { logActivity } = require('../utils/activity');
 const { EMAIL_FORMAT_RE, phoneHasLetters, queryString } = require('../utils/validate');
 
@@ -24,7 +24,7 @@ const SORT_ALLOWLIST = {
   salesperson_name: 'u.name',
   exhibition_name: 'ex.name',
   products_count: '(SELECT COUNT(*) FROM enquiry_products ep WHERE ep.enquiry_id = en.id)',
-  whatsapp_status: '(SELECT wl.delivery_status FROM whatsapp_logs wl WHERE wl.enquiry_id = en.id ORDER BY wl.id DESC LIMIT 1)',
+  chatwoot_status: 'en.chatwoot_status',
 };
 
 function safeExcelCell(val) {
@@ -45,12 +45,25 @@ function csvCell(val) {
   return safe;
 }
 
+const CHATWOOT_STATUS_LABELS = {
+  welcome_sent: 'Welcome sent',
+  contact_synced: 'Contact added',
+  welcome_failed: 'Welcome failed',
+  pending: 'Syncing',
+  failed: 'Failed',
+  not_connected: 'Not connected',
+  not_synced: 'Not synced',
+};
+function chatwootStatusLabel(cw) {
+  return CHATWOOT_STATUS_LABELS[cw?.status] || 'Not synced';
+}
+
 function normalizePhoneDigits(phone) {
   return String(phone || '').replace(/\D/g, '').slice(-10);
 }
 
 async function buildEnquiryFilter(queryParams, user) {
-  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, status, whatsappStatus, scanMethod } = queryParams;
+  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, status, chatwootStatus, scanMethod } = queryParams;
   const search = queryString(queryParams.search);
   let where = ' WHERE 1=1';
   const params = [];
@@ -99,12 +112,13 @@ async function buildEnquiryFilter(queryParams, user) {
     params.push(scanMethod);
   }
 
-  if (whatsappStatus) {
-    where += ` AND COALESCE(
-      (SELECT delivery_status FROM whatsapp_logs wl WHERE wl.enquiry_id = en.id ORDER BY wl.id DESC LIMIT 1),
-      'none'
-    ) = ?`;
-    params.push(whatsappStatus);
+  if (chatwootStatus) {
+    // One status, or several separated by commas ("failed,welcome_failed").
+    const wanted = String(chatwootStatus).split(',').map((v) => v.trim()).filter((v) => /^[a-z_]{1,32}$/.test(v)).slice(0, 8);
+    if (wanted.length) {
+      where += ` AND en.chatwoot_status IN (${wanted.map(() => '?').join(', ')})`;
+      params.push(...wanted);
+    }
   }
 
   if (search && search.trim()) {
@@ -124,7 +138,21 @@ async function buildEnquiryFilter(queryParams, user) {
   return { where, params };
 }
 
-async function hydrateEnquiries(rows) {
+// What the screens show about an enquiry's place in Chatwoot, with links that open the contact or chat.
+function chatwootView(row, accountId, baseUrl) {
+  const link = (kind, id) => (accountId && baseUrl && id ? `${baseUrl}/app/accounts/${accountId}/${kind}/${id}` : null);
+  return {
+    status: row.chatwoot_status || 'not_synced',
+    error: row.chatwoot_error || '',
+    contactId: row.chatwoot_contact_id || null,
+    conversationId: row.chatwoot_conversation_id || null,
+    syncedAt: row.chatwoot_synced_at || null,
+    contactUrl: link('contacts', row.chatwoot_contact_id),
+    conversationUrl: link('conversations', row.chatwoot_conversation_id),
+  };
+}
+
+async function hydrateEnquiries(rows, req = null) {
   if (!rows || rows.length === 0) return rows;
   const ids = rows.map((r) => r.id);
   const placeholders = ids.map(() => '?').join(',');
@@ -144,13 +172,8 @@ async function hydrateEnquiries(rows) {
     ids
   );
 
-  const waRows = await db.query(
-    `SELECT wl.*
-     FROM whatsapp_logs wl
-     WHERE wl.enquiry_id IN (${placeholders})
-     ORDER BY wl.id DESC`,
-    ids
-  );
+  const accountId = await chatwoot.getSetting('chatwoot_account_id');
+  const chatwootBase = accountId && chatwoot.isConfigured() ? chatwoot.browserBaseUrl(req) : null;
 
   const followupCounts = await db.query(
     `SELECT enquiry_id, COUNT(*) AS cnt FROM enquiry_followups WHERE enquiry_id IN (${placeholders}) GROUP BY enquiry_id`,
@@ -167,11 +190,6 @@ async function hydrateEnquiries(rows) {
     productsByEnq.get(pr.enquiry_id).push(pr);
   }
 
-  const latestWaByEnq = new Map();
-  for (const w of waRows) {
-    if (!latestWaByEnq.has(w.enquiry_id)) latestWaByEnq.set(w.enquiry_id, w);
-  }
-
   const fuMap = new Map(followupCounts.map((f) => [f.enquiry_id, Number(f.cnt)]));
   const noteMap = new Map(noteCounts.map((n) => [n.enquiry_id, Number(n.cnt)]));
 
@@ -179,7 +197,7 @@ async function hydrateEnquiries(rows) {
     row.products = productsByEnq.get(row.id) || [];
     row.products_total_quantity = row.products.reduce((sum, p) => sum + Number(p.quantity || 0), 0);
     row.products_total_value = row.products.reduce((sum, p) => sum + Number(p.unit_price || 0) * Number(p.quantity || 0), 0);
-    row.whatsapp = latestWaByEnq.get(row.id) || null;
+    row.chatwoot = chatwootView(row, accountId, chatwootBase);
     row.followup_count = fuMap.get(row.id) || 0;
     row.note_count = noteMap.get(row.id) || 0;
   }
@@ -235,7 +253,7 @@ router.get('/', requireAuth, async (req, res) => {
        LIMIT ? OFFSET ?`,
       [...params, limit, offset]
     );
-    await hydrateEnquiries(rows);
+    await hydrateEnquiries(rows, req);
 
     res.json({
       enquiries: rows,
@@ -263,7 +281,7 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
        ORDER BY en.created_at DESC, en.id DESC`,
       params
     );
-    await hydrateEnquiries(rows);
+    await hydrateEnquiries(rows, req);
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'Digital Exhibition Lead Management System';
@@ -284,7 +302,7 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       { header: 'Address / Location', key: 'address', width: 32 },
       { header: 'Selected Products', key: 'products', width: 40 },
       { header: 'Scan Method', key: 'scan_method', width: 14 },
-      { header: 'WhatsApp Status', key: 'wa_status', width: 16 },
+      { header: 'Chatwoot', key: 'cw_status', width: 16 },
       { header: 'Lead Status', key: 'status', width: 14 },
       { header: 'Notes', key: 'notes', width: 32 },
     ];
@@ -316,7 +334,7 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
         address: safeExcelCell(r.address || ''),
         products: safeExcelCell(prodList),
         scan_method: safeExcelCell((r.scan_method || 'manual').toUpperCase()),
-        wa_status: safeExcelCell(r.whatsapp ? r.whatsapp.delivery_status.toUpperCase() : 'NOT SENT'),
+        cw_status: safeExcelCell(chatwootStatusLabel(r.chatwoot)),
         status: safeExcelCell((r.status || 'new').toUpperCase()),
         notes: safeExcelCell(r.notes || ''),
       });
@@ -345,13 +363,13 @@ router.get('/export/csv', requireAuth, requireAdmin, async (req, res) => {
        ORDER BY en.created_at DESC, en.id DESC`,
       params
     );
-    await hydrateEnquiries(rows);
+    await hydrateEnquiries(rows, req);
 
     const headers = [
       'Enquiry ID', 'Date & Time', 'Exhibition', 'Salesperson', 'Company Name',
       'Contact Person', 'Designation', 'Mobile', 'WhatsApp Number', 'Email',
       'Website', 'Address', 'City', 'State', 'Country', 'Pincode',
-      'Selected Products', 'Scan Method', 'WhatsApp Status', 'Lead Status', 'Notes',
+      'Selected Products', 'Scan Method', 'Chatwoot', 'Lead Status', 'Notes',
     ];
     const lines = [headers.map(csvCell).join(',')];
 
@@ -364,7 +382,7 @@ router.get('/export/csv', requireAuth, requireAdmin, async (req, res) => {
         r.contact_name, r.designation || '', r.mobile, r.whatsapp_number || r.mobile, r.email || '',
         r.website || '', r.address || '', r.city || '', r.state || '', r.country || '', r.pincode || '',
         prodList, (r.scan_method || 'manual').toUpperCase(),
-        r.whatsapp ? r.whatsapp.delivery_status.toUpperCase() : 'NOT SENT',
+        chatwootStatusLabel(r.chatwoot),
         (r.status || 'new').toUpperCase(), r.notes || '',
       ].map(csvCell).join(','));
     }
@@ -387,7 +405,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     if (access.error) return res.status(access.status).json({ error: access.error });
 
     const row = access.row;
-    await hydrateEnquiries([row]);
+    await hydrateEnquiries([row], req);
 
     row.followups = await db.query(
       `SELECT f.*, u.name AS user_name
@@ -432,52 +450,11 @@ router.get('/:id', requireAuth, async (req, res) => {
 });
 
 
-// The WhatsApp message mentions the visitor's name and the products, so an edit to either one
-// regenerates it. The text that was actually sent is kept on the same log row so the record of
-// what went out is never lost.
-async function regenerateEnquiryWhatsApp(enquiryId, actorUserId, reason) {
-  const en = await db.get(
-    `SELECT en.id, en.enquiry_code, en.contact_name, u.name AS salesperson_name, ex.name AS exhibition_name
-     FROM enquiries en
-     JOIN users u ON u.id = en.salesperson_id
-     JOIN exhibitions ex ON ex.id = en.exhibition_id
-     WHERE en.id = ?`,
-    [enquiryId]
-  );
-  if (!en) return null;
-  const log = await db.get('SELECT * FROM whatsapp_logs WHERE enquiry_id = ? ORDER BY id DESC LIMIT 1', [enquiryId]);
-  if (!log) return null;
-
-  const lines = await db.query(
-    `SELECT COALESCE(NULLIF(ep.product_name, ''), p.name) AS product_name
-     FROM enquiry_products ep LEFT JOIN products p ON p.id = ep.product_id
-     WHERE ep.enquiry_id = ? ORDER BY ep.id`,
-    [enquiryId]
-  );
-  const productsText = lines.map((l) => l.product_name).filter(Boolean).join(', ') || 'our products';
-
-  const body = await renderEnquiryMessageBody({
-    enquiryCode: en.enquiry_code,
-    customerName: en.contact_name,
-    exhibitionName: en.exhibition_name,
-    salespersonName: en.salesperson_name,
-    productsText,
-  });
-  if (!body || body === log.message_body) return null;
-
-  const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  await db.run(
-    'UPDATE whatsapp_logs SET message_body = ?, body_superseded = ?, regenerated_at = ?, updated_at = ? WHERE id = ?',
-    [body, log.message_body, nowStr, nowStr, log.id]
-  );
-  await logActivity({
-    actorUserId,
-    entityType: 'enquiry',
-    entityId: enquiryId,
-    action: 'enquiry.whatsapp.regenerated',
-    details: { log_id: log.id, reason, from: log.message_body, to: body },
-  });
-  return { logId: log.id, body };
+// Chatwoot keeps the visitor's contact card; edits in LISCO are copied across so both agree.
+async function refreshChatwootContact(enquiryId) {
+  const row = await db.get('SELECT chatwoot_contact_id, chatwoot_status FROM enquiries WHERE id = ?', [enquiryId]);
+  if (!row || !row.chatwoot_contact_id) return;
+  chatwoot.queueEnquirySync(enquiryId, { sendWelcomeMessage: false });
 }
 
 router.put('/:id', requireAuth, async (req, res) => {
@@ -558,11 +535,11 @@ router.put('/:id', requireAuth, async (req, res) => {
     });
 
     if (Object.keys(changedFields).length) {
-      await regenerateEnquiryWhatsApp(id, req.user.id, 'visitor_details');
+      await refreshChatwootContact(id);
     }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);
-    await hydrateEnquiries([refreshed.row]);
+    await hydrateEnquiries([refreshed.row], req);
     res.json({ enquiry: refreshed.row });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -650,11 +627,11 @@ router.put('/:id/products', requireAuth, async (req, res) => {
     }
 
     if (changed) {
-      await regenerateEnquiryWhatsApp(id, req.user.id, 'product_lines');
+      await refreshChatwootContact(id);
     }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);
-    await hydrateEnquiries([refreshed.row]);
+    await hydrateEnquiries([refreshed.row], req);
     res.json({ enquiry: refreshed.row });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -869,10 +846,10 @@ router.post('/', requireAuth, async (req, res) => {
         [cleanIdemKey]
       );
       if (existingIdem) {
-        await hydrateEnquiries([existingIdem]);
+        await hydrateEnquiries([existingIdem], req);
         return res.status(200).json({
           enquiry: existingIdem,
-          whatsapp: existingIdem.whatsapp || { skipped: true, reason: 'Already processed' },
+          chatwoot: existingIdem.chatwoot,
           idempotentReplay: true,
         });
       }
@@ -989,7 +966,7 @@ router.post('/', requireAuth, async (req, res) => {
     const createdAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const year = new Date().getFullYear();
 
-    const { enquiryId, enquiryCode, productNames } = await db.transaction(async () => {
+    const { enquiryId, enquiryCode } = await db.transaction(async () => {
       const tempCode = `TMP-${crypto.randomUUID()}`;
       const insertRes = await db.run(
         `INSERT INTO enquiries (
@@ -1066,16 +1043,10 @@ router.post('/', requireAuth, async (req, res) => {
       ipAddress: req.ip || '',
     });
 
-    const waResult = await dispatchEnquiryWhatsApp({
-      enquiryId,
-      enquiryCode,
-      customerName: contact_name.trim(),
-      recipientPhone: waPhone,
-      exhibitionName: exRow.name,
-      salespersonName: req.user.name,
-      productsText: productNames.join(', ') || 'our products',
-      consent: consent === 1,
-    });
+    // The visitor goes to Chatwoot (contact + WhatsApp welcome) after this answer is sent,
+    // so a slow or unreachable Chatwoot never holds up the stall.
+    await db.run("UPDATE enquiries SET chatwoot_status = 'pending' WHERE id = ?", [enquiryId]);
+    chatwoot.queueEnquirySync(enquiryId, { sendWelcomeMessage: true });
 
     const created = await db.get(
       `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
@@ -1085,11 +1056,11 @@ router.post('/', requireAuth, async (req, res) => {
        WHERE en.id = ?`,
       [enquiryId]
     );
-    await hydrateEnquiries([created]);
+    await hydrateEnquiries([created], req);
 
     res.status(201).json({
       enquiry: created,
-      whatsapp: waResult,
+      chatwoot: created.chatwoot,
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -1125,4 +1096,5 @@ router.patch('/:id/status', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+router.authorizeEnquiryAccess = authorizeEnquiryAccess;
 module.exports = router;

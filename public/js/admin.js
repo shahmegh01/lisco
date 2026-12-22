@@ -16,11 +16,10 @@
     enqSortBy: 'created_at',
     enqSortDir: 'DESC',
     enqQuickChip: 'all',
-    templates: [],
-    waLogs: [],
-    waPage: 1,
-    waLimit: 25,
-    waTotalPages: 1,
+    cw: null,
+    cwInboxes: [],
+    cwFrameReady: false,
+    cwPendingUrl: '',
     liveSync: true,
     liveTimer: null,
     lastFocusedEl: null,
@@ -204,6 +203,9 @@
 
   function injectSidebarIcons() {
     if (typeof window.LeadProIcon !== 'function') return;
+    document.querySelectorAll('[data-kpi-icon]').forEach((el) => {
+      el.innerHTML = window.LeadProIcon(el.dataset.kpiIcon, 'icon');
+    });
     document.querySelectorAll('.side-link-left[data-icon]').forEach((el) => {
       const iconName = el.dataset.icon;
       const label = el.textContent.trim();
@@ -427,7 +429,9 @@
     $('adminWorkspace').classList.remove('hidden');
     $('adminNameLabel').textContent = data.user.name;
     $('adminEmailLabel').textContent = data.user.email;
-    $('companyBrandLabel').textContent = data.companyName || 'Exhibition Portal';
+    $('adminAvatar').textContent = String(data.user.name || 'A').trim().charAt(0).toUpperCase();
+    $('companyBrandLabel').textContent = data.companyName || 'Exhibition portal';
+    refreshChatwootBadge();
     await preloadLookups();
     switchView('dashboard');
     startLiveSync();
@@ -465,7 +469,7 @@
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Sign In to Admin Dashboard';
+      btn.textContent = 'Sign in';
     }
   });
 
@@ -482,13 +486,16 @@
 
   // Navigation
   const viewMeta = {
-    dashboard: ['Dashboard Overview', 'Live exhibition stall enquiries, team performance, and WhatsApp metrics'],
-    enquiries: ['Enquiry Management', 'Search, filter, inspect leads, log follow-ups, and export data'],
-    salespeople: ['Salesperson Management', 'Manage stall rep accounts, credentials, exhibitions, and performance'],
-    exhibitions: ['Exhibitions Management', 'Configure trade fairs, halls, dates, status, and assigned teams'],
-    products: ['Product & Category Management', 'Manage active product catalog, SKUs, pricing, and images'],
-    whatsapp: ['WhatsApp Management', 'Manage approved templates, inspect delivery logs, and retry failures'],
-    reports: ['Reports & Analytics', 'Unified database-backed performance, source, and trend reports'],
+    dashboard: ['Dashboard', 'Live enquiries from the stall, team activity and follow-up status'],
+    enquiries: ['Enquiries', 'Search, filter and open every visitor captured at the stall'],
+    documents: ['Quotes & invoices', 'Every quotation and proforma invoice sent to visitors'],
+    inbox: ['Inbox', 'WhatsApp and other conversations, answered in Chatwoot'],
+    salespeople: ['Salespeople', 'Stall accounts, assigned exhibitions and performance'],
+    exhibitions: ['Exhibitions', 'Trade fairs, halls, dates and the teams working them'],
+    products: ['Products', 'Catalogue, SKUs, prices and images shown in the stall app'],
+    integrations: ['Integrations', 'Chatwoot connection, WhatsApp welcome message and team logins'],
+    billing: ['Billing', 'Company, GST and bank details printed on quotations and proforma invoices'],
+    reports: ['Reports', 'Performance by exhibition, product and salesperson'],
   };
 
   function switchView(viewName) {
@@ -502,12 +509,19 @@
     Object.keys(viewMeta).forEach((v) => {
       $(`view-${v}`).classList.toggle('hidden', v !== viewName);
     });
+    document.body.classList.toggle('view-inbox-active', viewName === 'inbox');
     $('adminSidebar').classList.remove('open');
     $('sidebarOverlay').classList.remove('open');
     $('mobileMenuBtn').setAttribute('aria-expanded', 'false');
     loadViewData(viewName);
   }
   window.adminNav = switchView;
+  window.LiscoDocs.init({
+    token: () => state.token,
+    toast: (msg, isError) => showToast(msg, isError),
+    isAdmin: true,
+    openSettings: () => { closeDrawer(); switchView('billing'); },
+  });
 
   document.querySelectorAll('.side-link').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
@@ -573,11 +587,11 @@
       if (current) el.value = current;
     };
 
-    fillSelect($('dashExhibitionFilter'), state.exhibitions, 'All Exhibitions');
-    fillSelect($('enqFilterSalesperson'), state.salespeople, 'All Salespeople');
-    fillSelect($('enqFilterProduct'), state.products, 'All Products');
-    fillSelect($('enqFilterExhibition'), state.exhibitions, 'All Exhibitions');
-    fillSelect($('repExhibitionFilter'), state.exhibitions, 'All Exhibitions');
+    fillSelect($('dashExhibitionFilter'), state.exhibitions, 'All exhibitions');
+    fillSelect($('enqFilterSalesperson'), state.salespeople, 'All salespeople');
+    fillSelect($('enqFilterProduct'), state.products, 'All products');
+    fillSelect($('enqFilterExhibition'), state.exhibitions, 'All exhibitions');
+    fillSelect($('repExhibitionFilter'), state.exhibitions, 'All exhibitions');
   }
 
   async function loadViewData(view) {
@@ -586,9 +600,99 @@
     if (view === 'salespeople') return loadSalespeople();
     if (view === 'exhibitions') return loadExhibitions();
     if (view === 'products') return loadProductsAndCategories();
-    if (view === 'whatsapp') return loadWhatsAppCenter();
+    if (view === 'inbox') return loadInbox();
+    if (view === 'integrations') return loadIntegrations();
+    if (view === 'documents') return loadDocuments();
+    if (view === 'billing') return loadBilling();
     if (view === 'reports') return loadReports();
   }
+
+  // QUOTES & INVOICES
+  const docState = { type: '', timer: null, byId: new Map(), bound: false };
+
+  async function loadDocuments() {
+    if (!docState.bound) {
+      docState.bound = true;
+      document.querySelectorAll('#docTypeChips [data-doctype]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('#docTypeChips [data-doctype]').forEach((c) => c.classList.toggle('active', c === chip));
+          docState.type = chip.dataset.doctype;
+          loadDocuments();
+        });
+      });
+      $('docFilterSearch').addEventListener('input', () => {
+        clearTimeout(docState.timer);
+        docState.timer = setTimeout(loadDocuments, 300);
+      });
+      $('docFilterStatus').addEventListener('change', loadDocuments);
+      $('docFilterSalesperson').addEventListener('change', loadDocuments);
+      window.LiscoDocs.bindActions($('documentsTbody'), docState.byId, loadDocuments);
+      $('documentsTbody').addEventListener('click', (ev) => {
+        const link = ev.target.closest('[data-open-enquiry]');
+        if (link) openEnquiryDrawer(Number(link.dataset.openEnquiry));
+      });
+    }
+    const sp = $('docFilterSalesperson');
+    if (sp.options.length <= 1 && state.salespeople.length) {
+      sp.insertAdjacentHTML('beforeend', state.salespeople.map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join(''));
+    }
+    const params = new URLSearchParams();
+    if (docState.type) params.set('type', docState.type);
+    if ($('docFilterStatus').value) params.set('status', $('docFilterStatus').value);
+    if ($('docFilterSalesperson').value) params.set('salespersonId', $('docFilterSalesperson').value);
+    if ($('docFilterSearch').value.trim()) params.set('search', $('docFilterSearch').value.trim());
+    const data = await api(`/api/documents?${params}`);
+    const list = data.documents || [];
+    docState.byId.clear();
+    list.forEach((d) => docState.byId.set(d.id, d));
+    const D = window.LiscoDocs;
+    $('docResultCount').textContent = `${list.length} document${list.length === 1 ? '' : 's'}`;
+    $('documentsTbody').innerHTML = list.length ? list.map((d) => `
+      <tr>
+        <td><b>${escapeHtml(d.number)}</b><div class="cell-sub">${escapeHtml(d.typeLabel)}</div></td>
+        <td>${escapeHtml(d.customer.company || d.customer.name || '')}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div></td>
+        <td><button type="button" class="link-btn" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button></td>
+        <td>${escapeHtml(d.salespersonName || '')}</td>
+        <td class="num tabular">${D.inr(d.totals.grand)}</td>
+        <td>${D.statusBadge(d)}${d.error ? `<div class="cell-sub" style="color:var(--status-danger-text);">${escapeHtml(d.error)}</div>` : ''}</td>
+        <td>${escapeHtml(D.fmtDate(d.createdAt))}</td>
+        <td>${D.rowActions(d)}</td>
+      </tr>`).join('') : '<tr><td colspan="8" class="empty-state">No quotations or proforma invoices yet. Open an enquiry and use <b>Quotes &amp; invoices</b> to make one.</td></tr>';
+  }
+
+  const BILLING_KEYS = ['seller_name', 'seller_gstin', 'seller_state', 'seller_address', 'seller_phone', 'seller_email', 'seller_website',
+    'bank_account_name', 'bank_name', 'bank_branch', 'bank_account_number', 'bank_ifsc', 'upi_id',
+    'quotation_validity_days', 'quotation_terms', 'proforma_validity_days', 'proforma_terms',
+    'doc_quotation_template', 'doc_proforma_template', 'doc_template_language'];
+
+  async function loadBilling() {
+    const data = await api('/api/documents/settings');
+    BILLING_KEYS.forEach((k) => { if ($(`bl_${k}`)) $(`bl_${k}`).value = data.settings[k] ?? ''; });
+    $('billingStates').innerHTML = (data.states || []).map((s) => `<option value="${escapeHtml(s)}">`).join('');
+    $('billingPublicUrl').textContent = data.publicBaseUrl
+      ? `WhatsApp downloads PDFs from ${data.publicBaseUrl}. Inside a chat the visitor started in the last 24 hours, the PDF is sent directly and no template is needed.`
+      : 'PUBLIC_BASE_URL is not set, so template messages cannot carry the PDF. PDFs can still be downloaded, and sent inside a chat the visitor started in the last 24 hours.';
+    $('billingError').classList.add('hidden');
+  }
+
+  $('billingForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = $('billingSaveBtn');
+    btn.disabled = true;
+    $('billingError').classList.add('hidden');
+    try {
+      const body = {};
+      BILLING_KEYS.forEach((k) => { body[k] = $(`bl_${k}`).value.trim(); });
+      await api('/api/documents/settings', { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+      showToast('Billing settings saved');
+      await loadBilling();
+    } catch (err) {
+      $('billingError').textContent = err.message;
+      $('billingError').classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   // 1. DASHBOARD
   async function loadDashboard() {
@@ -604,10 +708,11 @@
     $('kpiTodayEnquiries').textContent = data.kpis.todayEnquiries;
     $('kpiActiveSalespeople').textContent = data.kpis.activeSalespeople;
     $('kpiActiveExhibitions').textContent = data.kpis.activeExhibitions;
-    $('kpiWaSent').textContent = data.kpis.whatsappSent;
-    $('kpiWaFailed').textContent = data.kpis.whatsappFailed || 0;
-    // Red only when something actually failed; a red zero reads as an alarm.
-    $('kpiCardWaFailed').classList.toggle('kpi-alert', Number(data.kpis.whatsappFailed || 0) > 0);
+    $('kpiCwSynced').textContent = data.kpis.chatwootSynced || 0;
+    $('kpiCwWelcome').textContent = data.kpis.chatwootWelcomeSent || 0;
+    $('kpiCwFailed').textContent = data.kpis.chatwootFailed || 0;
+    // Highlighted only when something actually failed; a red zero reads as an alarm.
+    $('kpiCardCwFailed').classList.toggle('has-value', Number(data.kpis.chatwootFailed || 0) > 0);
     $('navCountEnquiries').textContent = data.kpis.totalEnquiries;
 
     renderBars(
@@ -677,7 +782,7 @@
           <td>${escapeHtml(e.exhibition_name)}</td>
           <td>${escapeHtml(e.salesperson_name)}</td>
           <td><span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span></td>
-          <td><span class="badge ${waBadgeClass(e.whatsapp_status)}">${escapeHtml((e.whatsapp_status || 'none').toUpperCase())}</span></td>
+          <td>${cwBadgeHtml(e.chatwoot_status)}</td>
           <td class="tabular" style="font-size:12px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</td>
         </tr>
       `)
@@ -701,7 +806,7 @@
     $('enqFilterExhibition').value = filters.exhibitionId || $('dashExhibitionFilter').value || '';
     $('enqFilterFrom').value = filters.dateFrom || $('dashDateFrom').value || '';
     $('enqFilterTo').value = filters.dateTo || $('dashDateTo').value || '';
-    $('enqFilterWaStatus').value = filters.whatsappStatus || '';
+    $('enqFilterCwStatus').value = filters.chatwootStatus || '';
     $('enqFilterStatus').value = filters.status || '';
     state.enqPage = 1;
     switchView('enquiries');
@@ -714,16 +819,8 @@
   });
   $('kpiCardSalespeople').addEventListener('click', () => switchView('salespeople'));
   $('kpiCardExhibitions').addEventListener('click', () => switchView('exhibitions'));
-  $('kpiCardWaSent').addEventListener('click', () => {
-    switchView('whatsapp');
-    document.querySelector('[data-watab="logs"]').click();
-  });
-  $('kpiCardWaFailed').addEventListener('click', () => {
-    switchView('whatsapp');
-    document.querySelector('[data-watab="logs"]').click();
-    $('waLogStatusFilter').value = 'failed';
-    loadWhatsAppCenter();
-  });
+  $('kpiCardCwSynced').addEventListener('click', () => switchView('inbox'));
+  $('kpiCardCwFailed').addEventListener('click', () => drillToEnquiries({ chatwootStatus: 'failed,welcome_failed' }));
 
   // Long lists show the first BAR_LIMIT rows with a button for the rest, so one card cannot fill the page.
   const BAR_LIMIT = 8;
@@ -775,12 +872,19 @@
     return 'badge-blue';
   }
 
-  function waBadgeClass(status) {
-    if (status === 'read' || status === 'delivered') return 'badge-green';
-    if (status === 'sent') return 'badge-blue';
-    if (status === 'queued') return 'badge-amber';
-    if (status === 'failed') return 'badge-soft-red';
-    return 'badge-gray';
+  // Where a visitor stands in Chatwoot. Replies and delivery live in Chatwoot itself.
+  const CW_STATUS = {
+    welcome_sent: ['badge-green', 'Welcome sent'],
+    contact_synced: ['badge-blue', 'In Chatwoot'],
+    welcome_failed: ['badge-soft-red', 'Welcome failed'],
+    failed: ['badge-soft-red', 'Sync failed'],
+    pending: ['badge-amber', 'Syncing'],
+    not_connected: ['badge-gray', 'Not connected'],
+    not_synced: ['badge-gray', 'Not synced'],
+  };
+  function cwBadgeHtml(status) {
+    const [cls, label] = CW_STATUS[status] || CW_STATUS.not_synced;
+    return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
   }
 
   // 2. ENQUIRIES
@@ -790,7 +894,7 @@
     if ($('enqFilterSalesperson').value) params.set('salespersonId', $('enqFilterSalesperson').value);
     if ($('enqFilterProduct').value) params.set('productId', $('enqFilterProduct').value);
     if ($('enqFilterExhibition').value) params.set('exhibitionId', $('enqFilterExhibition').value);
-    if ($('enqFilterWaStatus').value) params.set('whatsappStatus', $('enqFilterWaStatus').value);
+    if ($('enqFilterCwStatus').value) params.set('chatwootStatus', $('enqFilterCwStatus').value);
     if ($('enqFilterStatus').value) params.set('status', $('enqFilterStatus').value);
     else if (state.enqQuickChip === 'new' || state.enqQuickChip === 'qualified') {
       params.set('status', state.enqQuickChip);
@@ -823,7 +927,6 @@
     tbody.innerHTML = state.enquiries
       .map((e) => {
         const prods = cellListHtml(e.products, (p) => `<span class="cell-chip" title="${escapeHtml(p.product_name)} × ${Number(p.quantity)}"><span class="cell-chip-name">${escapeHtml(p.product_name)}</span><b>${Number(p.quantity)}</b></span>`, 1);
-        const waSt = e.whatsapp ? e.whatsapp.delivery_status : 'none';
         return `
           <tr class="row-open" data-row-id="${e.id}" tabindex="0" aria-label="Open enquiry ${escapeHtml(e.enquiry_code)} for ${escapeHtml(e.company_name)}">
             <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
@@ -832,7 +935,7 @@
             <td style="font-size:12px;">${prods ? `<span class="cell-count" title="This column sorts by number of product lines">${e.products.length} line${e.products.length === 1 ? '' : 's'}</span>${prods}` : '<span class="cell-empty">None</span>'}</td>
             <td>${escapeHtml(e.salesperson_name)}</td>
             <td style="font-size:12px;"><span class="clamp-2">${escapeHtml(e.exhibition_name)}</span></td>
-            <td><span class="badge ${waBadgeClass(waSt)}">${escapeHtml(waSt.toUpperCase())}</span></td>
+            <td>${cwBadgeHtml(e.chatwoot ? e.chatwoot.status : 'not_synced')}</td>
             <td><span class="badge ${leadStatusBadgeClass(e.status)}">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
             <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}" aria-label="View enquiry ${escapeHtml(e.enquiry_code)}">View</button></td>
           </tr>
@@ -853,7 +956,7 @@
     clearTimeout(enqSearchTimer);
     enqSearchTimer = setTimeout(loadEnquiries, 220);
   });
-  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWaStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterCwStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
     $(id).addEventListener('change', () => {
       state.enqPage = 1;
       syncEnquirySortIndicators();
@@ -928,7 +1031,7 @@
     loadEnquiries();
   });
   $('resetEnqFiltersBtn').addEventListener('click', () => {
-    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWaStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterCwStatus', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
       $(id).value = '';
     });
     state.enqQuickChip = 'all';
@@ -1164,10 +1267,12 @@
       <div class="drawer-tabs">
         <button type="button" class="drawer-tab active" data-dtab="overview">Overview &amp; Edit</button>
         <button type="button" class="drawer-tab" data-dtab="crm">Follow-ups (${(e.followups || []).length}) &amp; Notes (${(e.notes_list || []).length})</button>
+        <button type="button" class="drawer-tab" data-dtab="docs">Quotes &amp; invoices</button>
         <button type="button" class="drawer-tab" data-dtab="history">History</button>
       </div>
 
       <div id="dtab-overview">
+        ${chatwootPanelHtml(e.chatwoot)}
         <div class="grid-2" style="margin-bottom:14px;">
           <div>
             <div class="form-label">Lead Status</div>
@@ -1232,21 +1337,6 @@
           <div class="prod-total" id="drawerProductsTotal">${Number(e.products_total_quantity || 0)} units &middot; &#8377;${Number(e.products_total_value || 0).toLocaleString()} catalog value</div>
         </div>
 
-        <div>
-          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:6px;">WhatsApp Delivery Status</div>
-          ${e.whatsapp ? `
-            <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-canvas);">
-              <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                <span class="badge ${waBadgeClass(e.whatsapp.delivery_status)}">${escapeHtml(e.whatsapp.delivery_status.toUpperCase())}</span>
-                <span class="tabular" style="font-size:11.5px; color:var(--text-muted);">Mode: ${escapeHtml(e.whatsapp.mode)} &bull; ${escapeHtml(e.whatsapp.sent_at)}</span>
-              </div>
-              ${e.whatsapp.error_message ? `<div style="font-size:12px; color:var(--brand-600); margin-bottom:6px;">${escapeHtml(e.whatsapp.error_message)}</div>` : ''}
-              ${e.whatsapp.regenerated_at ? `<div class="wa-note">Message rewritten ${escapeHtml(e.whatsapp.regenerated_at)} to match the current enquiry.</div>` : ''}
-              <div style="white-space:pre-wrap; font-size:12.5px;">${escapeHtml(e.whatsapp.message_body)}</div>
-              ${e.whatsapp.body_superseded ? `<details class="wa-sent"><summary>Text that was actually sent</summary><div class="code-block" style="white-space:pre-wrap;">${escapeHtml(e.whatsapp.body_superseded)}</div></details>` : ''}
-            </div>
-          ` : '<div style="font-size:12.5px; color:var(--text-muted);">No WhatsApp message logged.</div>'}
-        </div>
       </div>
 
       <div id="dtab-crm" class="hidden">
@@ -1288,6 +1378,8 @@
         <div>${notesHtml}</div>
       </div>
 
+      <div id="dtab-docs" class="hidden"></div>
+
       <div id="dtab-history" class="hidden">
         ${histHtml}
       </div>
@@ -1308,12 +1400,18 @@
       });
     }
 
+    wireChatwootPanel(e, id);
+
     document.querySelectorAll('.drawer-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
-        ['overview', 'crm', 'history'].forEach((k) => {
+        ['overview', 'crm', 'docs', 'history'].forEach((k) => {
           $(`dtab-${k}`).classList.toggle('hidden', tab.dataset.dtab !== k);
         });
+        if (tab.dataset.dtab === 'docs' && !$('dtab-docs').dataset.loaded) {
+          $('dtab-docs').dataset.loaded = '1';
+          window.LiscoDocs.renderEnquiryPanel($('dtab-docs'), Number(id));
+        }
       });
     });
 
@@ -1895,6 +1993,16 @@
             </div>
           </div>
         </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label" for="pHsn">HSN code</label>
+            <input type="text" id="pHsn" class="form-control" inputmode="numeric" maxlength="8" placeholder="e.g. 8413" value="${escapeHtml(prod?.hsn_code || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="pGst">GST %</label>
+            <select id="pGst" class="form-control">${[0, 0.25, 3, 5, 12, 18, 28, 40].map((r) => `<option value="${r}" ${Number(prod?.gst_rate ?? 18) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select>
+          </div>
+        </div>
         <div class="form-group">
           <label class="form-label">Description</label>
           <textarea id="pDesc" class="form-control" rows="2">${escapeHtml(prod?.description || '')}</textarea>
@@ -1935,6 +2043,8 @@
       fd.append('category_id', $('pCat').value);
       fd.append('unit_price', $('pPrice').value);
       fd.append('unit_label', $('pUnit').value.trim() || 'Unit');
+      fd.append('hsn_code', $('pHsn').value.trim());
+      fd.append('gst_rate', $('pGst').value);
       fd.append('description', $('pDesc').value.trim());
       fd.append('is_active', $('pActive').checked ? '1' : '0');
       const file = $('pImageFile').files?.[0];
@@ -2029,378 +2139,361 @@
     });
   }
 
-  // 6. WHATSAPP MANAGEMENT
-  document.querySelectorAll('[data-watab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-watab]').forEach((b) => b.classList.toggle('active', b === btn));
-      ['templates', 'logs', 'settings'].forEach((t) => {
-        $(`wa${t.charAt(0).toUpperCase() + t.slice(1)}Pane`).classList.toggle('hidden', btn.dataset.watab !== t);
-      });
-    });
-  });
-
-  async function loadWhatsAppCenter() {
-    const waParams = new URLSearchParams({
-      page: String(state.waPage),
-      limit: String(state.waLimit),
-    });
-    if ($('waLogStatusFilter').value) {
-      waParams.set('status', $('waLogStatusFilter').value);
-    }
-    const [tplRes, logRes, setRes] = await Promise.all([
-      api('/api/whatsapp/templates'),
-      api(`/api/whatsapp/logs?${waParams.toString()}`),
-      api('/api/whatsapp/settings'),
-    ]);
-
-    state.templates = tplRes.templates || [];
-    state.waLogs = logRes.logs || [];
-    const waPg = logRes.pagination || { page: 1, totalPages: 1, total: state.waLogs.length };
-    state.waPage = waPg.page;
-    state.waTotalPages = waPg.totalPages;
-    if ($('waPaginationInfo')) {
-      $('waPaginationInfo').textContent = `Page ${waPg.page} of ${waPg.totalPages} (${waPg.total} logs)`;
-      $('waPrevPageBtn').disabled = waPg.page <= 1;
-      $('waNextPageBtn').disabled = waPg.page >= waPg.totalPages;
-    }
-
-    $('waTemplatesTableBody').innerHTML = state.templates
-      .map((t) => {
-        const preview = String(t.body || '').replace(/\s+/g, ' ').trim();
-        return `
-        <tr class="row-open" data-row-id="${t.id}" tabindex="0" aria-label="Open template ${escapeHtml(t.name)}">
-          <td><strong style="color:var(--text-primary);">${escapeHtml(t.name)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(preview.slice(0, 64))}${preview.length > 64 ? '...' : ''}</div></td>
-          <td class="tabular" style="font-size:12px;"><code>${escapeHtml(t.meta_template_name)}</code></td>
-          <td style="font-size:12px;">${escapeHtml(t.language_code || 'en')}</td>
-          <td><span class="badge ${t.approval_status === 'approved' ? 'badge-green' : (t.approval_status === 'rejected' ? 'badge-soft-red' : 'badge-amber')}">${escapeHtml(t.approval_status)}</span></td>
-          <td>${t.is_default ? '<span class="badge badge-blue">Default</span>' : '<span class="cell-empty">-</span>'}</td>
-          <td>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-secondary btn-sm edit-tpl-btn" data-id="${t.id}">Edit</button>
-              ${!t.is_default ? `<button type="button" class="btn btn-outline btn-sm set-default-tpl-btn" data-id="${t.id}">Set default</button>` : ''}
-            </div>
-          </td>
-        </tr>
-      `;
-      })
-      .join('') || '<tr><td colspan="6" class="empty-state">No templates yet. Create one to automate WhatsApp replies.</td></tr>';
-
-    document.querySelectorAll('.edit-tpl-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const tpl = state.templates.find((x) => x.id === Number(b.dataset.id));
-        if (tpl) openTemplateModal(tpl);
-      });
-    });
-
-    document.querySelectorAll('.set-default-tpl-btn').forEach((b) => {
-      b.addEventListener('click', async () => {
-        try {
-          await api(`/api/whatsapp/templates/${b.dataset.id}`, { method: 'PUT', body: JSON.stringify({ is_default: true }) });
-          showToast('Default WhatsApp template updated');
-          loadWhatsAppCenter();
-        } catch (err) {
-          showToast(err.message, true);
-        }
-      });
-    });
-
-    wireRowClicks($('waTemplatesTableBody'), (id) => {
-      const tpl = state.templates.find((x) => x.id === id);
-      if (tpl) openTemplateDrawer(tpl);
-    });
-
-    $('waLogsTableBody').innerHTML = state.waLogs
-      .map((l) => `
-        <tr class="row-open" data-row-id="${l.id}" tabindex="0" aria-label="Open WhatsApp log for ${escapeHtml(l.enquiry_code)}">
-          <td class="tabular"><strong>${escapeHtml(l.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(l.company_name)}</div></td>
-          <td><strong>${escapeHtml(l.recipient_name)}</strong><div class="tabular" style="font-size:12px;">${escapeHtml(l.recipient_phone)}</div></td>
-          <td style="max-width:340px;">
-            <div style="font-size:11.5px; color:var(--brand-700); font-weight:600;">${escapeHtml(l.template_name || 'Default')}</div>
-            <div style="font-size:12px; color:var(--text-secondary); white-space:pre-wrap;">${escapeHtml(l.message_body.slice(0, 140))}${l.message_body.length > 140 ? '...' : ''}</div>
-          </td>
-          <td><span class="badge badge-gray">${escapeHtml(l.mode.toUpperCase())}</span></td>
-          <td><span class="badge ${waBadgeClass(l.delivery_status)}">${escapeHtml(l.delivery_status.toUpperCase())}</span></td>
-          <td class="tabular" style="font-size:12px;">${escapeHtml((l.sent_at || '').slice(0, 16))}</td>
-          <td>
-            ${l.error_message ? `<div style="font-size:11.5px; color:var(--brand-600); margin-bottom:4px;">${escapeHtml(l.error_message)}</div>` : ''}
-            ${l.delivery_status === 'failed'
-              ? `<button type="button" class="btn btn-primary btn-sm wa-retry-btn" data-id="${l.id}">Retry Send</button>`
-              : `<span class="tabular" style="font-size:11.5px; color:var(--text-muted);">${l.retry_count ? `Retries: ${Number(l.retry_count)}` : '—'}</span>`}
-          </td>
-        </tr>
-      `)
-      .join('') || '<tr><td colspan="7" class="empty-state">No WhatsApp messages logged yet.</td></tr>';
-
-    wireRowClicks($('waLogsTableBody'), (id) => {
-      const log = state.waLogs.find((x) => x.id === id);
-      if (log) openWaLogDrawer(log);
-    });
-
-    document.querySelectorAll('.wa-retry-btn').forEach((b) => {
-      b.addEventListener('click', async () => {
-        b.disabled = true;
-        try {
-          const res = await api(`/api/whatsapp/logs/${b.dataset.id}/retry`, { method: 'POST' });
-          showToast(`Retry status: ${res.log.delivery_status.toUpperCase()}`);
-          loadWhatsAppCenter();
-        } catch (err) {
-          showToast(err.message, true);
-          b.disabled = false;
-        }
-      });
-    });
-
-    const s = setRes.settings || {};
-    $('setCompanyName').value = s.company_name || '';
-    $('setWaMode').value = s.whatsapp_mode || 'sandbox';
-    $('setWaPhoneId').value = s.whatsapp_phone_number_id || '';
-    $('setWaAutoSend').value = s.whatsapp_auto_send || 'true';
-
-    const ps = setRes.providerStatus || {};
-    const badge = $('waProviderStatusBadge');
-    if (ps.configuredMode === 'cloud' && ps.cloudCredentialsReady) {
-      badge.className = 'badge badge-green';
-      badge.textContent = 'Cloud API Ready';
-    } else if (ps.configuredMode === 'cloud') {
-      badge.className = 'badge badge-soft-red';
-      badge.textContent = 'Cloud API Missing Credentials';
-    } else {
-      badge.className = 'badge badge-amber';
-      badge.textContent = 'Local Queue Mode';
-    }
-  }
-
-  $('waLogStatusFilter').addEventListener('change', () => {
-    state.waPage = 1;
-    loadWhatsAppCenter();
-  });
-  $('waPrevPageBtn').addEventListener('click', () => {
-    if (state.waPage > 1) {
-      state.waPage -= 1;
-      loadWhatsAppCenter();
-    }
-  });
-  $('waNextPageBtn').addEventListener('click', () => {
-    if (state.waPage < state.waTotalPages) {
-      state.waPage += 1;
-      loadWhatsAppCenter();
-    }
-  });
-  $('openNewTemplateBtn').addEventListener('click', () => openTemplateModal(null));
-
-  function templateVars(body) {
-    const found = String(body || '').match(/\{\{[a-z_]+\}\}/gi) || [];
-    return [...new Set(found)];
-  }
-
-  function openTemplateDrawer(t) {
-    const vars = templateVars(t.body);
-    openDrawer(t.name, `Meta code ${t.meta_template_name}`, `
-      <div class="detail-rows">
-        <div><span>Approval</span><b><span class="badge ${t.approval_status === 'approved' ? 'badge-green' : (t.approval_status === 'rejected' ? 'badge-soft-red' : 'badge-amber')}">${escapeHtml(t.approval_status)}</span></b></div>
-        <div><span>Default template</span><b>${t.is_default ? 'Yes, used for automated sends' : 'No'}</b></div>
-        <div><span>Language</span><b>${escapeHtml(t.language_code || 'en')}</b></div>
-        <div><span>Variables used</span><b>${vars.length ? vars.map((v) => `<code>${escapeHtml(v)}</code>`).join(' ') : 'None'}</b></div>
-      </div>
-      <div class="section-head"><span>Message body</span></div>
-      <div class="code-block">${escapeHtml(t.body)}</div>
-      ${t.is_default ? '' : '<p style="font-size:12px; color:var(--text-muted); margin:12px 0 0;">Only the default template is used for automated sends. Set this one as default to switch.</p>'}
-      <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary btn-sm" id="tplDrawerEditBtn">Edit template</button>
-        ${!t.is_default ? '<button type="button" class="btn btn-secondary btn-sm" id="tplDrawerDefaultBtn">Set as default</button>' : ''}
-        ${!t.is_default ? '<button type="button" class="btn btn-outline btn-sm" id="tplDrawerDeleteBtn">Delete template</button>' : ''}
-      </div>
-    `);
-    $('tplDrawerEditBtn').addEventListener('click', () => openTemplateModal(t));
-    const defBtn = $('tplDrawerDefaultBtn');
-    if (defBtn) {
-      defBtn.addEventListener('click', async () => {
-        try {
-          await api(`/api/whatsapp/templates/${t.id}`, { method: 'PUT', body: JSON.stringify({ is_default: true }) });
-          showToast('Default WhatsApp template updated');
-          closeDrawer();
-          loadWhatsAppCenter();
-        } catch (err) {
-          showToast(err.message, true);
-        }
-      });
-    }
-    const delBtn = $('tplDrawerDeleteBtn');
-    if (delBtn) {
-      delBtn.addEventListener('click', () => {
-        confirmAction('Delete Template', `Delete the template "${t.name}"? Automated sends keep using the default template.`, 'Delete', async () => {
-          try {
-            await api(`/api/whatsapp/templates/${t.id}`, { method: 'DELETE' });
-            showToast('Template deleted');
-            closeDrawer();
-            loadWhatsAppCenter();
-          } catch (err) {
-            showToast(err.message, true);
-          }
-        });
-      });
-    }
-  }
-
-  function openWaLogDrawer(l) {
-    openDrawer(`Message to ${l.recipient_name}`, `${l.enquiry_code} \u2022 ${l.delivery_status}`, `
-      <div class="detail-rows">
-        <div><span>Status</span><b><span class="badge ${waBadgeClass(l.delivery_status)}">${escapeHtml(l.delivery_status)}</span></b></div>
-        <div><span>Recipient</span><b class="tabular">${escapeHtml(l.recipient_phone)}</b></div>
-        <div><span>Template</span><b>${escapeHtml(l.template_name || 'Default')}</b></div>
-        <div><span>Mode</span><b>${escapeHtml(l.mode)}</b></div>
-        <div><span>Sent</span><b class="tabular">${escapeHtml(l.sent_at || 'Not sent')}</b></div>
-        <div><span>Retries</span><b class="tabular">${Number(l.retry_count || 0)}</b></div>
-      </div>
-      ${l.error_message ? `<div class="alert-error">${escapeHtml(l.error_message)}</div>` : ''}
-      <div class="section-head"><span>Message body</span></div>
-      ${l.regenerated_at ? `<div class="wa-note">Rewritten ${escapeHtml(l.regenerated_at)} to match the current enquiry.</div>` : ''}
-      <div class="code-block">${escapeHtml(l.message_body)}</div>
-      ${l.body_superseded ? `<details class="wa-sent"><summary>Text that was actually sent</summary><div class="code-block" style="white-space:pre-wrap;">${escapeHtml(l.body_superseded)}</div></details>` : ''}
-      ${l.delivery_status === 'failed' ? '<button type="button" class="btn btn-primary btn-sm" id="logDrawerRetryBtn" style="margin-top:16px;">Retry send</button>' : ''}
-    `);
-    const retryBtn = $('logDrawerRetryBtn');
-    if (retryBtn) {
-      retryBtn.addEventListener('click', async () => {
-        retryBtn.disabled = true;
-        try {
-          const res = await api(`/api/whatsapp/logs/${l.id}/retry`, { method: 'POST' });
-          showToast(`Retry status: ${res.log.delivery_status.toUpperCase()}`);
-          closeDrawer();
-          loadWhatsAppCenter();
-        } catch (err) {
-          showToast(err.message, true);
-          retryBtn.disabled = false;
-        }
-      });
-    }
-  }
-
-  function openTemplateModal(tpl) {
-    const isEdit = !!tpl;
-    const vars = [
-      ['{{customer_name}}', 'Customer Name'],
-      ['{{company_name}}', 'Company Name'],
-      ['{{exhibition_name}}', 'Exhibition Name'],
-      ['{{enquiry_id}}', 'Enquiry ID'],
-      ['{{products}}', 'Products'],
-      ['{{salesperson_name}}', 'Salesperson'],
-      ['[Enquiry ID]', 'Legacy Enquiry ID'],
-    ];
-    const defaultBody = tpl?.body || 'Hello {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}.\n\nWe appreciate your interest in our products ({{products}}). Your Enquiry ID is {{enquiry_id}}.\n\nRegards,\n{{company_name}}';
-
-    openModal(isEdit ? `Edit Template: ${tpl.name}` : 'Create WhatsApp Template', `
-      <form id="tplForm">
-        <div class="grid-2">
-          <div class="form-group">
-            <label class="form-label">Template Title <span class="req">*</span></label>
-            <input type="text" id="tplName" class="form-control" value="${escapeHtml(tpl?.name || '')}" required />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Meta Template Code</label>
-            <input type="text" id="tplMeta" class="form-control" value="${escapeHtml(tpl?.meta_template_name || '')}" placeholder="e.g. exhibition_welcome" />
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="form-group">
-            <label class="form-label">Approval Status</label>
-            <select id="tplApproval" class="form-control">
-              ${['approved', 'pending', 'rejected'].map((s) => `<option value="${s}" ${(tpl?.approval_status || 'approved') === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Click to Insert Variables</label>
-            <div>${vars.map(([v]) => `<span class="var-chip" data-var="${v}">${v}</span>`).join('')}</div>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Message Body <span class="req">*</span></label>
-          <textarea id="tplBody" class="form-control" rows="5" required>${escapeHtml(defaultBody)}</textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Live Visitor WhatsApp Preview</label>
-          <div class="wa-live-bubble" id="tplLivePreview"></div>
-        </div>
-        <div class="form-group">
-          <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
-            <input type="checkbox" id="tplDefault" ${tpl?.is_default ? 'checked' : ''} style="accent-color:#B3261E;" />
-            <span>Set as Default Auto-Send Template</span>
-          </label>
-        </div>
-        <button type="submit" id="tplSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Template' : 'Create Template'}</button>
-      </form>
-    `);
-
-    const updateLivePreview = () => {
-      const sample = $('tplBody').value
-        .split('{{customer_name}}').join('Rajesh Verma')
-        .split('[Customer Name]').join('Rajesh Verma')
-        .split('{{company_name}}').join($('companyBrandLabel').textContent || 'Apex Industrial Solutions')
-        .split('[Company Name]').join($('companyBrandLabel').textContent || 'Apex Industrial Solutions')
-        .split('{{exhibition_name}}').join('IND-TECH Expo 2026')
-        .split('[Exhibition Name]').join('IND-TECH Expo 2026')
-        .split('{{enquiry_id}}').join('ENQ-2026-1099')
-        .split('[Enquiry ID]').join('ENQ-2026-1099')
-        .split('{{products}}').join('ProPLC X500, SmartTouch HMI')
-        .split('[Products]').join('ProPLC X500, SmartTouch HMI')
-        .split('{{salesperson_name}}').join('Rahul Sharma')
-        .split('[Salesperson Name]').join('Rahul Sharma');
-      $('tplLivePreview').textContent = sample;
+  // 6. CHATWOOT: enquiry panel, embedded inbox and integration settings
+  function chatwootPanelHtml(cw) {
+    const c = cw || { status: 'not_synced' };
+    const notes = {
+      welcome_sent: 'The visitor is a Chatwoot contact and the WhatsApp welcome went out. Replies arrive in the inbox.',
+      contact_synced: 'The visitor is a Chatwoot contact. No welcome message was sent for this visitor.',
+      welcome_failed: 'The visitor is a Chatwoot contact, but the WhatsApp welcome did not go out.',
+      failed: 'This visitor could not be added to Chatwoot.',
+      pending: 'Adding this visitor to Chatwoot…',
+      not_connected: 'Chatwoot was not connected when this visitor was saved.',
+      not_synced: 'This visitor has not been added to Chatwoot yet.',
     };
-    updateLivePreview();
-    $('tplBody').addEventListener('input', updateLivePreview);
+    const isError = ['failed', 'welcome_failed'].includes(c.status);
+    const detail = c.error ? `<div class="cw-panel-note${isError ? ' is-error' : ''}">${escapeHtml(c.error)}</div>` : '';
+    const canWelcome = !c.conversationId;
+    const retryLabel = c.status === 'welcome_failed' ? 'Retry welcome' : (c.contactId ? 'Update contact' : 'Add to Chatwoot');
+    return `
+      <div class="cw-panel">
+        <div class="cw-panel-head">
+          <span class="cw-mark" aria-hidden="true"></span>
+          <span class="cw-panel-title">Chatwoot</span>
+          ${cwBadgeHtml(c.status)}
+        </div>
+        <div class="cw-panel-note">${escapeHtml(notes[c.status] || notes.not_synced)}</div>
+        ${detail}
+        <div class="toolbar-group">
+          ${c.conversationUrl ? '<button type="button" class="btn btn-primary btn-sm" id="cwOpenChatBtn">Open chat</button>' : ''}
+          ${c.contactUrl ? '<button type="button" class="btn btn-secondary btn-sm" id="cwOpenContactBtn">Open contact</button>' : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="cwRetryBtn" data-welcome="${canWelcome && c.status === 'welcome_failed' ? '1' : '0'}">${retryLabel}</button>
+          ${canWelcome && c.contactId && c.status !== 'welcome_failed' ? '<button type="button" class="btn btn-ghost btn-sm" id="cwSendWelcomeBtn">Send welcome</button>' : ''}
+        </div>
+      </div>
+    `;
+  }
 
-    document.querySelectorAll('.var-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const ta = $('tplBody');
-        const start = ta.selectionStart || ta.value.length;
-        ta.value = ta.value.slice(0, start) + chip.dataset.var + ta.value.slice(ta.selectionEnd || start);
-        ta.focus();
-        updateLivePreview();
-      });
-    });
-
-    $('tplForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = $('tplSubmitBtn');
+  function wireChatwootPanel(e, id) {
+    const c = e.chatwoot || {};
+    if ($('cwOpenChatBtn')) $('cwOpenChatBtn').addEventListener('click', () => { closeDrawer(); openInInbox(c.conversationUrl); });
+    if ($('cwOpenContactBtn')) $('cwOpenContactBtn').addEventListener('click', () => { closeDrawer(); openInInbox(c.contactUrl); });
+    const runSync = async (btn, sendWelcome) => {
       btn.disabled = true;
-      const payload = {
-        name: $('tplName').value.trim(),
-        meta_template_name: $('tplMeta').value.trim(),
-        approval_status: $('tplApproval').value,
-        body: $('tplBody').value.trim(),
-        is_default: $('tplDefault').checked,
-      };
+      const label = btn.textContent;
+      btn.textContent = 'Working…';
       try {
-        if (isEdit) await api(`/api/whatsapp/templates/${tpl.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-        else await api('/api/whatsapp/templates', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('WhatsApp template saved');
-        closeModal();
-        loadWhatsAppCenter();
+        const res = await api(`/api/chatwoot/enquiries/${id}/sync`, { method: 'POST', body: JSON.stringify({ sendWelcome }) });
+        const st = res.chatwoot ? res.chatwoot.status : '';
+        if (st === 'failed' || st === 'welcome_failed') showToast(res.chatwoot.error || 'Chatwoot did not accept it', true);
+        else showToast(st === 'welcome_sent' ? 'Welcome message sent' : 'Chatwoot contact updated');
+        openEnquiryDrawer(id);
+        if (state.currentView === 'enquiries') loadEnquiries();
       } catch (err) {
         showToast(err.message, true);
         btn.disabled = false;
+        btn.textContent = label;
       }
-    });
+    };
+    if ($('cwRetryBtn')) $('cwRetryBtn').addEventListener('click', (ev) => runSync(ev.currentTarget, ev.currentTarget.dataset.welcome === '1'));
+    if ($('cwSendWelcomeBtn')) {
+      $('cwSendWelcomeBtn').addEventListener('click', (ev) => {
+        const btn = ev.currentTarget;
+        confirmAction('Send the WhatsApp welcome?', `Chatwoot will send the welcome template to ${e.contact_name || 'this visitor'} on WhatsApp now.`, 'Send', () => runSync(btn, true));
+      });
+    }
   }
 
-  $('waSettingsForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = $('saveWaSettingsBtn');
+  async function chatwootStatus(force = false) {
+    if (!state.cw || force) state.cw = await api('/api/chatwoot/status');
+    return state.cw;
+  }
+
+  async function refreshChatwootBadge() {
+    try {
+      const st = await chatwootStatus(true);
+      $('navInboxDot').classList.toggle('hidden', Boolean(st.connected && st.reachable));
+    } catch {
+      $('navInboxDot').classList.remove('hidden');
+    }
+  }
+
+  function showInboxEmpty(title, text) {
+    $('inboxEmptyTitle').textContent = title;
+    $('inboxEmptyText').textContent = text;
+    $('inboxEmpty').classList.remove('hidden');
+    $('chatwootFrame').classList.add('hidden');
+  }
+
+  // The iframe signs in once with a one-time link, then stays put across view switches so a
+  // half-written reply is never lost. Later links (a contact, a chat) navigate the same frame.
+  async function loadInbox(force = false) {
+    let st;
+    try {
+      st = await chatwootStatus(true);
+    } catch (err) {
+      showInboxEmpty('Could not check Chatwoot', err.message);
+      return;
+    }
+    $('navInboxDot').classList.toggle('hidden', Boolean(st.connected && st.reachable));
+    if (!st.configured) {
+      $('inboxStatusText').textContent = 'Not set up';
+      showInboxEmpty('Chatwoot is not set up', 'Add CHATWOOT_URL and CHATWOOT_PLATFORM_TOKEN to the server settings, restart LISCO, then connect it under Integrations.');
+      return;
+    }
+    if (!st.connected) {
+      $('inboxStatusText').textContent = 'Not connected';
+      showInboxEmpty('Chatwoot is not connected', 'Connect it under Integrations. LISCO then signs you in here automatically.');
+      return;
+    }
+    if (!st.reachable) {
+      $('inboxStatusText').textContent = 'Unreachable';
+      showInboxEmpty('Chatwoot is not answering', st.error || 'Check that the Chatwoot server is running.');
+      return;
+    }
+    $('inboxEmpty').classList.add('hidden');
+    $('chatwootFrame').classList.remove('hidden');
+    $('inboxStatusText').textContent = `${state.user ? state.user.name : 'You'} · Chatwoot ${st.version || ''}`.trim();
+    if (state.cwFrameReady && !force) {
+      if (state.cwPendingUrl) navigateInbox(state.cwPendingUrl);
+      return;
+    }
+    try {
+      const link = await api('/api/chatwoot/sso');
+      state.cwFrameReady = false;
+      const frame = $('chatwootFrame');
+      frame.onload = () => {
+        // The sign-in page finishes in the browser; give it a moment before following a pending link.
+        state.cwFrameReady = true;
+        if (state.cwPendingUrl) setTimeout(() => navigateInbox(state.cwPendingUrl), 1800);
+      };
+      frame.src = link.url;
+    } catch (err) {
+      showInboxEmpty('Could not sign in to Chatwoot', err.message);
+    }
+  }
+
+  function navigateInbox(url) {
+    state.cwPendingUrl = '';
+    if (url) $('chatwootFrame').src = url;
+  }
+
+  function openInInbox(url) {
+    state.cwPendingUrl = url || '';
+    switchView('inbox');
+  }
+
+  $('inboxReloadBtn').addEventListener('click', () => loadInbox(true));
+  $('inboxOpenTabBtn').addEventListener('click', async () => {
+    // Opened before the request so pop-up blockers allow it.
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const link = await api('/api/chatwoot/sso');
+      if (tab) tab.location.href = link.url;
+      else window.location.href = link.url;
+    } catch (err) {
+      if (tab) tab.close();
+      showToast(err.message, true);
+    }
+  });
+
+  // Integrations
+  async function loadIntegrations() {
+    let st;
+    try {
+      st = await chatwootStatus(true);
+    } catch (err) {
+      showToast(err.message, true);
+      return;
+    }
+    renderChatwootStatus(st);
+    $('setCompanyName').value = st.companyName || '';
+    $('cwAutoSend').value = st.welcome && st.welcome.autoSend ? 'true' : 'false';
+    state.cwInboxes = [];
+    if (st.connected && st.reachable) {
+      try {
+        const res = await api('/api/chatwoot/inboxes');
+        state.cwInboxes = res.inboxes || [];
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+    renderInboxOptions(st.welcome || {});
+    renderChatwootUsers(st.users || []);
+  }
+
+  function renderChatwootStatus(st) {
+    const badge = $('cwStatusBadge');
+    let label = 'Not set up';
+    let cls = 'badge-gray';
+    if (st.configured && !st.reachable) { label = 'Unreachable'; cls = 'badge-soft-red'; }
+    else if (st.configured && !st.connected) { label = 'Not connected'; cls = 'badge-amber'; }
+    else if (st.connected) { label = 'Connected'; cls = 'badge-green'; }
+    badge.className = `badge ${cls}`;
+    badge.textContent = label;
+    const rows = [
+      ['Address', st.baseUrl || 'Not set (CHATWOOT_URL)'],
+      ['Version', st.version || '—'],
+      ['Account', st.accountId ? `#${st.accountId}` : 'Not created yet'],
+      ['Connected', st.connectedAt ? new Date(st.connectedAt).toLocaleString() : 'Never'],
+    ];
+    if (st.error) rows.push(['Problem', st.error]);
+    $('cwStatusList').innerHTML = rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('');
+    $('cwConnectBtn').textContent = st.connected ? 'Reconnect' : 'Connect';
+    $('cwConnectBtn').disabled = !st.configured || !st.reachable;
+    $('cwSyncUsersBtn').disabled = !st.connected;
+    $('cwSyncAllBtn').disabled = !st.connected;
+  }
+
+  function renderInboxOptions(welcome) {
+    const inboxSel = $('cwInboxSelect');
+    const wa = state.cwInboxes.filter((i) => i.isWhatsApp);
+    if (!state.cwInboxes.length) {
+      inboxSel.innerHTML = '<option value="">Connect Chatwoot first</option>';
+    } else if (!wa.length) {
+      inboxSel.innerHTML = '<option value="">No WhatsApp inbox yet: add one in Chatwoot (Settings → Inboxes)</option>';
+    } else {
+      inboxSel.innerHTML = '<option value="">Choose an inbox</option>' + wa.map((i) => `<option value="${i.id}">${escapeHtml(i.name)}${i.phoneNumber ? ` (${escapeHtml(i.phoneNumber)})` : ''}</option>`).join('');
+      if (welcome.inboxId) inboxSel.value = String(welcome.inboxId);
+    }
+    renderTemplateOptions(welcome);
+  }
+
+  function selectedInbox() {
+    return state.cwInboxes.find((i) => String(i.id) === $('cwInboxSelect').value) || null;
+  }
+
+  function renderTemplateOptions(welcome = {}) {
+    const inbox = selectedInbox();
+    const sel = $('cwTemplateSelect');
+    if (!inbox) {
+      sel.innerHTML = '<option value="">Choose an inbox first</option>';
+      renderTemplatePreview();
+      return;
+    }
+    const order = { approved: 0, pending: 1 };
+    const list = [...inbox.templates].sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2));
+    sel.innerHTML = '<option value="">Choose a template</option>' + list.map((t) => {
+      const st = String(t.status || '').toLowerCase();
+      return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
+    }).join('');
+    if (welcome.templateName) sel.value = `${welcome.templateName}|${welcome.language}`;
+    renderTemplatePreview(welcome.params);
+  }
+
+  function selectedTemplate() {
+    const inbox = selectedInbox();
+    if (!inbox || !$('cwTemplateSelect').value) return null;
+    const [name, language] = $('cwTemplateSelect').value.split('|');
+    return inbox.templates.find((t) => t.name === name && t.language === language) || null;
+  }
+
+  function renderTemplatePreview(savedParams) {
+    const t = selectedTemplate();
+    const prev = $('cwTemplatePreview');
+    const wrap = $('cwParamsWrap');
+    if (!t) {
+      prev.classList.add('hidden');
+      wrap.classList.add('hidden');
+      return;
+    }
+    prev.textContent = t.body || '(This template has no text body.)';
+    prev.classList.remove('hidden');
+    const fields = (state.cw && state.cw.templateFields) || {};
+    const current = Array.isArray(savedParams) ? savedParams : Array.from($('cwParamsList').querySelectorAll('select')).map((s) => s.value);
+    const defaults = ['customer_name', 'company_name', 'exhibition_name'];
+    $('cwParamsList').innerHTML = Array.from({ length: t.variableCount }, (_, i) => {
+      const value = current[i] || defaults[i] || 'customer_name';
+      return `<label class="param-row"><code>{{${i + 1}}}</code><select class="form-control" data-param-index="${i}">${Object.entries(fields).map(([k, v]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}</select></label>`;
+    }).join('');
+    wrap.classList.toggle('hidden', t.variableCount === 0);
+  }
+
+  function renderChatwootUsers(users) {
+    const roleLabel = (u) => (u.role === 'admin' ? 'Administrator' : 'Agent');
+    $('cwUsersTableBody').innerHTML = users.map((u) => `
+      <tr>
+        <td><strong>${escapeHtml(u.name)}</strong><div class="cell-empty">${escapeHtml(u.email)}</div></td>
+        <td>${u.role === 'admin' ? 'Admin' : 'Salesperson'}</td>
+        <td>${u.chatwoot_user_id ? roleLabel(u) : '—'}</td>
+        <td>${!u.is_active ? '<span class="badge badge-gray">Inactive in LISCO</span>' : (u.chatwoot_user_id ? '<span class="badge badge-green">Linked</span>' : '<span class="badge badge-amber">Not linked yet</span>')}</td>
+      </tr>
+    `).join('') || '<tr><td colspan="4" class="empty-state">Connect Chatwoot to create logins.</td></tr>';
+  }
+
+  $('cwInboxSelect').addEventListener('change', () => renderTemplateOptions({}));
+  $('cwTemplateSelect').addEventListener('change', () => renderTemplatePreview([]));
+
+  $('cwConnectBtn').addEventListener('click', async () => {
+    const btn = $('cwConnectBtn');
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+    try {
+      const res = await api('/api/chatwoot/connect', { method: 'POST' });
+      const failed = (res.users || []).filter((u) => !u.ok);
+      showToast(failed.length ? `Connected, but ${failed.length} login(s) failed: ${failed[0].error}` : 'Chatwoot connected. Everyone can now use the inbox.', failed.length > 0);
+      state.cwFrameReady = false;
+      await loadIntegrations();
+      refreshChatwootBadge();
+    } catch (err) {
+      showToast(err.message, true);
+      await loadIntegrations();
+    }
+  });
+
+  $('cwSyncUsersBtn').addEventListener('click', async () => {
+    const btn = $('cwSyncUsersBtn');
     btn.disabled = true;
     try {
-      await api('/api/whatsapp/settings', {
-        method: 'PUT',
-        body: JSON.stringify({
-          company_name: $('setCompanyName').value.trim(),
-          whatsapp_mode: $('setWaMode').value,
-          whatsapp_phone_number_id: $('setWaPhoneId').value.trim(),
-          whatsapp_auto_send: $('setWaAutoSend').value,
-        }),
-      });
-      $('companyBrandLabel').textContent = $('setCompanyName').value.trim();
-      showToast('WhatsApp & brand settings saved');
-      loadWhatsAppCenter();
+      const res = await api('/api/chatwoot/sync-users', { method: 'POST' });
+      const failed = (res.users || []).filter((u) => !u.ok);
+      showToast(failed.length ? `${failed.length} login(s) failed: ${failed[0].error}` : 'Logins are up to date', failed.length > 0);
+      await loadIntegrations();
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('cwSyncAllBtn').addEventListener('click', () => {
+    confirmAction('Add missing visitors to Chatwoot?', 'Every enquiry that is not in Chatwoot yet becomes a contact. No WhatsApp messages are sent.', 'Add contacts', async () => {
+      const btn = $('cwSyncAllBtn');
+      btn.disabled = true;
+      btn.textContent = 'Adding…';
+      try {
+        const res = await api('/api/chatwoot/enquiries/sync-all', { method: 'POST' });
+        showToast(`${res.synced} of ${res.total} visitors added${res.failed ? `, ${res.failed} failed` : ''}`, res.failed > 0);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Add missing visitors';
+      }
+    });
+  });
+
+  $('cwSettingsForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = $('cwSaveSettingsBtn');
+    btn.disabled = true;
+    try {
+      const t = selectedTemplate();
+      const body = {
+        companyName: $('setCompanyName').value.trim(),
+        autoSend: $('cwAutoSend').value === 'true',
+      };
+      if (state.cwInboxes.length) {
+        body.inboxId = $('cwInboxSelect').value || null;
+        body.templateName = t ? t.name : '';
+        body.language = t ? t.language : 'en';
+        body.params = Array.from($('cwParamsList').querySelectorAll('select')).map((s) => s.value);
+      }
+      const st = await api('/api/chatwoot/settings', { method: 'PUT', body: JSON.stringify(body) });
+      state.cw = st;
+      $('companyBrandLabel').textContent = st.companyName || 'Exhibition portal';
+      const warn = t && String(t.status || '').toLowerCase() !== 'approved';
+      showToast(warn ? 'Saved. This template is not approved by Meta yet, so welcomes will fail until it is.' : 'Saved', warn);
     } catch (err) {
       showToast(err.message, true);
     } finally {

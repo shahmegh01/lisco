@@ -75,7 +75,8 @@ test('L25: Unauthenticated requests to protected routes return 401', async () =>
     ['POST', '/api/enquiries'],
     ['GET', '/api/salespeople'],
     ['GET', '/api/reports/dashboard'],
-    ['GET', '/api/whatsapp/logs'],
+    ['GET', '/api/chatwoot/sso'],
+    ['GET', '/api/chatwoot/status'],
   ];
   for (const [method, ep] of endpoints) {
     const r = await fetch(`${baseUrl}${ep}`, { method });
@@ -117,8 +118,10 @@ test('L30: Login succeeds for Admin & Salespeople and enforces RBAC on Admin end
     ['POST', '/api/products'],
     ['POST', '/api/categories'],
     ['POST', '/api/exhibitions'],
-    ['GET', '/api/whatsapp/templates'],
-    ['GET', '/api/whatsapp/logs'],
+    ['GET', '/api/chatwoot/status'],
+    ['POST', '/api/chatwoot/connect'],
+    ['PUT', '/api/chatwoot/settings'],
+    ['POST', '/api/chatwoot/enquiries/sync-all'],
     ['GET', '/api/reports/dashboard'],
     ['GET', '/api/reports/analytics'],
     ['GET', '/api/enquiries/export/excel'],
@@ -333,7 +336,8 @@ test('L60: SQL injection payloads do not bypass search & Excel export neutralize
   });
   assert.equal(injRes.status, 201);
   const injData = await injRes.json();
-  assert.equal(injData.whatsapp.skipped, true); // consent=false must skip WhatsApp
+  assert.equal(injData.whatsapp, undefined);
+  assert.ok(injData.chatwoot, 'Chatwoot sync state is returned');
 
   // Parse exported Excel workbook and verify cell neutralization
   const excelRes = await fetch(`${baseUrl}/api/enquiries/export/excel`, {
@@ -373,43 +377,13 @@ test('L80: Card Parser handles MECARD, JSON, and messy OCR text', () => {
   assert.equal(jsonCard.designation, 'Sales Manager');
 });
 
-test('L100: WhatsApp template CRUD, status lifecycle, and multi-sheet Analytics Excel export', async () => {
-  const tplRes = await fetch(`${baseUrl}/api/whatsapp/templates`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: 'VIP Followup',
-      body: 'Hi [Customer Name], thanks for visiting [Company Name] at [Exhibition Name] for [Products]. Ref: [Enquiry ID]',
-      is_default: true,
-    }),
-  });
-  assert.equal(tplRes.status, 201);
-
-  const logsRes = await fetch(`${baseUrl}/api/whatsapp/logs`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  const { logs } = await logsRes.json();
-  assert.ok(logs.length > 0);
-
-  // Real Meta webhook update for provider_message_id (seeded log has wamid)
-  const targetLog = logs.find((l) => l.provider_message_id);
-  assert.ok(targetLog);
-  const webhookRes = await fetch(`${baseUrl}/api/whatsapp/webhook`, {
+test('L100: Chatwoot webhook rejects unsigned calls, and multi-sheet Analytics Excel export', async () => {
+  const webhookRes = await fetch(`${baseUrl}/api/chatwoot/webhook`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      entry: [{
-        changes: [{
-          value: {
-            statuses: [{ id: targetLog.provider_message_id, status: 'read' }],
-          },
-        }],
-      }],
-    }),
+    body: JSON.stringify({ event: 'message_updated' }),
   });
-  assert.equal(webhookRes.status, 200);
-  const whJson = await webhookRes.json();
-  assert.equal(whJson.received, true);
+  assert.equal(webhookRes.status, 401);
 
   const analyticsExcel = await fetch(`${baseUrl}/api/reports/export/excel`, {
     headers: { Authorization: `Bearer ${adminToken}` },
