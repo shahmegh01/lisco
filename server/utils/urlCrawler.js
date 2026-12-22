@@ -53,6 +53,10 @@ function runPythonCrawler(urlStr) {
 }
 
 const CHROME_PATHS = [
+  process.env.CHROME_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   '/usr/bin/google-chrome',
@@ -61,7 +65,7 @@ const CHROME_PATHS = [
 ];
 
 function findBrowserExecutable() {
-  return CHROME_PATHS.find((p) => fs.existsSync(p)) || null;
+  return CHROME_PATHS.find((p) => p && fs.existsSync(p)) || null;
 }
 
 function isPrivateIp(ip) {
@@ -237,6 +241,23 @@ function discoverContactLinks(html, baseUrl) {
   return Array.from(links).slice(0, 4);
 }
 
+// A page title's first part is taken as a person only when it reads like a name: 2 to 4 words of
+// letters, each capitalised ("Ravi Kumar", "Dr. A. Shah"), not a brand like "E-Mess" or "Acme123".
+function looksLikePersonName(s) {
+  const words = String(s || '').trim().split(/\s+/);
+  return words.length >= 2 && words.length <= 4 && words.every((w) => /^[A-Z][A-Za-z.']*$/.test(w));
+}
+
+// An "Address: ..." line in the footer or page text is the site's own statement of where it is, and
+// beats whatever address-like line the generic parser finds first (often the meta description).
+function labelledAddress(...texts) {
+  for (const t of texts) {
+    const m = String(t || '').match(/^\s*(?:address|office|location|addr\.?)\s*[:\-]\s*(.{8,200})$/im);
+    if (m) return m[1].trim();
+  }
+  return '';
+}
+
 function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
   const jsonLd = extractJsonLd(html);
 
@@ -294,14 +315,15 @@ function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
     email: jsonLd.email || pickBestEmail(mailtoMatches) || (microEmail.includes('@') ? microEmail.toLowerCase() : '') || bodyParsed.email || '',
     designation: jsonLd.designation || (hasExplicitDesigLabel ? bodyParsed.designation : '') || '',
     website: jsonLd.website || pageUrl,
-    address: jsonLd.address || addressTags[0] || bodyParsed.address || '',
+    address: jsonLd.address || addressTags[0] || labelledAddress(footerTags, visibleText) || bodyParsed.address || '',
   };
 
   const titleCandidate = ogTitle || pageTitle;
   if (titleCandidate) {
-    const parts = titleCandidate.split(/\s*[|\-–•]\s*/).map((s) => s.trim()).filter(Boolean);
+    // A hyphen splits the title only with spaces round it, so "E-Mess - Mess System" stays "E-Mess".
+    const parts = titleCandidate.split(/\s*[|•]\s*|\s+[-–]\s+|\s*–\s*/).map((s) => s.trim()).filter(Boolean);
     if (parts.length >= 2) {
-      if (!merged.contactName && !GENERIC_HEADINGS.test(parts[0]) && parts[0].split(' ').length <= 4) {
+      if (!merged.contactName && !GENERIC_HEADINGS.test(parts[0]) && looksLikePersonName(parts[0])) {
         merged.contactName = parts[0];
       }
       if (!merged.companyName || GENERIC_HEADINGS.test(merged.companyName)) {
@@ -424,9 +446,9 @@ async function fetchUrlText(urlStr, allowNotFoundHtml = true) {
   };
 }
 
-function mergeFields(target, source) {
+function mergeFields(target, source, { preferSource = false } = {}) {
   for (const key of ['companyName', 'contactName', 'mobile', 'email', 'designation', 'address']) {
-    if (source[key] && !target[key]) {
+    if (source[key] && (preferSource || !target[key])) {
       target[key] = source[key];
     }
   }
@@ -452,7 +474,7 @@ async function crawlQrUrl(rawUrl, options = {}) {
             const rendered = await renderWithHeadlessBrowser(pyRes.finalUrl || normalized);
             if (rendered && rendered.innerText.length > 100) {
               const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
-              mergeFields(f, renderedParsed.fields);
+              mergeFields(f, renderedParsed.fields, { preferSource: Number(pyRes.visibleLength || 0) < 250 });
               pyRes.sourceType = 'python_plus_rendered_html';
             }
           } catch (err) {
@@ -600,7 +622,9 @@ async function crawlQrUrl(rawUrl, options = {}) {
       const rendered = await renderWithHeadlessBrowser(targetForBrowser);
       if (rendered && rendered.innerText.length > 100) {
         const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
-        mergeFields(htmlResult.fields, renderedParsed.fields);
+        // A near-empty static page is a JavaScript app's shell: anything read from it was a guess from
+        // the title and meta tags, so the rendered page, the one a visitor sees, wins.
+        mergeFields(htmlResult.fields, renderedParsed.fields, { preferSource: htmlResult.visibleTextLength < 250 });
         if (!htmlResult.vcfUrl && renderedParsed.vcfUrl) htmlResult.vcfUrl = renderedParsed.vcfUrl;
         usedBrowser = true;
       }
