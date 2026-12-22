@@ -78,7 +78,7 @@ test('Card Parser extracts vCard QR and raw OCR visiting card fields accurately'
   ].join('\n');
 
   const ocrFields = parseRawText(ocrRaw);
-  assert.equal(ocrFields.companyName, 'VORTEX PRECISION INDUSTRIES PVT LTD');
+  assert.equal(ocrFields.companyName, 'Vortex Precision Industries Pvt Ltd');
   assert.equal(ocrFields.contactName, 'Rohan Kulkarni');
   assert.equal(ocrFields.designation, 'Head of Procurement');
   assert.equal(ocrFields.mobile, '+919820554321');

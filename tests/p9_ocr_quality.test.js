@@ -43,7 +43,7 @@ test('OCR-3: a broken email is reported rather than passed through as good', () 
 test('OCR-4: the email decides which line is the person and which the company', () => {
   const f = parseRawText(['MYSORE PRECISION TOOLS', 'Lakshmi Rao', 'Quality Assurance Lead', 'M: +91 98864 20157', 'E: lakshmi.rao@mysoreprecision.com'].join('\n'));
   assert.equal(f.contactName, 'Lakshmi Rao');
-  assert.equal(f.companyName, 'MYSORE PRECISION TOOLS');
+  assert.equal(f.companyName, 'Mysore Precision Tools'); // all-caps cards are stored in Title Case
   // A surname that is also in the company name does not stop the company being found.
   const g = parseRawText(['Rohan Desai', 'Sales Director', 'Desai Fabrication Works', '+91 98220 43318', 'rohan.desai@desaifab.co.in'].join('\n'));
   assert.equal(g.contactName, 'Rohan Desai');
