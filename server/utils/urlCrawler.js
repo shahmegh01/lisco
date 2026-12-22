@@ -258,7 +258,138 @@ function labelledAddress(...texts) {
   return '';
 }
 
+// An address has to read like one: a postcode, or address words (road, plot, floor, MIDC...) beside
+// a number or comma. A site's tagline or meta description ("India's leading pipe manufacturer...")
+// is not one, and a blank field is better than a wrong one the salesperson has to notice.
+const ADDRESS_WORDS = /\b(?:road|rd|street|st|lane|ln|marg|path|nagar|plot|floor|flr|sector|sec|block|bldg|building|tower|complex|estate|midc|gidc|phase|near|nr|opp|opposite|district|dist|taluka|tal|village|po|p\.o|box|highway|hwy|avenue|ave|suite|chowk|colony|society|bazar|bazaar|industrial|area|park|plaza|house|bhavan|bhawan|wing|unit|survey|gali|cross|main|layout|enclave|vihar|puram|pur|ganj|wadi|peth)\b/i;
+// An Indian PIN (411 045, 383315) or a US ZIP after its state code (CA 94105). Bare 5-digit numbers
+// are not postcodes: "ISO 14001" is not an address.
+const POSTCODE = /(?:^|[^\w])(?:[1-9]\d{2}\s?\d{3}(?![\w])|[A-Z]{2}\s+\d{5}(?:-\d{4})?(?![\w]))/;
+function looksLikeAddress(s) {
+  const t = String(s || '').trim();
+  if (t.length < 10 || t.length > 250) return false;
+  if (t.split(/\s+/).length > 35) return false;
+  if (/@|https?:\/\/|www\./i.test(t)) return false;
+  // Leftover markup or code from a page's attributes and scripts.
+  if (/[{}<>=\\]|&#?\w+;|\b(?:class|id|style|href)\s*=|function\s*\(/i.test(t)) return false;
+  if (/\b(?:ISO|certif\w*|copyright|all rights reserved|GSTIN?|CIN)\b/i.test(t)) return false;
+  // Marketing copy: "is a leading", "we offer", "welcome to"...
+  if (/\b(?:is a|are a|leading|we (?:are|offer|provide)|welcome to|our (?:mission|vision)|manufacturer of|offering)\b/i.test(t) && !POSTCODE.test(t)) return false;
+  if (POSTCODE.test(t)) return true;
+  return ADDRESS_WORDS.test(t) && /\d|,/.test(t);
+}
+
+// The best address on a page: one marked up as such, then a labelled one, then the first line of the
+// footer or page that reads like an address (joined to the line before it when it is only the
+// "City - 411018" tail).
+function findAddressInText(...texts) {
+  for (const text of texts) {
+    const lines = String(text || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].replace(/^(?:address|office|location|addr\.?|regd\.? office|registered office|head office|corporate office|factory|works)\s*[:\-]\s*/i, '');
+      if (!POSTCODE.test(line) || !looksLikeAddress(line.length < 30 && i > 0 ? `${lines[i - 1]}, ${line}` : line)) continue;
+      if (/^(?:\+?\d[\d\s\-()]{6,}|tel|phone|mob|fax|cin|gst)/i.test(line)) continue;
+      const joined = line.length < 30 && i > 0 && looksLikeAddress(`${lines[i - 1]}, ${line}`) ? `${lines[i - 1]}, ${line}` : line;
+      return joined.slice(0, 250);
+    }
+  }
+  return '';
+}
+
+// Addresses from JSON-LD or page markup can carry tags and escaped line breaks ("</h3>\\r\\n<p>").
+function cleanAddress(a) {
+  return decodeHtmlEntities(String(a || ''))
+    .replace(/\\[rnt]/g, ', ')
+    .replace(/<[^>]+>/g, ', ')
+    .replace(/[\r\n\t]+/g, ', ')
+    .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,]+|[\s,]+$/g, '')
+    .slice(0, 250);
+}
+
+// "Welcome to Finolex Cables", "Home | Acme Ltd", "Acme Ltd | Official Website" -> the company itself.
+function cleanCompanyName(name) {
+  let n = String(name || '').trim();
+  n = n.replace(/^(?:welcome\s+to\s+(?:the\s+)?|home\s*[|\-–:]\s*|official\s+(?:web\s*)?site\s+(?:of\s+)?)/i, '');
+  n = n.replace(/\s*[|\-–:]\s*(?:home(?:\s*page)?|official\s+(?:web\s*)?site|welcome)\s*$/i, '');
+  return n.trim();
+}
+
+// Cloudflare hides addresses on a page as "[email protected]" with the real address XOR-encoded in
+// data-cfemail or an /cdn-cgi/l/email-protection#... link. Decoding it is what a browser does anyway.
+function decodeCfHex(hex) {
+  try {
+    const key = parseInt(hex.slice(0, 2), 16);
+    let out = '';
+    for (let i = 2; i < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
+    return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(out) ? out : '';
+  } catch {
+    return '';
+  }
+}
+function decodeCloudflareEmails(html) {
+  return String(html || '')
+    .replace(/<([a-z]+)[^>]*data-cfemail=["']([0-9a-f]+)["'][^>]*>[\s\S]*?<\/\1>/gi, (m, tag, hex) => decodeCfHex(hex) || m)
+    .replace(/href=["'][^"']*\/cdn-cgi\/l\/email-protection#([0-9a-f]+)["']/gi, (m, hex) => {
+      const email = decodeCfHex(hex);
+      return email ? `href="mailto:${email}"` : m;
+    });
+}
+
+const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+// Indian numbers written "+91 0..." carry the trunk 0 twice over; the 0 is dropped once +91 is there.
+function tidyPhone(p) {
+  const v = String(p || '');
+  return /^\+910\d{9,11}$/.test(v) ? `+91${v.slice(4)}` : v;
+}
+
+// The company is a short name, not a page's tagline or a firewall's block message. Of the parts of a
+// title ("Havells India - Leading Manufacturer of ..."), the one carrying the site's own name wins.
+function plausibleCompany(n) {
+  const t = String(n || '').trim();
+  return t.length >= 2 && t.length <= 80 && t.split(/\s+/).length <= 10 && !/[.!?]\s+\S/.test(t)
+    && !/\b(?:security service|access denied|forbidden|not found|error|just a moment|attention required)\b/i.test(t)
+    && !/^(?:cloudflare|sucuri|incapsula|imperva|akamai|wordfence|godaddy|hostinger|bluehost|plesk|cpanel|nginx|apache)$/i.test(t)
+    && !GENERIC_HEADINGS.test(t);
+}
+function siteWord(pageUrl) {
+  try {
+    const host = new URL(pageUrl).hostname.replace(/^www\./, '');
+    return host.split('.')[0].replace(/[^a-z0-9]/gi, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+function chooseCompanyName(candidates, pageUrl) {
+  const word = siteWord(pageUrl);
+  const squash = (x) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+  for (const raw of candidates) {
+    const name = cleanCompanyName(raw);
+    if (!name) continue;
+    const parts = name.split(/\s+[|\-–:]\s+|\s*[|•]\s*/).map((x) => x.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      const own = word && parts.find((x) => plausibleCompany(x) && (squash(x).includes(word.slice(0, 5)) || word.includes(squash(x).slice(0, 5))));
+      if (own) return own;
+    }
+    if (plausibleCompany(name)) return name;
+    const firstOk = parts.find(plausibleCompany);
+    if (firstOk) return firstOk;
+  }
+  return '';
+}
+
+// A domain with nothing on it yet: a parked page, a hosting company's placeholder, or a web server's
+// own test page. There is no company to read there, and the salesperson should be told so.
+const PLACEHOLDER_PAGE = /\b(?:Test Page for (?:the )?(?:Apache|Nginx)|Red Hat Enterprise Linux Test Page|Welcome to nginx!|Apache2 (?:Ubuntu|Debian) Default Page|It works!|This domain (?:is|may be) (?:parked|for sale)|domain (?:is )?for sale|Buy this domain|parked (?:free|domain)|Index of \/|Website (?:is )?coming soon|Under construction|Account Suspended|This Account has been suspended|cgi-sys\/defaultwebpage)\b/i;
+function isPlaceholderPage(text) {
+  const t = String(text || '');
+  return t.length < 4000 && PLACEHOLDER_PAGE.test(t);
+}
+
 function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
+  html = decodeCloudflareEmails(html);
   const jsonLd = extractJsonLd(html);
 
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -315,7 +446,12 @@ function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
     email: jsonLd.email || pickBestEmail(mailtoMatches) || (microEmail.includes('@') ? microEmail.toLowerCase() : '') || bodyParsed.email || '',
     designation: jsonLd.designation || (hasExplicitDesigLabel ? bodyParsed.designation : '') || '',
     website: jsonLd.website || pageUrl,
-    address: jsonLd.address || addressTags[0] || labelledAddress(footerTags, visibleText) || bodyParsed.address || '',
+    address: jsonLd.address
+      || addressTags.find(looksLikeAddress)
+      || [labelledAddress(footerTags, visibleText)].find(looksLikeAddress)
+      || findAddressInText(footerTags, visibleText)
+      || [bodyParsed.address].find(looksLikeAddress)
+      || '',
   };
 
   const titleCandidate = ogTitle || pageTitle;
@@ -339,9 +475,15 @@ function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
     merged.contactName = '';
   }
 
+  merged.companyName = chooseCompanyName([merged.companyName, jsonLd.companyName, ogSite, ogTitle, pageTitle, microName], pageUrl);
+  merged.mobile = tidyPhone(merged.mobile);
+  if (merged.email && !EMAIL_RE.test(merged.email)) merged.email = '';
+  merged.address = cleanAddress(merged.address);
   extractAddressParts(merged);
   return {
     fields: merged,
+    placeholder: isPlaceholderPage(visibleText),
+    blocked: /security service to protect itself|attention required|access denied|request blocked|has been blocked/i.test(`${pageTitle}\n${visibleText.slice(0, 1500)}`),
     visibleTextLength: visibleText.length,
     visibleSnippet: combinedText.slice(0, 1200),
     vcfUrl: vcfMatch ? new URL(vcfMatch[1], pageUrl).toString() : null,
@@ -349,14 +491,27 @@ function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
   };
 }
 
+// A page is a bot check only when the check is all there is: a Cloudflare / Sucuri / Akamai
+// interstitial, or a CAPTCHA widget on a page with almost no other text. A full company page with a
+// reCAPTCHA on its enquiry form is still a page worth reading.
 function hasCaptchaChallenge(html) {
-  const lower = String(html || '').toLowerCase();
-  return (
-    lower.includes('cf-turnstile') ||
-    lower.includes('just a moment...') ||
-    lower.includes('g-recaptcha') ||
-    lower.includes('hcaptcha.com')
-  );
+  const raw = String(html || '');
+  const lower = raw.toLowerCase();
+  if (/<title>\s*just a moment\.\.\.\s*<\/title>/i.test(raw)) return true;
+  const markers = [
+    'cf-chl-', 'cf-turnstile', 'g-recaptcha', 'hcaptcha.com', 'attention required! | cloudflare',
+    'sucuri website firewall', 'access denied', '_incapsula_resource', 'please enable js and disable any ad blocker', 'this website is using a security service to protect itself',
+  ];
+  if (!markers.some((m) => lower.includes(m))) return false;
+  // Cloudflare and form CAPTCHAs sit on plenty of ordinary pages; it is a wall only when there is
+  // nothing else on the page to read.
+  const visible = raw
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return visible.length < 600;
 }
 
 async function renderWithHeadlessBrowser(urlStr) {
@@ -454,7 +609,54 @@ function mergeFields(target, source, { preferSource = false } = {}) {
   }
 }
 
+// The other spellings of the same site to try when the one given will not open: with or without
+// "www.", then plain http (some company sites still have a broken or missing certificate).
+function urlVariants(normalized) {
+  let u;
+  try {
+    u = new URL(normalized);
+  } catch {
+    return [normalized];
+  }
+  const host = u.hostname;
+  const otherHost = host.startsWith('www.') ? host.slice(4) : `www.${host}`;
+  const rest = `${u.pathname}${u.search}`;
+  const list = [
+    normalized,
+    `${u.protocol}//${otherHost}${rest}`,
+  ];
+  if (u.protocol === 'https:') {
+    list.push(`http://${host}${rest}`, `http://${otherHost}${rest}`);
+  }
+  return [...new Set(list)];
+}
+
+// Errors where another spelling of the address may still work. A site that is private, blocked by a
+// bot check, or refused by our own safety rules is not retried.
+function isRetryableCrawlError(err) {
+  const msg = `${err && err.message || ''} ${err && (err.code || err.cause?.code) || ''}`;
+  if (/Private|restricted|CAPTCHA|not allowed|Unsupported/i.test(msg)) return false;
+  return /ENOTFOUND|EAI_AGAIN|getaddrinfo|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ETIMEDOUT|timeout|aborted|certificate|SSL|TLS|CERT|ERR_|fetch failed|HTTP 5\d\d|HTTP 403/i.test(msg);
+}
+
 async function crawlQrUrl(rawUrl, options = {}) {
+  const normalized = normalizeUrl(rawUrl);
+  if (options.fetchImpl || options.noVariants) {
+    return crawlQrUrlOnce(normalized, options);
+  }
+  let firstError;
+  for (const candidate of urlVariants(normalized)) {
+    try {
+      return await crawlQrUrlOnce(candidate, options);
+    } catch (err) {
+      if (!firstError || /CAPTCHA/i.test(err.message)) firstError = err;
+      if (!isRetryableCrawlError(err)) throw err;
+    }
+  }
+  throw firstError;
+}
+
+async function crawlQrUrlOnce(rawUrl, options = {}) {
   const normalized = normalizeUrl(rawUrl);
   if (!options.skipSsrfCheck) {
     await assertSafePublicUrl(normalized);
@@ -624,7 +826,7 @@ async function crawlQrUrl(rawUrl, options = {}) {
         const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
         // A near-empty static page is a JavaScript app's shell: anything read from it was a guess from
         // the title and meta tags, so the rendered page, the one a visitor sees, wins.
-        mergeFields(htmlResult.fields, renderedParsed.fields, { preferSource: htmlResult.visibleTextLength < 250 });
+        mergeFields(htmlResult.fields, renderedParsed.fields, { preferSource: htmlResult.visibleTextLength < 250 || htmlResult.blocked });
         if (!htmlResult.vcfUrl && renderedParsed.vcfUrl) htmlResult.vcfUrl = renderedParsed.vcfUrl;
         usedBrowser = true;
       }
@@ -648,6 +850,10 @@ async function crawlQrUrl(rawUrl, options = {}) {
     }
   }
 
+  const found = htmlResult.fields;
+  if (htmlResult.placeholder && !found.mobile && !found.email && !found.address) {
+    throw new Error('Website has no content yet (placeholder or parked page)');
+  }
   extractAddressParts(htmlResult.fields);
   return {
     crawled: true,
