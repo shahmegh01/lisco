@@ -94,6 +94,153 @@ function matchesPerson(line, nameParts) {
 const hasDesignationWord = (l) => DESIGNATION_KEYWORDS.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(l));
 const looksLikeCompany = (l, domainBase) => matchesDomain(l, domainBase) || COMPANY_SUFFIXES.some((sfx) => l.toLowerCase().includes(sfx));
 
+// ---------- Company name clean-up for OCR text ----------
+// Words that make up Indian company names. OCR misreads them in the same few ways (a cut-off
+// ending, one wrong letter), and a known spelling is the safe repair.
+const BUSINESS_WORDS = new Set([
+  ...COMPANY_SUFFIXES.filter((s) => /^[a-z]+$/.test(s)),
+  'private', 'limited', 'international', 'products', 'components', 'equipments', 'equipment',
+  'engineers', 'consultants', 'consultancy', 'infotech', 'infra', 'infrastructure', 'logistics',
+  'company', 'corporation', 'industrial', 'precision', 'hydraulics', 'pneumatics', 'automobiles',
+  'agencies', 'distributors', 'suppliers', 'manufacturers', 'fabricators', 'enterprise', 'trading',
+  'packaging', 'packers', 'printers', 'pharmaceuticals', 'laboratories', 'healthcare', 'ceramics',
+  'cables', 'wires', 'pipes', 'fittings', 'bearings', 'fasteners', 'metals', 'alloys', 'rubber',
+  'paper', 'glass', 'furniture', 'interiors', 'construction', 'builders', 'developers', 'energy',
+  'power', 'solar', 'electric', 'electricals', 'lighting', 'software', 'digital', 'networks',
+  'communications', 'marketing', 'creations', 'designs', 'studio', 'spices', 'spice', 'organics',
+  'fertilizers', 'seeds', 'dairy', 'beverages', 'garments', 'fabrics', 'apparel', 'exim', 'overseas',
+  'ventures', 'holdings', 'partners', 'brothers', 'sons', 'and', 'the', 'of',
+  'steel', 'iron', 'motor', 'auto', 'chem', 'plast', 'pack', 'food', 'agri', 'bio', 'pharm', 'med',
+  'tex', 'fab', 'engg', 'infosys', 'soft', 'labs', 'lab', 'water', 'oil', 'gas', 'petro', 'agrotech',
+]);
+const SUFFIX_FIXES = { ltd: 'Ltd', itd: 'Ltd', ltg: 'Ltd', lid: 'Ltd', ltdd: 'Ltd', td: 'Ltd', pvt: 'Pvt', pyt: 'Pvt', pvl: 'Pvt', pvi: 'Pvt', llp: 'LLP', llc: 'LLC', inc: 'Inc' };
+
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
+
+// The known spelling of a misread business word, or '' when there is no single safe match.
+function repairBusinessWord(word) {
+  const w = word.toLowerCase();
+  if (w.length < 5 || BUSINESS_WORDS.has(w)) return '';
+  const matches = [];
+  for (const d of BUSINESS_WORDS) {
+    if (d.length < 5) continue;
+    const cutOff = d.startsWith(w) && d.length - w.length <= 3 && w.length >= 6; // "Corporati"
+    const dist = editDistance(w, d);
+    if (cutOff || dist === 1 || (dist === 2 && w.length >= 8)) matches.push(d);
+  }
+  return matches.length === 1 ? matches[0] : '';
+}
+
+const titleWord = (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+
+// The registrable part of a domain: "desaifab" from vikram@desaifab.co.in or www.desaifab.co.in.
+function domainBaseOf(fields) {
+  const fromEmail = emailHints(fields.email).domainBase;
+  if (fromEmail) return fromEmail;
+  const host = String(fields.website || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/?#]/)[0];
+  const base = lettersOnly(host.split('.')[0]);
+  return FREE_MAIL_DOMAINS.has(base) ? '' : base;
+}
+
+// Split a domain into words: "crescentpumps" -> "Crescent Pumps". Known words cut the domain;
+// what is left between them stays as one word.
+function splitDomainWords(base, extraWords = []) {
+  const known = new Set([...BUSINESS_WORDS, ...extraWords].filter((w) => w.length >= 3));
+  const n = base.length;
+  // best[i] = [cost, pieces] for base.slice(0, i)
+  const best = Array(n + 1).fill(null);
+  best[0] = [0, []];
+  for (let i = 1; i <= n; i++) {
+    for (let j = 0; j < i; j++) {
+      if (!best[j]) continue;
+      const piece = base.slice(j, i);
+      const isKnown = known.has(piece);
+      const prevPieces = best[j][1];
+      // Unknown letters next to unknown letters are one word, not two.
+      const last = prevPieces[prevPieces.length - 1];
+      const merge = !isKnown && last && !last.known;
+      const pieces = merge
+        ? [...prevPieces.slice(0, -1), { text: last.text + piece, known: false }]
+        : [...prevPieces, { text: piece, known: isKnown }];
+      // Fewest letters left unexplained first, then fewest words.
+      const cost = best[j][0] + (isKnown ? 0 : piece.length * 10) + (merge ? 0 : 1);
+      if (!best[i] || cost < best[i][0]) best[i] = [cost, pieces];
+    }
+  }
+  return (best[n] ? best[n][1] : [{ text: base }]).map((p) => titleWord(p.text)).join(' ');
+}
+
+// Tidy a company name read by OCR: stray symbols, misread business words, broken suffixes,
+// shouting or jumbled capitals, and a first word cut off by the card's edge.
+function polishCompanyName(name, domainBase) {
+  if (!name) return name;
+  let words = name
+    .replace(/[\]\[|{}<>"`~_\\]/g, ' ')
+    .replace(/\s*,\s*/g, ' ')
+    .replace(/[.\-:;]+$/, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return name;
+
+  words = words.map((word, idx) => {
+    const lw = word.toLowerCase().replace(/[^a-z&.]/g, '');
+    const bare = lw.replace(/\./g, '');
+    // Suffixes only count at the end of the name, where "Ltg" can only be "Ltd".
+    if (idx >= words.length - 2 && SUFFIX_FIXES[bare] && (bare.length >= 3 || idx === words.length - 1)) {
+      return SUFFIX_FIXES[bare];
+    }
+    const fixed = repairBusinessWord(bare);
+    if (fixed && /^[A-Za-z]+[.,]?$/.test(word)) return word === word.toUpperCase() ? fixed.toUpperCase() : titleWord(fixed);
+    return word;
+  });
+
+  // "Pvt" on its own ends a name only when OCR lost the "Ltd" on the next line.
+  const lastLower = words[words.length - 1].toLowerCase().replace(/\./g, '');
+  if (lastLower === 'pvt') words.push('Ltd');
+  if (lastLower === 'private') words.push('Limited');
+
+  // A first word cut off by the card's edge ("sal Fabrication") is rebuilt from the domain
+  // ("desaifab"): what the domain holds before the rest of the name starts is the lost word.
+  if (domainBase && words.length >= 2 && /^[a-z]{1,4}$/.test(words[0])) {
+    const rest = lettersOnly(words.slice(1).join(''));
+    for (let k = Math.min(rest.length, domainBase.length); k >= 3; k--) {
+      if (domainBase.endsWith(rest.slice(0, k))) {
+        const lost = domainBase.slice(0, domainBase.length - k);
+        if (lost.length >= 3 && lost.includes(words[0].slice(0, 2))) words[0] = titleWord(lost);
+        break;
+      }
+    }
+  }
+
+  // ALL CAPS or jumbled capitals ("POLYMERs", "PvT") become Title Case. Short all-caps words that
+  // are not business words stay, since they are initials: "ABC Industries", "KSB Pumps".
+  const shouting = words.filter((w) => /[A-Z]{2}/.test(w)).length >= Math.ceil(words.length / 2);
+  words = words.map((w) => {
+    const letters = w.replace(/[^A-Za-z]/g, '');
+    if (!letters) return w;
+    const jumbled = /[a-z][A-Z]/.test(w) && !/^Mc[A-Z]/.test(w);
+    if (!shouting && !jumbled) return w;
+    if (/^(?:LLP|LLC)$/.test(w)) return w;
+    if (letters === letters.toUpperCase() && letters.length <= 3 && !BUSINESS_WORDS.has(letters.toLowerCase()) && !SUFFIX_FIXES[letters.toLowerCase()]) return w;
+    if (w.includes('&')) return w;
+    return titleWord(w);
+  });
+  return words.join(' ');
+}
+
 const ADDRESS_KEYWORDS = [
   'road', 'rd', 'street', 'st', 'avenue', 'ave', 'lane', 'plot', 'sector',
   'phase', 'industrial', 'estate', 'park', 'floor', 'building', 'bldg',
@@ -446,6 +593,8 @@ function parseRawText(rawText) {
 
   const usedLines = new Set();
   const hints = emailHints(result.email);
+  // A Gmail address says nothing about the company; the card's website still does.
+  if (!hints.domainBase) hints.domainBase = domainBaseOf({ website: result.website });
 
   // 3a. "Managing Director, Desai Fabrication Works" on one line is a designation and a company.
   for (let i = 0; i < residualLines.length; i++) {
@@ -569,23 +718,35 @@ function parseRawText(rawText) {
     }
   }
 
-  // Derive company name from email domain if still missing
-  if (!result.companyName && result.email) {
-    const domain = result.email.split('@')[1] || '';
-    const base = domain.split('.')[0] || '';
-    if (base && !['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'proton'].includes(base.toLowerCase())) {
-      result.companyName = base.charAt(0).toUpperCase() + base.slice(1);
-    }
+  // No line names the company: the email or website domain is the best guess, split into words
+  // ("crescentpumps" -> "Crescent Pumps"). The API flags it for a check against the card.
+  if (!result.companyName && hints.domainBase.length >= 3) {
+    // Words printed elsewhere on the card help ("Desai" in the person's name), but never the
+    // email or website, which hold the whole domain as one word.
+    const cardWords = lines.filter((l) => !EMAIL_LINE_RE.test(l) && !URL_LINE_RE.test(l))
+      .join(' ').toLowerCase().split(/[^a-z]+/)
+      .filter((w) => w.length >= 3 && w !== hints.domainBase);
+    result.companyName = splitDomainWords(hints.domainBase, cardWords);
   }
+  result.companyName = polishCompanyName(result.companyName, hints.domainBase);
 
   return extractAddressParts(result);
 }
 
 // Fields a scan produced but a human should not trust yet. Used by the API so the app can
 // flag a number that lost a digit instead of filling it in as if it were read cleanly.
-function validateExtractedFields(fields) {
+function validateExtractedFields(fields, rawText) {
   const warnings = {};
   const f = fields || {};
+  // A company name whose first word is printed nowhere on the card (outside the email and
+  // website) was guessed from the domain, or rebuilt from a cut-off line.
+  if (rawText && f.companyName) {
+    const printed = lettersOnly(String(rawText).split('\n').filter((l) => !EMAIL_LINE_RE.test(l) && !URL_LINE_RE.test(l)).join(' '));
+    const first = lettersOnly(String(f.companyName).split(/\s+/)[0]);
+    if (first.length >= 3 && !printed.includes(first)) {
+      warnings.companyName = `"${f.companyName}" was not read from the card's text; it was guessed from the email or website address. Check it against the card.`;
+    }
+  }
   const digits = String(f.mobile || '').replace(/\D/g, '');
   if (digits) {
     // An Indian mobile is ten digits starting 6-9, optionally with 91 or a leading 0 in front.

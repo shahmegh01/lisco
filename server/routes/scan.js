@@ -194,7 +194,7 @@ router.post('/ocr-image', requireAuth, (req, res, next) => {
       lowConfidence: confidence > 0 && confidence < 80,
       fields,
       fieldSources,
-      fieldWarnings: validateExtractedFields(fields),
+      fieldWarnings: validateExtractedFields(fields, rawText),
       imageUsed: best.variant,
     });
   } catch (err) {
