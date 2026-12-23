@@ -26,7 +26,7 @@
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-        <a href="/admin" class="btn btn-sm" style="background:rgba(255,255,255,0.08); color:#E4E1DC; border-color:rgba(255,255,255,0.16);">Admin</a>
+        <a href="/admin" id="adminLink" class="btn btn-sm" style="background:rgba(255,255,255,0.08); color:#E4E1DC; border-color:rgba(255,255,255,0.16);">Admin</a>
         <button id="notifBtn" type="button" class="btn btn-sm pwa-bell hidden" aria-label="Notifications" style="background:rgba(255,255,255,0.08); color:#FFFFFF; border-color:rgba(255,255,255,0.16);"><span class="icon-slot" data-icon="bell"></span><span class="pwa-badge hidden" id="notifBadge">0</span></button>
         <button id="logoutBtn" type="button" class="btn btn-sm hidden" style="background:rgba(255,255,255,0.12); color:#FFFFFF; border-color:rgba(255,255,255,0.2);">Logout</button>
       </div>
@@ -80,7 +80,7 @@
                 <div style="font-size:17px; font-weight:700; color:var(--text-primary);" id="salespersonNameBadge">—</div>
                 <div style="font-size:12px; color:var(--text-muted);" id="homeSalespersonMeta">—</div>
               </div>
-              <span class="badge badge-green" id="todayCountBadge">0 Today</span>
+              <span class="badge badge-green" id="todayCountBadge" style="white-space:nowrap;">0 Today</span>
             </div>
 
             <div class="form-group" style="margin-bottom:8px;">
@@ -101,7 +101,7 @@
             <div class="pwa-kpi-val" id="homeTotalCount">0</div>
           </div>
           <div class="pwa-kpi-box">
-            <div class="pwa-kpi-label">Assigned Events</div>
+            <div class="pwa-kpi-label">My Events</div>
             <div class="pwa-kpi-val" id="homeExhCount">0</div>
           </div>
         </div>
@@ -478,20 +478,20 @@
     <!-- Bottom App Navigation -->
     <nav id="bottomNav" class="pwa-bottom-nav hidden" aria-label="Salesperson Navigation">
       <button type="button" class="pwa-nav-btn active" data-tab="home">
-        <span class="icon-slot" data-icon="home"></span>
-        <span>Home</span>
+        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="home"></span></span>
+        <span class="pwa-nav-label">Home</span>
       </button>
       <button type="button" class="pwa-nav-btn" data-tab="capture">
-        <span class="icon-slot" data-icon="plus"></span>
-        <span>New Enquiry</span>
+        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="plus"></span></span>
+        <span class="pwa-nav-label">New Enquiry</span>
       </button>
       <button type="button" class="pwa-nav-btn" data-tab="history">
-        <span class="icon-slot" data-icon="enquiries"></span>
-        <span>My Enquiries</span>
+        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="enquiries"></span></span>
+        <span class="pwa-nav-label">My Enquiries</span>
       </button>
       <button type="button" class="pwa-nav-btn" data-tab="chats" id="navChatsBtn">
         <span class="pwa-nav-icon"><span class="icon-slot" data-icon="chat"></span><span class="pwa-badge hidden" id="navChatsBadge">0</span></span>
-        <span>Chats</span>
+        <span class="pwa-nav-label">Chats</span>
       </button>
     </nav>
   </div>

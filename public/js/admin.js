@@ -1040,71 +1040,14 @@
     const data = await api(`/api/reports/dashboard${qs ? '?' + qs : ''}`);
     $('kpiTotalEnquiries').textContent = data.kpis.totalEnquiries;
     $('kpiTodayEnquiries').textContent = data.kpis.todayEnquiries;
-    $('kpiActiveSalespeople').textContent = data.kpis.activeSalespeople;
-    $('kpiActiveExhibitions').textContent = data.kpis.activeExhibitions;
     $('kpiOpenConversations').textContent = data.kpis.openConversations || 0;
     $('kpiAwaitingReply').textContent = data.kpis.awaitingReply || 0;
     $('kpiWelcomeFailed').textContent = data.kpis.welcomeFailed || 0;
-    $('kpiWelcomed').textContent = data.kpis.welcomed || 0;
     // Highlighted only when something actually failed; a red zero reads as an alarm.
     $('kpiCardWelcomeFailed').classList.toggle('has-value', Number(data.kpis.welcomeFailed || 0) > 0);
 
-    renderBars(
-      $('dashProductStats'),
-      (data.productStats || []).map((p) => ({
-        label: p.name,
-        value: Number(p.enquiry_count || 0),
-        extra: `${p.enquiry_count} enq (${p.total_quantity} qty)`,
-        onClick: () => drillToEnquiries({ productId: p.id }),
-      }))
-    );
-
-    renderBars(
-      $('dashSalesStats'),
-      (data.salespersonStats || []).map((s) => ({
-        label: `${s.name}${s.is_active ? '' : ' (Inactive)'}`,
-        value: Number(s.total_enquiries || 0),
-        extra: `${s.total_enquiries} total / ${s.today_enquiries || 0} today`,
-        onClick: () => drillToEnquiries({ salespersonId: s.id }),
-      }))
-    );
-
-    renderBars(
-      $('dashExhibitionStats'),
-      (data.exhibitionStats || []).map((ex) => ({
-        label: ex.name,
-        value: Number(ex.enquiry_count || 0),
-        extra: `${ex.enquiry_count} enq (${ex.active_reps} reps)`,
-        onClick: () => drillToEnquiries({ exhibitionId: ex.id }),
-      }))
-    );
-
-    const sb = data.scanBreakdown || { qr: 0, ocr: 0, manual: 0 };
-    $('dashScanBreakdown').innerHTML = [
-      ['qr', 'QR Scanned', sb.qr, 'badge-blue'],
-      ['ocr', 'OCR Card', sb.ocr, 'badge-green'],
-      ['manual', 'Manual Entry', sb.manual, 'badge-gray'],
-    ]
-      .map(([method, label, count, cls]) => `
-        <button type="button" class="badge ${cls} tabular" style="cursor:pointer; padding:5px 10px;" data-scan-drill="${method}">
-          ${label}: ${Number(count)}
-        </button>
-      `)
-      .join('');
-
-    document.querySelectorAll('[data-scan-drill]').forEach((b) => {
-      b.addEventListener('click', () => drillToEnquiries({ scanMethod: b.dataset.scanDrill }));
-    });
-
-    renderBars(
-      $('dashDailyTrend'),
-      (data.dailyStats || []).slice(-7).map((d) => ({
-        label: d.day,
-        value: Number(d.enquiry_count || 0),
-        extra: `${d.enquiry_count} enquiries`,
-        onClick: () => drillToEnquiries({ dateFrom: d.day, dateTo: d.day }),
-      }))
-    );
+    renderCaptureDonut($('dashCaptureChart'), data.scanBreakdown || {});
+    renderDailyColumns($('dashDailyChart'), data.dailyStats || []);
 
     const tbody = $('dashRecentTableBody');
     tbody.innerHTML = (data.recentEnquiries || [])
@@ -1112,15 +1055,81 @@
         <tr>
           <td class="tabular"><span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span></td>
           <td><strong class="clamp-2" style="color:var(--text-primary);" title="${escapeHtml(e.company_name)}">${escapeHtml(e.company_name)}</strong><div class="clamp-2" style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}</div></td>
-          <td class="tabular">${escapeHtml(e.mobile)}</td>
           <td>${escapeHtml(e.exhibition_name)}</td>
           <td>${escapeHtml(e.salesperson_name)}</td>
-          <td><span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span></td>
-          <td>${welcomeCellHtml({ whatsapp: { status: e.wa_status }, email: { status: e.email_status } })}</td>
           <td class="tabular" style="font-size:12px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</td>
         </tr>
       `)
-      .join('') || '<tr><td colspan="8" class="empty-state">No enquiries captured for the selected filters.</td></tr>';
+      .join('') || '<tr><td colspan="5" class="empty-state">No enquiries captured for the selected filters.</td></tr>';
+  }
+
+
+  // Dashboard charts: one donut (how leads were captured) and one column chart (enquiries per day).
+  const CAPTURE_PARTS = [
+    { key: 'qr', label: 'QR scan', color: 'var(--brand-600)' },
+    { key: 'ocr', label: 'Card photo (OCR)', color: '#0E9384' },
+    { key: 'manual', label: 'Typed by hand', color: '#A8A29E' },
+  ];
+  function renderCaptureDonut(box, sb) {
+    const parts = CAPTURE_PARTS.map((p) => ({ ...p, value: Number(sb[p.key] || 0) }));
+    const total = parts.reduce((n, p) => n + p.value, 0);
+    const R = 54, C = 2 * Math.PI * R;
+    let offset = 0;
+    const arcs = total ? parts.filter((p) => p.value > 0).map((p) => {
+      const len = (p.value / total) * C;
+      const gap = parts.filter((x) => x.value > 0).length > 1 ? 2 : 0;
+      const arc = `<circle class="donut-arc" data-drill="${p.key}" cx="70" cy="70" r="${R}" fill="none" stroke="${p.color}" stroke-width="18"
+        stroke-dasharray="${Math.max(len - gap, 0.5)} ${C}" stroke-dashoffset="${-offset}" transform="rotate(-90 70 70)"><title>${escapeHtml(p.label)}: ${p.value}</title></circle>`;
+      offset += len;
+      return arc;
+    }).join('') : '';
+    box.innerHTML = `
+      <div class="donut-wrap">
+        <svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Leads by capture method, ${total} in total">
+          <circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--border, #E7E3DC)" stroke-width="18"></circle>
+          ${arcs}
+          <text x="70" y="68" text-anchor="middle" class="donut-total">${total}</text>
+          <text x="70" y="86" text-anchor="middle" class="donut-caption">leads</text>
+        </svg>
+        <ul class="donut-legend">
+          ${parts.map((p) => `
+            <li><button type="button" data-drill="${p.key}">
+              <span class="donut-dot" style="background:${p.color}"></span>
+              <span class="donut-label">${escapeHtml(p.label)}</span>
+              <span class="donut-num tabular">${p.value}</span>
+              <span class="donut-pct tabular">${total ? Math.round((p.value / total) * 100) : 0}%</span>
+            </button></li>`).join('')}
+        </ul>
+      </div>`;
+    box.querySelectorAll('[data-drill]').forEach((el) => el.addEventListener('click', () => drillToEnquiries({ scanMethod: el.dataset.drill })));
+  }
+
+  function renderDailyColumns(box, daily) {
+    const byDay = new Map(daily.map((d) => [String(d.day), Number(d.enquiry_count || 0)]));
+    // Ends on the "To" date when one is set, otherwise today; zero days are shown so gaps are visible.
+    const endStr = $('dashDateTo').value || new Date().toISOString().slice(0, 10);
+    const end = new Date(`${endStr}T00:00:00Z`);
+    const days = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(end.getTime() - i * 86400000).toISOString().slice(0, 10);
+      days.push({ day: d, value: byDay.get(d) || 0 });
+    }
+    const max = Math.max(1, ...days.map((d) => d.value));
+    const total = days.reduce((n, d) => n + d.value, 0);
+    const fmt = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    box.innerHTML = `
+      <div class="cols-summary"><strong class="tabular">${total}</strong> enquiries in these 14 days</div>
+      <div class="cols" role="img" aria-label="Enquiries per day for the last 14 days">
+        ${days.map((d, i) => `
+          <button type="button" class="col" data-day="${d.day}" title="${fmt(d.day)}: ${d.value} ${d.value === 1 ? 'enquiry' : 'enquiries'}">
+            <span class="col-plot">
+              <span class="col-val tabular">${d.value || ''}</span>
+              <span class="col-bar" style="height:${d.value ? Math.max(3, (d.value / max) * 85) : 0}%"></span>
+            </span>
+            <span class="col-day">${i % 2 === 1 ? fmt(d.day) : '&nbsp;'}</span>
+          </button>`).join('')}
+      </div>`;
+    box.querySelectorAll('[data-day]').forEach((el) => el.addEventListener('click', () => drillToEnquiries({ dateFrom: el.dataset.day, dateTo: el.dataset.day })));
   }
 
   ['dashExhibitionFilter', 'dashDateFrom', 'dashDateTo'].forEach((id) => {
@@ -1151,8 +1160,6 @@
     const t = new Date().toISOString().slice(0, 10);
     drillToEnquiries({ dateFrom: t, dateTo: t });
   });
-  $('kpiCardSalespeople').addEventListener('click', () => switchView('salespeople'));
-  $('kpiCardExhibitions').addEventListener('click', () => switchView('exhibitions'));
   $('kpiCardConversations').addEventListener('click', () => switchView('inbox', 'whatsapp'));
   $('kpiCardWelcomeFailed').addEventListener('click', () => drillToEnquiries({ welcomeStatus: 'failed' }));
 

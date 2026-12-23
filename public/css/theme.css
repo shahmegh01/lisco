@@ -636,7 +636,7 @@ table.table {
   background: var(--bg-canvas);
   display: flex;
   flex-direction: column;
-  padding-bottom: 76px;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 721px) {
@@ -780,29 +780,30 @@ table.table {
   grid-template-columns: repeat(4, 1fr);
   z-index: 65;
   box-shadow: 0 -2px 10px rgba(31, 30, 28, 0.06);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .pwa-nav-btn {
   border: none;
   background: transparent;
-  padding: 9px 6px 10px;
+  padding: 7px 2px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   cursor: pointer;
-  border-top: 2px solid transparent;
+  min-width: 0;
+  -webkit-tap-highlight-color: transparent;
 }
-
-.pwa-nav-btn.active {
-  color: var(--brand-600);
-  border-top-color: var(--brand-600);
-  background: var(--bg-subtle);
-}
+.pwa-nav-btn .pwa-nav-icon { padding: 4px 18px; border-radius: 999px; transition: background 0.16s, color 0.16s; }
+.pwa-nav-btn .pwa-nav-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pwa-nav-btn:active .pwa-nav-icon { background: var(--bg-subtle); }
+.pwa-nav-btn.active { color: var(--brand-600); }
+.pwa-nav-btn.active .pwa-nav-icon { background: var(--brand-50); }
 
 .scan-mode-grid {
   display: grid;

@@ -353,7 +353,21 @@
 
 /* Phone app: Chats tab fills the space between the header and the bottom bar. */
 .pwa-chats { flex: 1; display: flex; min-height: 0; }
-.app-inbox { flex: 1; height: calc(100vh - 124px); height: calc(100dvh - 124px); min-height: 360px; }
+.app-inbox { flex: 1; height: calc(100dvh - var(--app-head-h, 58px) - var(--app-nav-h, 60px)); min-height: 0; }
+body.app-chats-active .pwa-chats {
+  position: fixed; left: 50%; transform: translateX(-50%); width: 100%; max-width: 680px;
+  top: var(--app-head-h, 58px); bottom: var(--app-nav-h, 60px); z-index: 10; background: var(--bg-surface, #fff);
+}
+body.app-chats-active .app-inbox { height: 100%; }
+body.app-chats-active .pwa-shell { padding-bottom: 0; }
+/* Phone chat: compact header actions, slimmer banners, roomier composer */
+.lx-app .lx-head-actions { gap: 2px; }
+.lx-app .lx-head-actions .lx-btn-label { display: none; }
+.lx-app .lx-head-actions [data-act="resolved"] { background: transparent; color: var(--brand-600, #B3261E); border: 1px solid var(--border-subtle, #E4E1DC); padding: 7px 9px; }
+.lx-app .lx-head-actions [data-act="resolved"] .icon { margin: 0; }
+.lx-app .lx-banner-row { font-size: 12.5px; padding: 6px 12px; line-height: 1.35; }
+.lx-app .lx-banner-row .icon { width: 15px; height: 15px; }
+.lx-app .lx-composer { padding-bottom: 8px; }
 body.app-chats-active { overflow: hidden; }
 .pwa-nav-icon { position: relative; display: inline-flex; }
 .pwa-badge { position: absolute; top: -5px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand-600, #B3261E); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }

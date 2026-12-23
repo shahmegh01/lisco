@@ -163,7 +163,7 @@
             </div>
           </div>
 
-          <div class="kpi-grid">
+          <div class="kpi-grid kpi-grid-4">
             <button type="button" class="kpi-card" id="kpiCardTotal">
               <span class="kpi-icon kpi-icon-blue" data-kpi-icon="enquiries"></span>
               <span class="kpi-text"><span class="kpi-label">Total enquiries</span><span class="kpi-value" id="kpiTotalEnquiries">0</span><span class="kpi-hint">Open the list</span></span>
@@ -172,52 +172,27 @@
               <span class="kpi-icon kpi-icon-violet" data-kpi-icon="sparkle"></span>
               <span class="kpi-text"><span class="kpi-label">Today</span><span class="kpi-value" id="kpiTodayEnquiries">0</span><span class="kpi-hint">Captured today</span></span>
             </button>
-            <button type="button" class="kpi-card" id="kpiCardSalespeople">
-              <span class="kpi-icon kpi-icon-teal" data-kpi-icon="users"></span>
-              <span class="kpi-text"><span class="kpi-label">Active salespeople</span><span class="kpi-value" id="kpiActiveSalespeople">0</span><span class="kpi-hint">Manage the team</span></span>
-            </button>
-            <button type="button" class="kpi-card" id="kpiCardExhibitions">
-              <span class="kpi-icon kpi-icon-amber" data-kpi-icon="exhibitions"></span>
-              <span class="kpi-text"><span class="kpi-label">Active exhibitions</span><span class="kpi-value" id="kpiActiveExhibitions">0</span><span class="kpi-hint">Manage events</span></span>
-            </button>
             <button type="button" class="kpi-card" id="kpiCardConversations">
               <span class="kpi-icon kpi-icon-green" data-kpi-icon="chat"></span>
               <span class="kpi-text"><span class="kpi-label">Open conversations</span><span class="kpi-value" id="kpiOpenConversations">0</span><span class="kpi-hint"><span id="kpiAwaitingReply">0</span> waiting for a reply</span></span>
             </button>
             <button type="button" class="kpi-card kpi-alert" id="kpiCardWelcomeFailed">
               <span class="kpi-icon kpi-icon-red" data-kpi-icon="bell"></span>
-              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiWelcomeFailed">0</span><span class="kpi-hint">Welcome not delivered · <span id="kpiWelcomed">0</span> welcomed</span></span>
+              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiWelcomeFailed">0</span><span class="kpi-hint">Welcome not delivered</span></span>
             </button>
           </div>
 
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-header">
-                <h3 class="card-title">Products visitors asked about</h3>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="window.adminNav('reports')">Full report</button>
-              </div>
-              <div class="card-body" id="dashProductStats"></div>
-            </div>
-            <div class="card">
-              <div class="card-header">
-                <h3 class="card-title">Salesperson performance</h3>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="window.adminNav('salespeople')">Manage team</button>
-              </div>
-              <div class="card-body" id="dashSalesStats"></div>
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-header"><h3 class="card-title">Exhibition performance</h3></div>
-              <div class="card-body" id="dashExhibitionStats"></div>
-            </div>
+          <div class="dash-charts">
             <div class="card">
               <div class="card-header"><h3 class="card-title">How leads were captured</h3></div>
-              <div class="card-body">
-                <div class="scan-breakdown" id="dashScanBreakdown"></div>
-                <div id="dashDailyTrend"></div>
+              <div class="card-body" id="dashCaptureChart"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3 class="card-title">Enquiries per day <span class="card-subtle">last 14 days</span></h3>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="window.adminNav('reports')">Full reports</button>
               </div>
+              <div class="card-body" id="dashDailyChart"></div>
             </div>
           </div>
 
@@ -232,11 +207,8 @@
                   <tr>
                     <th>Enquiry ID</th>
                     <th>Company &amp; visitor</th>
-                    <th>Mobile</th>
                     <th>Exhibition</th>
                     <th>Salesperson</th>
-                    <th>Source</th>
-                    <th>Welcome</th>
                     <th>Date</th>
                   </tr>
                 </thead>

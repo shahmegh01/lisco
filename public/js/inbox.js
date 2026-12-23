@@ -872,7 +872,7 @@
       <div class="lx-head-actions">
         ${c.status === 'resolved'
           ? '<button type="button" class="lx-btn lx-btn-secondary" data-act="open">Reopen</button>'
-          : '<button type="button" class="lx-btn lx-btn-primary" data-act="resolved">' + icon('check', 'icon') + 'Resolve</button>'}
+          : '<button type="button" class="lx-btn lx-btn-primary" data-act="resolved" title="Resolve" aria-label="Resolve">' + icon('check', 'icon') + '<span class="lx-btn-label">Resolve</span></button>'}
         <div class="lx-menu-wrap">
           <button type="button" class="lx-icon-btn" id="lxMore" aria-label="More actions" aria-haspopup="true">⋯</button>
           <div class="lx-menu hidden" id="lxMoreMenu" role="menu">
@@ -963,7 +963,7 @@
     if (c.channel === 'whatsapp') {
       if (c.window.open) {
         const hrs = Math.max(0, Math.round((new Date(c.window.closesAt) - Date.now()) / 3600000));
-        parts.push(`<div class="lx-banner-row lx-banner-ok">${icon('clock', 'icon')}You can reply freely for ${hrs < 1 ? 'less than an hour' : `about ${hrs} hour${hrs === 1 ? '' : 's'}`} (WhatsApp's 24-hour window).</div>`);
+        parts.push(`<div class="lx-banner-row lx-banner-ok">${icon('clock', 'icon')}You can reply freely for ${hrs < 1 ? 'less than an hour' : `about ${hrs} hour${hrs === 1 ? '' : 's'}`}${S.mode === 'app' ? '' : " (WhatsApp's 24-hour window)"}.</div>`);
       } else {
         parts.push(`<div class="lx-banner-row lx-banner-warn">${icon('clock', 'icon')}The visitor has not written in the last 24 hours, so WhatsApp only allows an approved template. When they reply, you can chat normally.</div>`);
       }
@@ -1075,7 +1075,7 @@
         ${!note && c.channel === 'email' ? `<input type="text" class="lx-input lx-subject" id="lxSubject" maxlength="300" placeholder="Subject (leave empty to reply in the same thread)"/>` : ''}
         <div class="lx-compose-area">
           <div class="lx-popup hidden" id="lxPopup" role="listbox"></div>
-          <textarea id="lxText" rows="2" placeholder="${note ? 'Note for your team. Only LISCO users see it. Type @ to mention someone.' : 'Type a message. Type / for a saved reply. Ctrl+Enter sends.'}"></textarea>
+          <textarea id="lxText" rows="2" placeholder="${note ? 'Note for your team. Only LISCO users see it. Type @ to mention someone.' : (S.mode === 'app' ? 'Type a message…' : 'Type a message. Type / for a saved reply. Ctrl+Enter sends.')}"></textarea>
           <div class="lx-files" id="lxFiles"></div>
           <div class="lx-compose-actions">
             ${note ? '' : `<label class="lx-icon-btn" title="Attach files">${icon('paperclip')}<input type="file" id="lxFileInput" multiple hidden/></label>`}
