@@ -399,6 +399,7 @@
     document.documentElement.classList.remove('auth-pending');
     $('bottomNav').classList.add('hidden');
     $('logoutBtn').classList.add('hidden');
+    $('adminLink').classList.remove('hidden');
     $('headerSub').textContent = 'Salesperson Mobile Portal';
   }
 
@@ -459,6 +460,7 @@
     $('workspaceView').classList.remove('hidden');
     $('bottomNav').classList.remove('hidden');
     $('logoutBtn').classList.remove('hidden');
+    $('adminLink').classList.toggle('hidden', !state.user || state.user.role !== 'admin');
 
     $('headerSub').textContent = `${state.companyName} • Stall App`;
     $('salespersonNameBadge').textContent = state.user.name;
@@ -647,6 +649,7 @@
     $('chatsScreenPane').classList.toggle('hidden', tabName !== 'chats');
     $('notifScreenPane').classList.toggle('hidden', tabName !== 'notifications');
     document.body.classList.toggle('app-chats-active', tabName === 'chats');
+    syncChromeSizes();
 
     if (tabName !== 'capture') {
       stopCamera();
@@ -1712,6 +1715,21 @@
     }
     window.LiscoInbox.live.connect();
     $('notifBtn').classList.remove('hidden');
+  }
+
+  // The Chats tab sits exactly between the header and the bottom bar, so it needs their real heights.
+  function syncChromeSizes() {
+    const head = document.querySelector('.pwa-header');
+    const nav = $('bottomNav');
+    const root = document.documentElement.style;
+    if (head) root.setProperty('--app-head-h', `${head.offsetHeight}px`);
+    if (nav && !nav.classList.contains('hidden')) root.setProperty('--app-nav-h', `${nav.offsetHeight}px`);
+  }
+  window.addEventListener('resize', syncChromeSizes);
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(syncChromeSizes);
+    document.addEventListener('DOMContentLoaded', () => { const h = document.querySelector('.pwa-header'); if (h) ro.observe(h); if ($('bottomNav')) ro.observe($('bottomNav')); });
+    if (document.readyState !== 'loading') { const h = document.querySelector('.pwa-header'); if (h) ro.observe(h); if ($('bottomNav')) ro.observe($('bottomNav')); }
   }
 
   function mountChats() {
