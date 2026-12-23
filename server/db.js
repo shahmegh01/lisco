@@ -549,8 +549,8 @@ async function seedInitialData() {
     const svgPath = path.join(productsDir, p.file);
     fs.writeFileSync(svgPath, generateProductSvg(p.name, p.badge));
     const res = await run(
-      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active, tax_template_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, (SELECT id FROM tax_templates WHERE gst_rate = 18 ORDER BY is_default DESC, id LIMIT 1))`,
       [catIds[p.catIdx], p.sku, p.name, p.description, p.price, p.unit, `/assets/products/${p.file}`]
     );
     prodIds.push(res.lastInsertRowid);

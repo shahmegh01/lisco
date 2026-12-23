@@ -72,12 +72,22 @@ async function adminPage(width) {
   return { ctx, page, errors };
 }
 
-const VIEWS = ['dashboard', 'enquiries', 'salespeople', 'exhibitions', 'products', 'inbox', 'integrations', 'reports'];
+const VIEWS = ['dashboard', 'enquiries', 'customers', 'documents', 'payments', 'salespeople', 'exhibitions', 'products', 'inbox', 'reports',
+  'billing', 'doc-settings', 'taxes', 'currencies', 'print-templates', 'integrations', 'wa-templates', 'email-templates'];
+
+// Links inside a folded sidebar group (Settings starts folded) need the group opened first.
+async function clickSideLink(page, v) {
+  const link = page.locator(`.side-link[data-view="${v}"]`).first();
+  if (!(await link.isVisible())) {
+    await link.evaluate((el) => el.closest('.nav-group').querySelector('.side-group-toggle').click());
+  }
+  await link.click();
+}
 
 test('NAV05 admin sidebar opens every view on desktop', async () => {
   const { ctx, page, errors } = await adminPage(1366);
   for (const v of VIEWS) {
-    await page.click(`.side-link[data-view="${v}"]`);
+    await clickSideLink(page, v);
     await page.waitForSelector(`#view-${v}:not(.hidden)`);
   }
   assert.deepEqual(errors, []);
@@ -89,7 +99,7 @@ test('NAV06 admin mobile menu opens every view and reports its state', async () 
   for (const v of VIEWS) {
     await page.click('#mobileMenuBtn');
     assert.equal(await page.getAttribute('#mobileMenuBtn', 'aria-expanded'), 'true');
-    await page.click(`.side-link[data-view="${v}"]`);
+    await clickSideLink(page, v);
     await page.waitForSelector(`#view-${v}:not(.hidden)`);
     assert.equal(await page.getAttribute('#mobileMenuBtn', 'aria-expanded'), 'false', 'menu closes after choosing');
   }
@@ -129,5 +139,46 @@ test('NAV08 back and forward after logout never show signed-in screens', async (
   await page.goForward({ waitUntil: 'networkidle' });
   assert.ok(await page.locator('#loginForm').isVisible(), 'login form shown after forward');
   assert.equal(await page.locator('#homeScreenPane').isVisible(), false, 'signed-in home is not visible');
+  await ctx.close();
+});
+
+test('NAV09 admin Back/Forward step through pages and details panels; refresh keeps the panel', async () => {
+  const { ctx, page, errors } = await adminPage(1440);
+  const where = () => page.evaluate(() => location.pathname + location.search);
+  const drawerOpen = () => page.evaluate(() => document.getElementById('drawerBackdrop').classList.contains('open'));
+  await clickSideLink(page, 'products');
+  await page.waitForSelector('#view-products tbody tr[data-row-id]');
+  await clickSideLink(page, 'exhibitions');
+  await page.waitForSelector('#view-exhibitions tbody tr[data-row-id]');
+  assert.equal(await where(), '/admin/exhibitions');
+
+  await page.locator('#view-exhibitions tbody tr[data-row-id]').first().click();
+  await page.waitForFunction(() => /\?exhibition=\d+$/.test(location.search));
+  const panelUrl = await where();
+  assert.ok(await drawerOpen(), 'exhibition panel open');
+
+  await page.goBack();
+  await page.waitForFunction(() => !document.getElementById('drawerBackdrop').classList.contains('open'));
+  assert.equal(await where(), '/admin/exhibitions', 'Back closes the panel, same page');
+
+  await page.goBack();
+  await page.waitForSelector('#view-products:not(.hidden)');
+  assert.equal(await where(), '/admin/products', 'Back again returns to the previous page');
+
+  await page.goForward();
+  await page.waitForSelector('#view-exhibitions:not(.hidden)');
+  await page.goForward();
+  await page.waitForFunction(() => document.getElementById('drawerBackdrop').classList.contains('open'));
+  assert.equal(await where(), panelUrl, 'Forward reopens the panel');
+
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => document.getElementById('drawerBackdrop').classList.contains('open'));
+  assert.equal(await where(), panelUrl, 'refresh keeps the panel open');
+
+  await page.click('#drawerCloseBtn');
+  await page.waitForFunction(() => !/exhibition=/.test(location.search));
+  assert.equal(await drawerOpen(), false);
+  assert.equal(await where(), '/admin/exhibitions', 'closing with x clears the address');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

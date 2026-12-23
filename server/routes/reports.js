@@ -203,6 +203,103 @@ router.get('/dashboard', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// Sales figures in rupees: what was quoted, won, invoiced, received and is still due. Quotation
+// figures use the newest revision only; received counts payments by their date.
+router.get('/sales', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const sales = require('../utils/sales');
+    await sales.expireQuotations();
+    const where = [];
+    const params = [];
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : '';
+    const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : '';
+    if (req.query.exhibitionId) { where.push('en.exhibition_id = ?'); params.push(Number(req.query.exhibitionId)); }
+    if (req.query.salespersonId) { where.push('en.salesperson_id = ?'); params.push(Number(req.query.salespersonId)); }
+    const base = where.length ? ` AND ${where.join(' AND ')}` : '';
+    const docsRows = await db.query(
+      `SELECT d.id, d.doc_type, d.stage, d.stage_reason, d.grand_total, d.grand_total_inr, d.amount_paid, d.exchange_rate, d.created_at, d.source_document_id,
+              en.exhibition_id, ex.name AS exhibition_name, en.salesperson_id, u.name AS salesperson_name
+       FROM sales_documents d JOIN enquiries en ON en.id = d.enquiry_id
+       JOIN exhibitions ex ON ex.id = en.exhibition_id JOIN users u ON u.id = en.salesperson_id
+       WHERE 1=1${base}`,
+      params
+    );
+    const payRows = await db.query(
+      `SELECT p.amount_inr, p.paid_on, en.exhibition_id, en.salesperson_id
+       FROM payments p JOIN sales_documents d ON d.id = p.document_id JOIN enquiries en ON en.id = d.enquiry_id
+       WHERE 1=1${base}${from ? ' AND p.paid_on >= ?' : ''}${to ? ' AND p.paid_on <= ?' : ''}`,
+      [...params, ...(from ? [from] : []), ...(to ? [to] : [])]
+    );
+    const inRange = (d) => (!from || d.created_at >= `${from} 00:00:00`) && (!to || d.created_at <= `${to} 23:59:59`);
+    const blank = () => ({ quotations: 0, quoted: 0, accepted: 0, acceptedValue: 0, rejected: 0, open: 0, expired: 0, proforma: 0, invoiced: 0, received: 0, outstanding: 0 });
+    const totals = blank();
+    const byEx = new Map();
+    const bySp = new Map();
+    const reasons = new Map();
+    const bucket = (map, id, name) => {
+      if (!map.has(id)) map.set(id, { id, name, ...blank() });
+      return map.get(id);
+    };
+    const add = (d, fn) => {
+      fn(totals);
+      fn(bucket(byEx, d.exhibition_id, d.exhibition_name));
+      fn(bucket(bySp, d.salesperson_id, d.salesperson_name));
+    };
+    const credited = new Map();
+    for (const d of docsRows) {
+      if (d.doc_type === 'credit_note' && d.stage === 'issued') credited.set(d.source_document_id, (credited.get(d.source_document_id) || 0) + Number(d.grand_total));
+    }
+    for (const d of docsRows) {
+      const inr = Number(d.grand_total_inr || d.grand_total);
+      if (inRange(d)) {
+        if (d.doc_type === 'quotation' && d.stage !== 'revised') {
+          add(d, (o) => {
+            o.quotations += 1; o.quoted += inr;
+            if (d.stage === 'accepted') { o.accepted += 1; o.acceptedValue += inr; }
+            if (d.stage === 'rejected') o.rejected += 1;
+            if (d.stage === 'open') o.open += 1;
+            if (d.stage === 'expired') o.expired += 1;
+          });
+          if (d.stage === 'rejected') {
+            const r = String(d.stage_reason || 'No reason given').split('\n')[0].slice(0, 60);
+            reasons.set(r, (reasons.get(r) || 0) + 1);
+          }
+        }
+        if (d.doc_type === 'proforma' && ['open', 'invoiced'].includes(d.stage)) add(d, (o) => { o.proforma += inr; });
+        if (d.doc_type === 'invoice' && d.stage === 'issued') add(d, (o) => { o.invoiced += inr; });
+        if (d.doc_type === 'credit_note' && d.stage === 'issued') add(d, (o) => { o.invoiced -= inr; });
+      }
+      // Still due today, whenever it was made.
+      if ((d.doc_type === 'proforma' && d.stage === 'open') || (d.doc_type === 'invoice' && d.stage === 'issued')) {
+        const due = Math.max(0, Number(d.grand_total) - Number(d.amount_paid || 0) - (credited.get(d.id) || 0)) * Number(d.exchange_rate || 1);
+        if (due > 0) add(d, (o) => { o.outstanding += due; });
+      }
+    }
+    for (const p of payRows) {
+      const fake = { exhibition_id: p.exhibition_id, salesperson_id: p.salesperson_id };
+      const amount = Number(p.amount_inr);
+      totals.received += amount;
+      if (byEx.has(fake.exhibition_id)) byEx.get(fake.exhibition_id).received += amount;
+      if (bySp.has(fake.salesperson_id)) bySp.get(fake.salesperson_id).received += amount;
+    }
+    const finish = (o) => {
+      for (const k of ['quoted', 'acceptedValue', 'proforma', 'invoiced', 'received', 'outstanding']) o[k] = Math.round(o[k] * 100) / 100;
+      const decided = o.accepted + o.rejected + o.expired;
+      o.winRate = decided ? Math.round((o.accepted / decided) * 1000) / 10 : null;
+      return o;
+    };
+    res.json({
+      totals: finish(totals),
+      byExhibition: [...byEx.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
+      bySalesperson: [...bySp.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
+      rejectionReasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+    });
+  } catch (err) {
+    console.error('[reports] sales', err);
+    res.status(500).json({ error: 'Could not load the sales figures' });
+  }
+});
+
 router.get('/analytics', requireAuth, requireAdmin, async (req, res) => {
   try {
     const agg = await computeAggregates(req.query);

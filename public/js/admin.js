@@ -268,12 +268,13 @@
     }
   }
 
-  function openDrawer(title, subtitle, htmlContent) {
-    // Only the enquiry drawer has an address (?enquiry=<id>); any other drawer clears it.
-    const enq = state.pendingDrawerEnquiry || null;
-    state.pendingDrawerEnquiry = null;
-    if (state.drawerEnquiryId !== enq) { state.drawerEnquiryId = enq; setEnquiryParam(enq); }
-    state.lastFocusedEl = document.activeElement;
+  // `panel` ({ key, id }) gives the drawer its own address and history step (see LiscoPanels).
+  function openDrawer(title, subtitle, htmlContent, panel) {
+    const prev = state.drawerPanel;
+    state.drawerPanel = panel || null;
+    if (prev && (!panel || prev.key !== panel.key)) window.LiscoPanels.closed(prev.key);
+    if (panel) window.LiscoPanels.opened(panel.key, panel.id, closeDrawer, $('drawerBackdrop'));
+    if (!$('drawerBackdrop').classList.contains('open')) state.lastFocusedEl = document.activeElement;
     $('drawerTitle').textContent = title;
     $('drawerSubtitle').textContent = subtitle || '';
     $('drawerBody').innerHTML = htmlContent;
@@ -282,7 +283,9 @@
   }
 
   function closeDrawer() {
-    if (state.drawerEnquiryId) { state.drawerEnquiryId = null; setEnquiryParam(null); }
+    const panel = state.drawerPanel;
+    state.drawerPanel = null;
+    if (panel) window.LiscoPanels.closed(panel.key);
     $('drawerBackdrop').classList.remove('open');
     $('drawerBody').innerHTML = '';
     if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
@@ -494,16 +497,22 @@
   const viewMeta = {
     dashboard: ['Dashboard', 'Live enquiries from the stall, team activity and follow-up status'],
     enquiries: ['Enquiries', 'Search, filter and open every visitor captured at the stall'],
-    documents: ['Quotes & invoices', 'Every quotation and proforma invoice sent to visitors'],
+    customers: ['Customers', 'Companies you quote and bill, with their GSTIN, addresses and what they owe'],
+    documents: ['Quotes & invoices', 'Quotations, proforma invoices, tax invoices and credit notes'],
+    payments: ['Payments', 'Money received against proforma and tax invoices, and what is still due'],
     inbox: ['Conversations', 'WhatsApp chats and emails with your visitors'],
-    'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
-    'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
     salespeople: ['Salespeople', 'Stall accounts, assigned exhibitions and performance'],
     exhibitions: ['Exhibitions', 'Trade fairs, halls, dates and the teams working them'],
-    products: ['Products', 'Catalogue, SKUs, prices and images shown in the stall app'],
-    integrations: ['Channel settings', 'WhatsApp and email connection, saved replies and labels'],
-    billing: ['Billing', 'Company, GST and bank details printed on quotations and proforma invoices'],
-    reports: ['Reports', 'Performance by exhibition, product and salesperson'],
+    products: ['Products', 'Catalogue, SKUs, prices, GST rates and images shown in the stall app'],
+    reports: ['Reports', 'Sales, enquiries and performance by exhibition, product and salesperson'],
+    billing: ['Company & bank', 'Your company, GSTIN, bank details, logo and signature on every document'],
+    'doc-settings': ['Sales documents', 'Validity, due days, terms and WhatsApp sending for each document type'],
+    taxes: ['GST rates', 'The tax rates products and document lines can use'],
+    currencies: ['Currencies', 'Currencies you can quote in, and their rate to the rupee'],
+    'print-templates': ['Print templates', 'The HTML design of each quotation, invoice and receipt PDF'],
+    integrations: ['Channels', 'WhatsApp and email connection, saved replies and labels'],
+    'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
+    'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
   };
 
   const CHANNEL_TITLES = { whatsapp: ['WhatsApp', 'WhatsApp chats with your visitors'], email: ['Email', 'Emails with your visitors, from the company mailbox'] };
@@ -511,13 +520,18 @@
   // URL routing: every page has its own address under /admin, so refresh, Back and shared links
   // land on the same page. An open conversation adds its id; an open enquiry adds ?enquiry=<id>.
   const ROUTES = {
-    dashboard: '', enquiries: 'enquiries', documents: 'quotes', inbox: 'conversations',
-    'wa-templates': 'templates/whatsapp', 'email-templates': 'templates/email',
-    salespeople: 'salespeople', exhibitions: 'exhibitions', products: 'products',
-    integrations: 'channel-settings', billing: 'billing', reports: 'reports',
+    dashboard: '', enquiries: 'enquiries', customers: 'customers', documents: 'quotes', payments: 'payments', inbox: 'conversations',
+    salespeople: 'salespeople', exhibitions: 'exhibitions', products: 'products', reports: 'reports',
+    billing: 'settings/company', 'doc-settings': 'settings/documents', taxes: 'settings/gst', currencies: 'settings/currencies',
+    'print-templates': 'settings/print-templates', integrations: 'settings/channels',
+    'wa-templates': 'settings/whatsapp-templates', 'email-templates': 'settings/email-templates',
   };
   const ROUTE_VIEWS = Object.fromEntries(Object.entries(ROUTES).map(([v, r]) => [r, v]));
-  ROUTE_VIEWS['saved-replies'] = 'integrations'; // old address: saved replies now live in Channel settings
+  // Old addresses, kept so bookmarks still work.
+  Object.assign(ROUTE_VIEWS, {
+    billing: 'billing', 'templates/whatsapp': 'wa-templates', 'templates/email': 'email-templates',
+    'channel-settings': 'integrations', 'saved-replies': 'integrations', settings: 'billing',
+  });
 
   function routePath(view, channel, convId) {
     let p = `/admin${ROUTES[view] ? `/${ROUTES[view]}` : ''}`;
@@ -530,7 +544,7 @@
 
   function parseRoute(loc) {
     const parts = loc.pathname.replace(/^\/admin\/?/, '').replace(/\/+$/, '').split('/').filter(Boolean);
-    const out = { view: 'dashboard', channel: '', conv: null, enquiry: null };
+    const out = { view: 'dashboard', channel: '', conv: null };
     if (parts[0] === 'conversations') {
       out.view = 'inbox';
       let i = 1;
@@ -540,8 +554,6 @@
     } else if (parts.length) {
       out.view = ROUTE_VIEWS[parts.slice(0, 2).join('/')] || ROUTE_VIEWS[parts[0]] || 'dashboard';
     }
-    const enq = new URLSearchParams(loc.search).get('enquiry');
-    if (/^\d+$/.test(enq || '')) out.enquiry = Number(enq);
     return out;
   }
 
@@ -554,14 +566,116 @@
     else window.history.pushState(null, '', url);
   }
 
-  function setEnquiryParam(id) {
+  // --- Panels in the address --------------------------------------------------------------------
+  // Every details panel (enquiry, quotation/invoice, customer, exhibition, product, salesperson) is
+  // one step in the browser history: opening it adds ?<key>=<id>, Back closes it and returns to
+  // what was on screen before, Forward opens it again, and refresh reopens it. Only the top panel
+  // is in the address; a panel opened from another (enquiry -> quotation) goes back to that one.
+  const PANEL_KEYS = ['enquiry', 'doc', 'customer', 'exhibition', 'product', 'salesperson'];
+  const panelState = { open: new Map(), timer: null, routing: false, selfBack: false };
+
+  function urlPanel(loc = window.location) {
+    const params = new URLSearchParams(loc.search);
+    for (const key of PANEL_KEYS) {
+      const v = params.get(key);
+      if (/^\d+$/.test(v || '')) return { key, id: Number(v) };
+    }
+    return null;
+  }
+  function urlWithPanel(panel) {
     const params = new URLSearchParams(window.location.search);
-    if (id) params.set('enquiry', String(id)); else params.delete('enquiry');
+    PANEL_KEYS.forEach((k) => params.delete(k));
+    if (panel) params.set(panel.key, String(panel.id));
     const q = params.toString();
-    setUrl(window.location.pathname + (q ? `?${q}` : ''), 'replace');
+    return window.location.pathname + (q ? `?${q}` : '') + window.location.hash;
+  }
+  const samePanel = (a, b) => (!a && !b) || Boolean(a && b && a.key === b.key && Number(a.id) === Number(b.id));
+  // The panel still on screen under the one that closed (the last one opened), if any.
+  function topOpenPanel() {
+    let top = null;
+    panelState.open.forEach((v, key) => { top = { key, id: v.id }; });
+    return top;
   }
 
-  async function applyRoute() {
+  window.LiscoPanels = {
+    // Called as soon as a panel starts opening (before its data loads), so a panel opened from
+    // another one never loses the step in between.
+    opening(key, id) {
+      clearTimeout(panelState.timer);
+      panelState.timer = null;
+      if (panelState.routing) return;
+      const cur = urlPanel();
+      const next = { key, id: Number(id) };
+      if (samePanel(cur, next)) return;
+      window.history.pushState({ lxPanelUnder: cur }, '', urlWithPanel(next));
+    },
+    opened(key, id, close, el) {
+      panelState.open.delete(key); // re-insert so it counts as the newest
+      panelState.open.set(key, { id: Number(id), close, el });
+      this.opening(key, id);
+    },
+    closed(key) {
+      const had = panelState.open.delete(key);
+      const cur = urlPanel();
+      if (!had && !(cur && cur.key === key)) return; // also undoes an opening() whose load failed
+      if (panelState.routing) return;
+      // Wait a moment: "close this, open that" (quotation -> its enquiry) is one move, not two.
+      clearTimeout(panelState.timer);
+      panelState.timer = setTimeout(() => {
+        panelState.timer = null;
+        const cur = urlPanel();
+        if (!cur || panelState.open.has(cur.key)) return;
+        const under = topOpenPanel();
+        const st = window.history.state;
+        if (st && Object.prototype.hasOwnProperty.call(st, 'lxPanelUnder') && samePanel(st.lxPanelUnder, under)) {
+          panelState.selfBack = true; // the step before is exactly what's on screen now
+          window.history.back();
+        } else {
+          window.history.replaceState(null, '', urlWithPanel(under));
+        }
+      }, 0);
+    },
+  };
+
+  function openPanelFromRoute(p) {
+    const fail = (err) => { window.LiscoPanels.closed(p.key); if (err) showToast(err.message, true); };
+    if (p.key === 'enquiry') return openEnquiryDrawer(p.id).catch(fail);
+    if (p.key === 'salesperson') return openSalespersonDrawer(p.id).catch(fail);
+    if (p.key === 'product') return openProductDrawer(p.id);
+    if (p.key === 'doc') return window.LiscoDocs.openDocument(p.id, { onChange: () => loadViewData(state.currentView) });
+    if (p.key === 'customer') return window.LiscoSalesAdmin.openCustomer(p.id);
+    if (p.key === 'exhibition') {
+      const ex = (state.exhibitions || []).find((x) => x.id === p.id);
+      if (ex) return openExhibitionDrawer(ex);
+      window.history.replaceState(null, '', urlWithPanel(null));
+    }
+    return null;
+  }
+
+  // Back/Forward/refresh: show exactly the panel in the address, close the others, and drop any
+  // form pop-up left on screen (the unsaved-changes guard has already asked about typed work).
+  function applyPanelRoute(fromHistory) {
+    const want = urlPanel();
+    panelState.routing = true;
+    try {
+      [...panelState.open.entries()].forEach(([key, v]) => {
+        if (want && want.key === key && want.id === v.id) return;
+        panelState.open.delete(key);
+        v.close();
+      });
+      if (fromHistory) {
+        const panelEls = [...panelState.open.values()].map((v) => v.el);
+        document.querySelectorAll('.docs-overlay').forEach((el) => { if (!panelEls.includes(el)) el.remove(); });
+        if (!document.querySelector('.docs-overlay')) document.body.classList.remove('docs-open');
+        if ($('modalBackdrop').classList.contains('open')) closeModal();
+      }
+    } finally {
+      panelState.routing = false;
+    }
+    if (want && !panelState.open.has(want.key)) openPanelFromRoute(want);
+  }
+
+  async function applyRoute(fromHistory = false) {
     const r = parseRoute(window.location);
     const known = routePath(r.view, r.channel, r.conv) === window.location.pathname.replace(/\/+$/, '');
     // An unknown address (e.g. the removed /admin/notifications) shows the dashboard and fixes the URL.
@@ -570,14 +684,13 @@
       if (r.conv && Number(window.LiscoInbox.current) !== r.conv) window.LiscoInbox.open(r.conv);
       else if (!r.conv && window.LiscoInbox.current) window.LiscoInbox.close();
     }
-    if (r.enquiry) {
-      if (state.drawerEnquiryId !== r.enquiry) openEnquiryDrawer(r.enquiry).catch((err) => { setEnquiryParam(null); showToast(err.message, true); });
-    } else if (state.drawerEnquiryId) {
-      closeDrawer();
-    }
+    applyPanelRoute(fromHistory);
   }
 
-  window.addEventListener('popstate', () => { if (state.user) applyRoute(); });
+  window.addEventListener('popstate', () => {
+    if (panelState.selfBack) { panelState.selfBack = false; return; }
+    if (state.user) applyRoute(true);
+  });
 
   function switchView(viewName, channel, opts = {}) {
     const url = opts.url === undefined ? 'push' : opts.url;
@@ -593,9 +706,11 @@
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
-    const inGroup = Boolean(document.querySelector(`#navConvSub [data-view="${viewName}"]`));
-    if (inGroup) setConvGroupOpen(true);
-    $('navConvToggle').classList.toggle('has-active', inGroup);
+    document.querySelectorAll('.nav-group[data-group]').forEach((g) => {
+      const inGroup = Boolean(g.querySelector(`.side-sub [data-view="${viewName}"]`));
+      if (inGroup) setNavGroupOpen(g, true);
+      g.querySelector('.side-group-toggle').classList.toggle('has-active', inGroup);
+    });
     Object.keys(viewMeta).forEach((v) => {
       $(`view-${v}`).classList.toggle('hidden', v !== viewName);
     });
@@ -606,24 +721,35 @@
     loadViewData(viewName);
   }
   window.adminNav = switchView;
+  window.LiscoSalesAdmin.init({
+    token: () => state.token,
+    toast: (msg, isError) => showToast(msg, isError),
+    openEnquiry: (id) => openEnquiryDrawer(id),
+  });
   window.LiscoDocs.init({
     token: () => state.token,
     toast: (msg, isError) => showToast(msg, isError),
     isAdmin: true,
     openSettings: () => { closeDrawer(); switchView('billing'); },
+    openEnquiry: (id) => openEnquiryDrawer(id),
+    openCustomer: (id) => { closeDrawer(); window.LiscoSalesAdmin.openCustomer(id); },
   });
 
   document.querySelectorAll('.side-link[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view, btn.dataset.channel));
   });
 
-  function setConvGroupOpen(open) {
-    $('navConvGroup').classList.toggle('nav-group-open', open);
-    $('navConvToggle').setAttribute('aria-expanded', String(open));
-    localStorage.setItem('lisco_nav_conv', open ? 'open' : 'closed');
+  // Collapsible sidebar groups (Conversations, Settings). Each remembers whether it was open.
+  function setNavGroupOpen(group, open) {
+    group.classList.toggle('nav-group-open', open);
+    group.querySelector('.side-group-toggle').setAttribute('aria-expanded', String(open));
+    localStorage.setItem(`lisco_nav_${group.dataset.group}`, open ? 'open' : 'closed');
   }
-  $('navConvToggle').addEventListener('click', () => setConvGroupOpen(!$('navConvGroup').classList.contains('nav-group-open')));
-  setConvGroupOpen(localStorage.getItem('lisco_nav_conv') !== 'closed');
+  document.querySelectorAll('.nav-group[data-group]').forEach((g) => {
+    g.querySelector('.side-group-toggle').addEventListener('click', () => setNavGroupOpen(g, !g.classList.contains('nav-group-open')));
+    const saved = localStorage.getItem(`lisco_nav_${g.dataset.group}`);
+    setNavGroupOpen(g, saved ? saved === 'open' : g.dataset.group === 'conv');
+  });
 
   $('mobileMenuBtn').addEventListener('click', () => {
     const open = $('adminSidebar').classList.toggle('open');
@@ -674,6 +800,15 @@
     $('navCountExhibitions').textContent = state.exhibitions.length;
     $('navCountProducts').textContent = state.products.length;
     populateFilterDropdowns();
+    refreshEnquiryCount();
+  }
+
+  // Sidebar total of all enquiries; not tied to the dashboard's filters, and filled whichever page opens first.
+  async function refreshEnquiryCount() {
+    try {
+      const r = await api('/api/enquiries?limit=1');
+      $('navCountEnquiries').textContent = (r.pagination && r.pagination.total) || 0;
+    } catch (_) { /* the count is a hint; leave it */ }
   }
 
   function populateFilterDropdowns() {
@@ -692,7 +827,17 @@
     fillSelect($('repExhibitionFilter'), state.exhibitions, 'All exhibitions');
   }
 
+  // Sidebar badge on Payments: how many proforma / tax invoices still have money due.
+  async function refreshDueCount() {
+    try {
+      const { documents } = await api('/api/payments/due');
+      $('navCountDue').textContent = String(documents.length);
+      $('navCountDue').classList.toggle('hidden', !documents.length);
+    } catch { /* the badge is a hint only */ }
+  }
+
   async function loadViewData(view) {
+    if (['dashboard', 'documents', 'payments'].includes(view)) refreshDueCount();
     if (view === 'dashboard') return loadDashboard();
     if (view === 'enquiries') return loadEnquiries();
     if (view === 'salespeople') return loadSalespeople();
@@ -703,12 +848,35 @@
     if (view === 'email-templates') return loadEmailTemplates();
     if (view === 'integrations') return Promise.all([loadIntegrations(), loadCannedAndLabels()]);
     if (view === 'documents') return loadDocuments();
-    if (view === 'billing') return loadBilling();
+    if (view === 'billing' || view === 'doc-settings') return loadBilling();
+    if (view === 'customers') return window.LiscoSalesAdmin.customers();
+    if (view === 'payments') return window.LiscoSalesAdmin.payments();
+    if (view === 'taxes') return window.LiscoSalesAdmin.taxes();
+    if (view === 'currencies') return window.LiscoSalesAdmin.currencies();
+    if (view === 'print-templates') return window.LiscoSalesAdmin.printTemplates();
     if (view === 'reports') return loadReports();
   }
 
   // QUOTES & INVOICES
   const docState = { type: '', timer: null, byId: new Map(), bound: false };
+  const DOC_STAGES = {
+    '': [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['invoiced', 'Invoiced'], ['issued', 'Issued'], ['cancelled', 'Cancelled']],
+    quotation: [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['revised', 'Revised']],
+    proforma: [['open', 'Open'], ['invoiced', 'Invoiced'], ['revised', 'Revised'], ['cancelled', 'Cancelled']],
+    invoice: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
+    credit_note: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
+  };
+
+  function fillStageFilter() {
+    const sel = $('docFilterStage');
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">Any stage</option>' + DOC_STAGES[docState.type].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    sel.value = DOC_STAGES[docState.type].some(([v]) => v === keep) ? keep : '';
+    const payable = !docState.type || docState.type === 'proforma' || docState.type === 'invoice';
+    $('docFilterPayment').classList.toggle('hidden', !payable);
+    if (!payable) $('docFilterPayment').value = '';
+    $('docFilterCurrent').closest('label').classList.toggle('hidden', !(docState.type === '' || docState.type === 'quotation' || docState.type === 'proforma'));
+  }
 
   async function loadDocuments() {
     if (!docState.bound) {
@@ -717,6 +885,7 @@
         chip.addEventListener('click', () => {
           document.querySelectorAll('#docTypeChips [data-doctype]').forEach((c) => c.classList.toggle('active', c === chip));
           docState.type = chip.dataset.doctype;
+          fillStageFilter();
           loadDocuments();
         });
       });
@@ -724,13 +893,13 @@
         clearTimeout(docState.timer);
         docState.timer = setTimeout(loadDocuments, 300);
       });
-      $('docFilterStatus').addEventListener('change', loadDocuments);
-      $('docFilterSalesperson').addEventListener('change', loadDocuments);
+      ['docFilterStage', 'docFilterPayment', 'docFilterStatus', 'docFilterSalesperson', 'docFilterCurrent'].forEach((id) => $(id).addEventListener('change', loadDocuments));
       window.LiscoDocs.bindActions($('documentsTbody'), docState.byId, loadDocuments);
       $('documentsTbody').addEventListener('click', (ev) => {
         const link = ev.target.closest('[data-open-enquiry]');
         if (link) openEnquiryDrawer(Number(link.dataset.openEnquiry));
       });
+      fillStageFilter();
     }
     const sp = $('docFilterSalesperson');
     if (sp.options.length <= 1 && state.salespeople.length) {
@@ -738,60 +907,125 @@
     }
     const params = new URLSearchParams();
     if (docState.type) params.set('type', docState.type);
+    if ($('docFilterStage').value) params.set('stage', $('docFilterStage').value);
+    if ($('docFilterPayment').value) params.set('paymentStatus', $('docFilterPayment').value);
     if ($('docFilterStatus').value) params.set('status', $('docFilterStatus').value);
     if ($('docFilterSalesperson').value) params.set('salespersonId', $('docFilterSalesperson').value);
+    if ($('docFilterCurrent').checked && !$('docFilterStage').value) params.set('current', '1');
     if ($('docFilterSearch').value.trim()) params.set('search', $('docFilterSearch').value.trim());
-    const data = await api(`/api/documents?${params}`);
+    const [data, summary] = await Promise.all([api(`/api/documents?${params}`), api('/api/documents/summary').catch(() => null)]);
+    if (summary && summary.summary) {
+      document.querySelectorAll('#docTypeChips [data-count]').forEach((c) => {
+        const n = (summary.summary[c.dataset.count] || {}).total || 0;
+        c.textContent = n ? String(n) : '';
+      });
+    }
     const list = data.documents || [];
     docState.byId.clear();
     list.forEach((d) => docState.byId.set(d.id, d));
     const D = window.LiscoDocs;
     $('docResultCount').textContent = `${list.length} document${list.length === 1 ? '' : 's'}`;
     $('documentsTbody').innerHTML = list.length ? list.map((d) => `
-      <tr>
+      <tr class="row-click" data-doc-row="${d.id}">
         <td><b>${escapeHtml(d.number)}</b><div class="cell-sub">${escapeHtml(d.typeLabel)}</div></td>
         <td>${escapeHtml(d.customer.company || d.customer.name || '')}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div></td>
-        <td><button type="button" class="link-btn" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button></td>
+        <td><button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button></td>
         <td>${escapeHtml(d.salespersonName || '')}</td>
-        <td class="num tabular">${D.inr(d.totals.grand)}</td>
-        <td>${D.statusBadge(d)}${d.error ? `<div class="cell-sub" style="color:var(--status-danger-text);">${escapeHtml(d.error)}</div>` : ''}</td>
+        <td class="num tabular">${D.money(d.totals.grand, d.currency)}${d.balance && d.balance.balance > 0 && d.balance.paid > 0 ? `<div class="cell-sub">${D.money(d.balance.balance, d.currency)} due</div>` : ''}</td>
+        <td><div class="docs-badges">${D.stageBadge(d)}</div></td>
+        <td>${D.statusBadge(d)}</td>
         <td>${escapeHtml(D.fmtDate(d.createdAt))}</td>
-        <td>${D.rowActions(d)}</td>
-      </tr>`).join('') : '<tr><td colspan="8" class="empty-state">No quotations or proforma invoices yet. Open an enquiry and use <b>Quotes &amp; invoices</b> to make one.</td></tr>';
+        <td class="num">${D.rowActions(d)}</td>
+      </tr>`).join('') : '<tr><td colspan="9" class="empty-state">No documents match. Open an enquiry and use <b>Quotes &amp; invoices</b> to make one.</td></tr>';
   }
 
+  // SETTINGS: Company & bank, and Sales documents. One settings record, two forms; each form saves
+  // only the fields it shows.
   const BILLING_KEYS = ['seller_name', 'seller_gstin', 'seller_state', 'seller_address', 'seller_phone', 'seller_email', 'seller_website',
     'bank_account_name', 'bank_name', 'bank_branch', 'bank_account_number', 'bank_ifsc', 'upi_id',
-    'quotation_validity_days', 'quotation_terms', 'proforma_validity_days', 'proforma_terms',
-    'doc_quotation_template', 'doc_proforma_template', 'doc_template_language'];
+    'quotation_validity_days', 'quotation_terms', 'proforma_validity_days', 'proforma_terms', 'invoice_due_days', 'invoice_terms',
+    'doc_quotation_template', 'doc_proforma_template', 'doc_invoice_template', 'doc_credit_note_template', 'doc_template_language'];
+
+  async function loadBrandPreview(kind, hasFile) {
+    const box = $(kind === 'logo' ? 'brandLogoPreview' : 'brandSignaturePreview');
+    const removeBtn = document.querySelector(`[data-brand-remove="${kind}"]`);
+    removeBtn.classList.toggle('hidden', !hasFile);
+    if (!hasFile) { box.innerHTML = `<span>No ${kind}</span>`; return; }
+    try {
+      const resp = await fetch(`/api/documents/settings/branding/${kind}?t=${Date.now()}`, { headers: { Authorization: `Bearer ${state.token}` } });
+      if (!resp.ok) throw new Error();
+      const url = URL.createObjectURL(await resp.blob());
+      box.innerHTML = `<img src="${url}" alt="${kind}">`;
+    } catch {
+      box.innerHTML = `<span>No ${kind}</span>`;
+    }
+  }
 
   async function loadBilling() {
     const data = await api('/api/documents/settings');
     BILLING_KEYS.forEach((k) => { if ($(`bl_${k}`)) $(`bl_${k}`).value = data.settings[k] ?? ''; });
-    $('billingStates').innerHTML = (data.states || []).map((s) => `<option value="${escapeHtml(s)}">`).join('');
     $('billingPublicUrl').textContent = data.publicBaseUrl
       ? `WhatsApp downloads PDFs from ${data.publicBaseUrl}. Inside a chat the visitor started in the last 24 hours, the PDF is sent directly and no template is needed.`
       : 'PUBLIC_BASE_URL is not set, so template messages cannot carry the PDF. PDFs can still be downloaded, and sent inside a chat the visitor started in the last 24 hours.';
-    $('billingError').classList.add('hidden');
+    document.querySelectorAll('.settings-form [data-el="error"]').forEach((e) => e.classList.add('hidden'));
+    if (state.currentView === 'billing') {
+      window.LiscoSalesAdmin.branchesAndBanks(data.states || []);
+      loadBrandPreview('logo', Boolean(data.settings.seller_logo_file));
+      loadBrandPreview('signature', Boolean(data.settings.seller_signature_file));
+    }
   }
 
-  $('billingForm').addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const btn = $('billingSaveBtn');
-    btn.disabled = true;
-    $('billingError').classList.add('hidden');
-    try {
-      const body = {};
-      BILLING_KEYS.forEach((k) => { body[k] = $(`bl_${k}`).value.trim(); });
-      await api('/api/documents/settings', { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-      showToast('Billing settings saved');
-      await loadBilling();
-    } catch (err) {
-      $('billingError').textContent = err.message;
-      $('billingError').classList.remove('hidden');
-    } finally {
-      btn.disabled = false;
-    }
+  document.querySelectorAll('.settings-form').forEach((form) => {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = form.querySelector('button[type="submit"]');
+      const errBox = form.querySelector('[data-el="error"]');
+      btn.disabled = true;
+      errBox.classList.add('hidden');
+      try {
+        const body = {};
+        BILLING_KEYS.forEach((k) => { const f = form.querySelector(`#bl_${k}`); if (f) body[k] = f.value.trim(); });
+        await api('/api/documents/settings', { method: 'PUT', body: JSON.stringify(body) });
+        showToast('Document settings saved');
+        await loadBilling();
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-brand-upload]').forEach((input) => {
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      const kind = input.dataset.brandUpload;
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        await api(`/api/documents/settings/branding/${kind}`, { method: 'POST', body: fd });
+        showToast(kind === 'logo' ? 'Logo uploaded' : 'Signature uploaded');
+        loadBrandPreview(kind, true);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+  document.querySelectorAll('[data-brand-remove]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const kind = btn.dataset.brandRemove;
+      confirmAction(`Remove the ${kind}?`, `New PDFs will be made without the ${kind}.`, 'Remove', async () => {
+        try {
+          await api(`/api/documents/settings/branding/${kind}`, { method: 'DELETE' });
+          loadBrandPreview(kind, false);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
   });
 
   // 1. DASHBOARD
@@ -814,7 +1048,6 @@
     $('kpiWelcomed').textContent = data.kpis.welcomed || 0;
     // Highlighted only when something actually failed; a red zero reads as an alarm.
     $('kpiCardWelcomeFailed').classList.toggle('has-value', Number(data.kpis.welcomeFailed || 0) > 0);
-    $('navCountEnquiries').textContent = data.kpis.totalEnquiries;
 
     renderBars(
       $('dashProductStats'),
@@ -1312,8 +1545,8 @@
   }
 
   async function openEnquiryDrawer(id) {
+    window.LiscoPanels.opening('enquiry', id);
     const data = await api(`/api/enquiries/${id}`);
-    state.pendingDrawerEnquiry = Number(id);
     const e = data.enquiry;
 
     const dupBanner = (e.duplicates && e.duplicates.length)
@@ -1485,7 +1718,7 @@
       <div id="dtab-history" class="hidden">
         ${histHtml}
       </div>
-    `);
+    `, { key: 'enquiry', id: Number(id) });
 
     const editProductsBtn = $('editProductsBtn');
     if (editProductsBtn) {
@@ -1663,6 +1896,7 @@
   }
 
   async function openSalespersonDrawer(id) {
+    window.LiscoPanels.opening('salesperson', id);
     const data = await api(`/api/salespeople/${id}`);
     const sp = data.salesperson;
     const p = sp.performance || {};
@@ -1690,7 +1924,7 @@
         <div class="form-label">Activity History</div>
         ${(sp.activity || []).map((a) => `<div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px;"><strong>${escapeHtml(a.action)}</strong> <span class="tabular" style="color:var(--text-muted);">${escapeHtml(a.created_at)}</span></div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No activity logged yet.</div>'}
       </div>
-    `);
+    `, { key: 'salesperson', id: Number(id) });
   }
 
   $('openNewSalespersonBtn').addEventListener('click', () => openSalespersonModal(null));
@@ -1854,7 +2088,7 @@
         <button type="button" class="btn btn-primary btn-sm" id="exDrawerEditBtn">Edit exhibition</button>
         <button type="button" class="btn btn-secondary btn-sm" id="exDrawerEnqBtn">View its enquiries</button>
       </div>
-    `);
+    `, { key: 'exhibition', id: Number(ex.id) });
     $('exDrawerEditBtn').addEventListener('click', () => { closeDrawer(); openExhibitionModal(ex); });
     $('exDrawerEnqBtn').addEventListener('click', () => {
       closeDrawer();
@@ -2107,8 +2341,10 @@
   }
 
   $('openNewProductBtn').addEventListener('click', () => openProductModal(null));
+  $('importProductsBtn').addEventListener('click', () => window.LiscoSalesAdmin.importWizard('products', loadProductsAndCategories));
 
   async function openProductDrawer(id) {
+    window.LiscoPanels.opening('product', id);
     try {
       const data = await api(`/api/products/${id}`);
       const p = data.product;
@@ -2130,7 +2366,7 @@
           <button type="button" class="btn btn-primary btn-sm" id="prodDrawerEditBtn">Edit product</button>
           ${p.is_active ? '<button type="button" class="btn btn-outline btn-sm" id="prodDrawerRemoveBtn">Remove from catalog</button>' : ''}
         </div>
-      `);
+      `, { key: 'product', id: Number(id) });
       $('prodDrawerEditBtn').addEventListener('click', () => openProductModal(p));
       const removeBtn = $('prodDrawerRemoveBtn');
       if (removeBtn) {
@@ -2148,8 +2384,11 @@
     }
   }
 
-  function openProductModal(prod) {
+  async function openProductModal(prod) {
     const isEdit = !!prod;
+    let taxes = [];
+    try { taxes = (await api('/api/sales-setup/taxes')).taxes.filter((t) => t.isActive || (prod && t.id === prod.tax_template_id)); } catch { /* fall back to plain rates */ }
+    const currentTax = prod ? (taxes.find((t) => t.id === prod.tax_template_id) || taxes.find((t) => t.rate === Number(prod.gst_rate))) : taxes.find((t) => t.isDefault);
     const catOpts = ['<option value="">-- Select Category --</option>']
       .concat(state.categories.map((c) => `<option value="${c.id}" ${prod?.category_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`))
       .join('');
@@ -2185,8 +2424,11 @@
             <input type="text" id="pHsn" class="form-control" inputmode="numeric" maxlength="8" placeholder="e.g. 8413" value="${escapeHtml(prod?.hsn_code || '')}" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="pGst">GST %</label>
-            <select id="pGst" class="form-control">${[0, 0.25, 3, 5, 12, 18, 28, 40].map((r) => `<option value="${r}" ${Number(prod?.gst_rate ?? 18) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select>
+            <label class="form-label" for="pGst">GST rate</label>
+            ${taxes.length
+              ? `<select id="pGst" class="form-control" data-tax-select>${taxes.map((t) => `<option value="${t.id}" ${currentTax && currentTax.id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}</select>
+                 <span class="form-help">Rates are managed in Settings &rsaquo; GST rates</span>`
+              : `<select id="pGst" class="form-control">${[0, 0.25, 3, 5, 12, 18, 28, 40].map((r) => `<option value="${r}" ${Number(prod?.gst_rate ?? 18) === r ? 'selected' : ''}>${r}%</option>`).join('')}</select>`}
           </div>
         </div>
         <div class="form-group">
@@ -2230,7 +2472,8 @@
       fd.append('unit_price', $('pPrice').value);
       fd.append('unit_label', $('pUnit').value.trim() || 'Unit');
       fd.append('hsn_code', $('pHsn').value.trim());
-      fd.append('gst_rate', $('pGst').value);
+      if ($('pGst').hasAttribute('data-tax-select')) fd.append('tax_template_id', $('pGst').value);
+      else fd.append('gst_rate', $('pGst').value);
       fd.append('description', $('pDesc').value.trim());
       fd.append('is_active', $('pActive').checked ? '1' : '0');
       const file = $('pImageFile').files?.[0];
@@ -3115,6 +3358,32 @@
   });
 
   // 7. REPORTS & ANALYTICS
+  async function loadSalesReport() {
+    const p = new URLSearchParams();
+    if ($('repExhibitionFilter').value) p.set('exhibitionId', $('repExhibitionFilter').value);
+    if ($('repDateFrom').value) p.set('from', $('repDateFrom').value);
+    if ($('repDateTo').value) p.set('to', $('repDateTo').value);
+    const r = await api(`/api/reports/sales?${p}`);
+    const t = r.totals;
+    const rs = (n) => `\u20b9${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    const kpi = (label, value, sub, cls = '') => `<div class="sa-kpi ${cls}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
+    $('repSalesKpis').innerHTML = [
+      kpi('Quoted', rs(t.quoted), `${t.quotations} quotation${t.quotations === 1 ? '' : 's'}`),
+      kpi('Won', rs(t.acceptedValue), `${t.accepted} accepted &middot; ${t.winRate === null ? 'no decisions yet' : `${t.winRate}% win rate`}`),
+      kpi('Invoiced', rs(t.invoiced), 'tax invoices less credit notes'),
+      kpi('Received', rs(t.received), 'payments recorded'),
+      kpi('Due', rs(t.outstanding), 'on open proforma and tax invoices', 'sa-kpi-due'),
+    ].join('');
+    $('repSalesBySpBody').innerHTML = (r.bySalesperson || []).length ? r.bySalesperson.map((x) => `
+      <tr><td><strong>${escapeHtml(x.name)}</strong></td><td class="num tabular">${x.quotations}</td><td class="num tabular">${rs(x.quoted)}</td>
+      <td class="num tabular">${x.accepted}</td><td class="num tabular">${x.winRate === null ? '&mdash;' : `${x.winRate}%`}</td><td class="num tabular">${rs(x.invoiced)}</td>
+      <td class="num tabular">${rs(x.received)}</td><td class="num tabular">${x.outstanding > 0 ? `<b class="sa-due">${rs(x.outstanding)}</b>` : '&mdash;'}</td></tr>`).join('')
+      : '<tr><td colspan="8" class="empty-state">No quotations in this period.</td></tr>';
+    $('repRejectReasons').innerHTML = (r.rejectionReasons || []).length
+      ? `<h4 class="rep-reasons-title">Why quotations were rejected</h4>${r.rejectionReasons.map((x) => `<span class="badge badge-gray">${escapeHtml(x.reason)} &middot; ${x.count}</span>`).join(' ')}`
+      : '';
+  }
+
   async function loadReports() {
     if (rangeIsInverted('repDateFrom', 'repDateTo')) return;
     const params = new URLSearchParams();
@@ -3124,6 +3393,7 @@
     const qs = params.toString();
 
     const data = await api(`/api/reports/analytics${qs ? '?' + qs : ''}`);
+    loadSalesReport().catch((err) => { $('repSalesKpis').innerHTML = `<div class="cell-sub">${escapeHtml(err.message)}</div>`; });
 
     $('repSalesTableBody').innerHTML = (data.bySalesperson || [])
       .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td><td class="tabular">${Number(r.qr_count || 0)}</td><td class="tabular">${Number(r.ocr_count || 0)}</td><td class="tabular">${Number(r.manual_count || 0)}</td></tr>`)

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/admin.css" />
   <link rel="stylesheet" href="/css/documents.css" />
+  <link rel="stylesheet" href="/css/sales.css" />
   <link rel="stylesheet" href="/css/inbox.css" />
   <link rel="stylesheet" href="/css/dropdown.css" />
 </head>
@@ -69,19 +70,20 @@
         <div class="nav-group-label">Leads</div>
         <button class="side-link active" data-view="dashboard"><span class="side-link-left" data-icon="dashboard">Dashboard</span></button>
         <button class="side-link" data-view="enquiries"><span class="side-link-left" data-icon="enquiries">Enquiries</span><span class="side-count" id="navCountEnquiries">0</span></button>
-        <button class="side-link" data-view="documents"><span class="side-link-left" data-icon="file">Quotes &amp; invoices</span></button>
+        <button class="side-link" data-view="customers"><span class="side-link-left" data-icon="building">Customers</span></button>
 
-        <div class="nav-group nav-group-open" id="navConvGroup">
-          <button type="button" class="side-link side-group-toggle" id="navConvToggle" aria-expanded="true" aria-controls="navConvSub">
+        <div class="nav-group-label">Sales</div>
+        <button class="side-link" data-view="documents"><span class="side-link-left" data-icon="file">Quotes &amp; invoices</span></button>
+        <button class="side-link" data-view="payments"><span class="side-link-left" data-icon="wallet">Payments</span><span class="side-count side-count-alert hidden" id="navCountDue" title="Invoices with money still due">0</span></button>
+
+        <div class="nav-group nav-group-open" data-group="conv" id="navConvGroup">
+          <button type="button" class="side-link side-group-toggle" aria-expanded="true" aria-controls="navConvSub">
             <span class="side-link-left" data-icon="chat">Conversations</span>
             <span class="side-group-right"><span class="side-count side-count-alert hidden" id="navConvUnread">0</span><span class="side-caret" aria-hidden="true"></span></span>
           </button>
           <div class="side-sub" id="navConvSub">
             <button class="side-link side-sublink" data-view="inbox" data-channel="whatsapp"><span class="side-link-left" data-icon="whatsapp">WhatsApp</span><span class="side-count side-count-alert hidden" id="navCountWa">0</span></button>
             <button class="side-link side-sublink" data-view="inbox" data-channel="email"><span class="side-link-left" data-icon="mail">Email</span><span class="side-count side-count-alert hidden" id="navCountEmail">0</span></button>
-            <div class="side-sub-label">Templates</div>
-            <button class="side-link side-sublink" data-view="wa-templates"><span class="side-link-left" data-icon="layers">WhatsApp templates</span></button>
-            <button class="side-link side-sublink" data-view="email-templates"><span class="side-link-left" data-icon="mail">Email templates</span></button>
           </div>
         </div>
 
@@ -89,11 +91,28 @@
         <button class="side-link" data-view="exhibitions"><span class="side-link-left" data-icon="exhibitions">Exhibitions</span><span class="side-count" id="navCountExhibitions">0</span></button>
         <button class="side-link" data-view="products"><span class="side-link-left" data-icon="products">Products</span><span class="side-count" id="navCountProducts">0</span></button>
         <button class="side-link" data-view="salespeople"><span class="side-link-left" data-icon="users">Salespeople</span><span class="side-count" id="navCountSalespeople">0</span></button>
-        <button class="side-link" data-view="billing"><span class="side-link-left" data-icon="receipt">Billing</span></button>
 
         <div class="nav-group-label">Insights</div>
         <button class="side-link" data-view="reports"><span class="side-link-left" data-icon="reports">Reports</span></button>
-        <button class="side-link" data-view="integrations"><span class="side-link-left" data-icon="settings">Channel settings</span><span class="side-dot hidden" id="navChannelDot" title="WhatsApp or email is not set up"></span></button>
+
+        <div class="nav-group" data-group="settings" id="navSettingsGroup">
+          <button type="button" class="side-link side-group-toggle" aria-expanded="false" aria-controls="navSettingsSub">
+            <span class="side-link-left" data-icon="settings">Settings</span>
+            <span class="side-group-right"><span class="side-dot hidden" id="navChannelDot" title="WhatsApp or email is not set up"></span><span class="side-caret" aria-hidden="true"></span></span>
+          </button>
+          <div class="side-sub" id="navSettingsSub">
+            <div class="side-sub-label">Business</div>
+            <button class="side-link side-sublink" data-view="billing"><span class="side-link-left" data-icon="building">Company &amp; bank</span></button>
+            <button class="side-link side-sublink" data-view="doc-settings"><span class="side-link-left" data-icon="sliders">Sales documents</span></button>
+            <button class="side-link side-sublink" data-view="taxes"><span class="side-link-left" data-icon="percent">GST rates</span></button>
+            <button class="side-link side-sublink" data-view="currencies"><span class="side-link-left" data-icon="coins">Currencies</span></button>
+            <button class="side-link side-sublink" data-view="print-templates"><span class="side-link-left" data-icon="printer">Print templates</span></button>
+            <div class="side-sub-label">Messaging</div>
+            <button class="side-link side-sublink" data-view="integrations"><span class="side-link-left" data-icon="plug">Channels</span></button>
+            <button class="side-link side-sublink" data-view="wa-templates"><span class="side-link-left" data-icon="layers">WhatsApp templates</span></button>
+            <button class="side-link side-sublink" data-view="email-templates"><span class="side-link-left" data-icon="mail">Email templates</span></button>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -484,16 +503,26 @@
             <div class="card-header">
               <div class="chip-row" id="docTypeChips">
                 <button type="button" class="filter-chip active" data-doctype="">All</button>
-                <button type="button" class="filter-chip" data-doctype="quotation">Quotations</button>
-                <button type="button" class="filter-chip" data-doctype="proforma">Proforma invoices</button>
+                <button type="button" class="filter-chip" data-doctype="quotation">Quotations <span class="chip-count" data-count="quotation"></span></button>
+                <button type="button" class="filter-chip" data-doctype="proforma">Proforma <span class="chip-count" data-count="proforma"></span></button>
+                <button type="button" class="filter-chip" data-doctype="invoice">Tax invoices <span class="chip-count" data-count="invoice"></span></button>
+                <button type="button" class="filter-chip" data-doctype="credit_note">Credit notes <span class="chip-count" data-count="credit_note"></span></button>
               </div>
               <div class="toolbar-group"><span class="badge badge-gray" id="docResultCount">0 documents</span></div>
             </div>
             <div class="card-body">
               <div class="filter-bar">
                 <input type="search" id="docFilterSearch" class="form-control" placeholder="Search number, company, contact, enquiry ID" />
-                <select id="docFilterStatus" class="form-control" aria-label="Filter documents by status">
-                  <option value="">Any status</option>
+                <select id="docFilterStage" class="form-control" aria-label="Filter by stage"><option value="">Any stage</option></select>
+                <select id="docFilterPayment" class="form-control" aria-label="Filter by payment">
+                  <option value="">Any payment</option>
+                  <option value="due">Money due</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="partial">Part paid</option>
+                  <option value="paid">Paid</option>
+                </select>
+                <select id="docFilterStatus" class="form-control" aria-label="Filter by delivery">
+                  <option value="">Any delivery</option>
                   <option value="created">Not sent</option>
                   <option value="sent">Sent</option>
                   <option value="delivered">Delivered</option>
@@ -501,77 +530,101 @@
                   <option value="failed">Not delivered</option>
                 </select>
                 <select id="docFilterSalesperson" class="form-control" aria-label="Filter documents by salesperson"><option value="">All salespeople</option></select>
+                <label class="sa-check" title="Hide quotations that were replaced by a revision"><input type="checkbox" id="docFilterCurrent" checked> Latest revisions only</label>
               </div>
             </div>
           </div>
           <div class="card">
             <div class="table-wrap">
               <table class="table table-compact" id="documentsTable">
-                <thead><tr><th>Number</th><th>Customer</th><th>Enquiry</th><th>Salesperson</th><th class="num">Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+                <thead><tr><th>Number</th><th>Customer</th><th>Enquiry</th><th>Salesperson</th><th class="num">Total</th><th>Stage</th><th>Delivery</th><th>Date</th><th></th></tr></thead>
                 <tbody id="documentsTbody"></tbody>
               </table>
             </div>
-            <div class="card-body docs-table-hint">To make a quotation or proforma invoice, open an enquiry and go to <b>Quotes &amp; invoices</b>.</div>
+            <div class="card-body docs-table-hint">To make a quotation or invoice, open an enquiry and go to <b>Quotes &amp; invoices</b>. Open a document to accept it, make the next document, record payments or cancel it.</div>
           </div>
         </section>
 
         <section id="view-billing" class="hidden">
-          <form id="billingForm" novalidate>
+          <div class="billing-stack">
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Company &amp; branches</h3><div class="card-sub">Each branch has its own GSTIN, address and state, printed at the top of the documents made from it. The state decides CGST + SGST or IGST.</div></div>
+                <button type="button" class="btn btn-primary btn-sm" data-act="addBranch">+ Add branch</button></div>
+              <div class="table-wrap"><table class="table"><thead><tr><th>Branch</th><th>GSTIN</th><th>State</th><th>Contact</th><th></th></tr></thead><tbody data-mount="branches"></tbody></table></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Bank accounts</h3><div class="card-sub">Printed on proforma and tax invoices so the customer can pay. An account linked to a branch is used for that branch's documents.</div></div>
+                <button type="button" class="btn btn-primary btn-sm" data-act="addBank">+ Add bank account</button></div>
+              <div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Bank &amp; IFSC</th><th>UPI</th><th>Used for</th><th></th></tr></thead><tbody data-mount="banks"></tbody></table></div>
+            </div>
             <div class="billing-grid">
-              <div class="card">
-                <div class="card-header"><div><h3 class="card-title">Your company</h3><div class="card-sub">Printed at the top of every quotation and proforma invoice</div></div></div>
-                <div class="card-body form-grid-2">
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_name">Legal name</label><input id="bl_seller_name" class="form-control" maxlength="160" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_gstin">GSTIN</label><input id="bl_seller_gstin" class="form-control" maxlength="15" placeholder="24ABCDE1234F1Z5" style="text-transform:uppercase" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_state">State</label><input id="bl_seller_state" class="form-control" list="billingStates" maxlength="60" /><datalist id="billingStates"></datalist></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_address">Address</label><textarea id="bl_seller_address" class="form-control" rows="2" maxlength="400"></textarea></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_phone">Phone</label><input id="bl_seller_phone" class="form-control" maxlength="40" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_email">Email</label><input id="bl_seller_email" type="email" class="form-control" maxlength="160" /></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_website">Website</label><input id="bl_seller_website" class="form-control" maxlength="200" /></div>
-                  <p class="form-help span-2">The state decides the tax: a customer in the same state gets CGST + SGST, any other state IGST.</p>
+              <div class="card span-2">
+                <div class="card-header"><div><h3 class="card-title">Logo and signature</h3><div class="card-sub">PNG, JPG or WebP up to 500 KB. Shown on every PDF; print templates can move or hide them.</div></div></div>
+                <div class="card-body brand-uploads">
+                  <div class="brand-upload" data-kind="logo">
+                    <div class="brand-preview" id="brandLogoPreview"><span>No logo</span></div>
+                    <div class="brand-upload-text"><b>Company logo</b><span>Top left of the document. A wide image works best.</span>
+                      <div class="brand-upload-actions"><label class="btn btn-sm btn-secondary">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-brand-upload="logo" hidden></label><button type="button" class="btn btn-sm btn-ghost hidden" data-brand-remove="logo">Remove</button></div></div>
+                  </div>
+                  <div class="brand-upload" data-kind="signature">
+                    <div class="brand-preview" id="brandSignaturePreview"><span>No signature</span></div>
+                    <div class="brand-upload-text"><b>Signature or stamp</b><span>Above "Authorised signatory". Use a transparent PNG.</span>
+                      <div class="brand-upload-actions"><label class="btn btn-sm btn-secondary">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-brand-upload="signature" hidden></label><button type="button" class="btn btn-sm btn-ghost hidden" data-brand-remove="signature">Remove</button></div></div>
+                  </div>
                 </div>
               </div>
-              <div class="card">
-                <div class="card-header"><div><h3 class="card-title">Bank details</h3><div class="card-sub">Printed on proforma invoices so the customer can pay</div></div></div>
-                <div class="card-body form-grid-2">
-                  <div class="form-group span-2"><label class="form-label" for="bl_bank_account_name">Account name</label><input id="bl_bank_account_name" class="form-control" maxlength="160" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_name">Bank</label><input id="bl_bank_name" class="form-control" maxlength="120" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_branch">Branch</label><input id="bl_bank_branch" class="form-control" maxlength="120" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_account_number">Account number</label><input id="bl_bank_account_number" class="form-control" maxlength="34" inputmode="numeric" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_ifsc">IFSC</label><input id="bl_bank_ifsc" class="form-control" maxlength="11" style="text-transform:uppercase" /></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_upi_id">UPI ID <span class="form-help-inline">optional</span></label><input id="bl_upi_id" class="form-control" maxlength="80" /></div>
-                </div>
-              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-doc-settings" class="hidden">
+          <form id="docSettingsForm" class="settings-form" novalidate>
+            <div class="billing-grid billing-grid-3">
               <div class="card">
                 <div class="card-header"><div><h3 class="card-title">Quotation</h3><div class="card-sub">Defaults for every new quotation</div></div></div>
                 <div class="card-body">
                   <div class="form-group"><label class="form-label" for="bl_quotation_validity_days">Valid for (days)</label><input id="bl_quotation_validity_days" type="number" min="0" max="365" class="form-control" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_quotation_terms">Terms and conditions</label><textarea id="bl_quotation_terms" class="form-control" rows="6" maxlength="4000"></textarea></div>
+                  <div class="form-group"><label class="form-label" for="bl_quotation_terms">Terms and conditions</label><textarea id="bl_quotation_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
                 </div>
               </div>
               <div class="card">
                 <div class="card-header"><div><h3 class="card-title">Proforma invoice</h3><div class="card-sub">Defaults for every new proforma invoice</div></div></div>
                 <div class="card-body">
                   <div class="form-group"><label class="form-label" for="bl_proforma_validity_days">Pay within (days)</label><input id="bl_proforma_validity_days" type="number" min="0" max="365" class="form-control" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_proforma_terms">Terms and conditions</label><textarea id="bl_proforma_terms" class="form-control" rows="6" maxlength="4000"></textarea></div>
+                  <div class="form-group"><label class="form-label" for="bl_proforma_terms">Terms and conditions</label><textarea id="bl_proforma_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
                 </div>
               </div>
-              <div class="card span-2">
-                <div class="card-header"><div><h3 class="card-title">Sending on WhatsApp</h3><div class="card-sub">Meta templates with a PDF header, used when the visitor has not messaged you in the last 24 hours</div></div></div>
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">Tax invoice</h3><div class="card-sub">Defaults for every new GST tax invoice</div></div></div>
+                <div class="card-body">
+                  <div class="form-group"><label class="form-label" for="bl_invoice_due_days">Due in (days)</label><input id="bl_invoice_due_days" type="number" min="0" max="365" class="form-control" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_invoice_terms">Terms and conditions</label><textarea id="bl_invoice_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
+                </div>
+              </div>
+              <div class="card span-3">
+                <div class="card-header"><div><h3 class="card-title">Sending on WhatsApp</h3><div class="card-sub">Meta templates with a PDF header, used when the visitor has not messaged you in the last 24 hours. Leave a name empty to send that document only inside an open chat.</div></div></div>
                 <div class="card-body form-grid-3">
                   <div class="form-group"><label class="form-label" for="bl_doc_quotation_template">Quotation template</label><input id="bl_doc_quotation_template" class="form-control" maxlength="120" /></div>
                   <div class="form-group"><label class="form-label" for="bl_doc_proforma_template">Proforma template</label><input id="bl_doc_proforma_template" class="form-control" maxlength="120" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_doc_invoice_template">Tax invoice template</label><input id="bl_doc_invoice_template" class="form-control" maxlength="120" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_doc_credit_note_template">Credit note template</label><input id="bl_doc_credit_note_template" class="form-control" maxlength="120" /></div>
                   <div class="form-group"><label class="form-label" for="bl_doc_template_language">Language code</label><input id="bl_doc_template_language" class="form-control" maxlength="10" /></div>
                   <p class="form-help span-3" id="billingPublicUrl"></p>
                 </div>
               </div>
             </div>
             <div class="billing-actions">
-              <span class="form-error hidden" id="billingError" role="alert"></span>
-              <button type="submit" class="btn btn-primary" id="billingSaveBtn">Save billing settings</button>
+              <span class="form-error hidden" data-el="error" role="alert"></span>
+              <button type="submit" class="btn btn-primary">Save document settings</button>
             </div>
           </form>
         </section>
+
+        <section id="view-customers" class="hidden"><div data-mount="customers"></div></section>
+        <section id="view-payments" class="hidden"><div data-mount="payments"></div></section>
+        <section id="view-taxes" class="hidden"><div data-mount="taxes"></div></section>
+        <section id="view-currencies" class="hidden"><div data-mount="currencies"></div></section>
+        <section id="view-print-templates" class="hidden"><div data-mount="print-templates"></div></section>
 
         <section id="view-salespeople" class="hidden">
           <div class="view-toolbar">
@@ -634,6 +687,7 @@
           <div id="prodListPane">
             <div class="view-toolbar">
               <input type="search" id="adminProdSearch" class="form-control"  placeholder="Search products or SKU" />
+              <button type="button" class="btn btn-secondary" id="importProductsBtn">Import CSV</button>
               <button type="button" class="btn btn-primary" id="openNewProductBtn">+ Add product</button>
             </div>
             <div class="card">
@@ -695,6 +749,16 @@
                 <input type="date" id="repDateTo" class="form-control" aria-label="Report end date" />
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="applyReportFilterBtn">Update reports</button>
+            </div>
+          </div>
+          <div class="card" id="repSalesCard">
+            <div class="card-header"><div><h3 class="card-title">Sales</h3><div class="card-sub">Quotations, invoices and money received, in rupees, for the dates and exhibition above</div></div></div>
+            <div class="card-body">
+              <div class="sa-kpis" id="repSalesKpis"></div>
+              <div class="table-wrap"><table class="table table-compact">
+                <thead><tr><th>Salesperson</th><th class="num">Quotes</th><th class="num">Quoted</th><th class="num">Won</th><th class="num">Win rate</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
+                <tbody id="repSalesBySpBody"></tbody></table></div>
+              <div class="rep-reasons" id="repRejectReasons"></div>
             </div>
           </div>
 
@@ -806,6 +870,7 @@
   <script src="/js/dropdown.js" defer></script>
   <script src="/js/icons.js" defer></script>
   <script src="/js/documents.js" defer></script>
+  <script src="/js/sales-admin.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/admin.js" defer></script>
 </body>

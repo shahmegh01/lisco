@@ -14,6 +14,10 @@ const channelRoutes = require('./routes/channels');
 const welcomeTemplateRoutes = require('./routes/welcomeTemplates');
 const reportRoutes = require('./routes/reports');
 const documentRoutes = require('./routes/documents');
+const paymentRoutes = require('./routes/payments');
+const customerRoutes = require('./routes/customers');
+const salesSetupRoutes = require('./routes/salesSetup');
+const importRoutes = require('./routes/imports');
 
 function createApp() {
   const app = express();
@@ -79,6 +83,10 @@ function createApp() {
   app.use('/api/welcome-templates', welcomeTemplateRoutes);
   app.use('/api/reports', reportRoutes);
   app.use('/api/documents', documentRoutes);
+  app.use('/api/payments', paymentRoutes);
+  app.use('/api/customers', customerRoutes);
+  app.use('/api/sales-setup', salesSetupRoutes);
+  app.use('/api/import', importRoutes);
   app.use('/d', documentRoutes.publicRouter);
 
   // Page routes
