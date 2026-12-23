@@ -1,0 +1,54 @@
+<div class="page">
+  <header class="head">
+    <div class="seller">
+      {{#if company.logo}}<img class="logo" src="{{company.logo}}" alt="">{{/if}}
+      <div>
+        <div class="seller-name">{{company.name}}</div>
+        <div class="muted small pre">{{company.address}}</div>
+        {{#if company.gstin}}<div class="small"><b>GSTIN:</b> {{company.gstin}}</div>{{/if}}
+        <div class="muted small">{{company.phone}}{{#if company.email}} &middot; {{company.email}}{{/if}}</div>
+      </div>
+    </div>
+    <div class="title-block">
+      <div class="doc-title">PAYMENT RECEIPT</div>
+      <table class="meta">
+        <tr><td>Receipt no.</td><td>{{receipt.number}}</td></tr>
+        <tr><td>Date</td><td>{{receipt.date}}</td></tr>
+      </table>
+    </div>
+  </header>
+
+  <section class="parties">
+    <div class="party">
+      <div class="label">Received from</div>
+      <div class="party-name">{{#if customer.company}}{{customer.company}}{{else}}{{customer.name}}{{/if}}</div>
+      <div class="small pre">{{customer.address}}</div>
+      {{#if customer.gstin}}<div class="small"><b>GSTIN:</b> {{customer.gstin}}</div>{{/if}}
+    </div>
+    <div class="party">
+      <div class="label">Payment</div>
+      <table class="kv">
+        <tr><td>Against</td><td>{{doc.typeLabel}} {{doc.number}}</td></tr>
+        <tr><td>Mode</td><td>{{receipt.mode}}</td></tr>
+        {{#if receipt.reference}}<tr><td>Reference</td><td>{{receipt.reference}}</td></tr>{{/if}}
+      </table>
+    </div>
+  </section>
+
+  <table class="totals" style="margin-left:auto">
+    <tr class="grand"><td>Amount received ({{currency.code}})</td><td>{{receipt.amount}}</td></tr>
+    <tr><td>Document total</td><td>{{totals.grand}}</td></tr>
+    <tr><td>Received so far</td><td>{{payment.paid}}</td></tr>
+    <tr class="balance"><td>Balance due</td><td>{{payment.balance}}</td></tr>
+  </table>
+  <div class="block words"><span class="label">Amount in words</span>{{receipt.inWords}}</div>
+  {{#if receipt.notes}}<section class="block"><div class="label">Notes</div><div class="small pre">{{receipt.notes}}</div></section>{{/if}}
+
+  <section class="sign">
+    <div class="sign-box">
+      <div class="small"><b>For {{company.name}}</b></div>
+      {{#if company.signature}}<img class="signature" src="{{company.signature}}" alt="">{{else}}<div class="sign-space"></div>{{/if}}
+      <div class="muted small">Authorised signatory</div>
+    </div>
+  </section>
+</div>

@@ -123,7 +123,7 @@ function getSqliteSchema() {
       requirement_notes TEXT DEFAULT ''
     );
 
-    -- Legacy: WhatsApp now runs through Chatwoot. Kept so older records and migrations still work.
+    -- Legacy: unused since WhatsApp moved to the inbox tables (migration 008). Kept for older records.
     CREATE TABLE IF NOT EXISTS whatsapp_templates (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
@@ -342,9 +342,6 @@ async function seedInitialData() {
   // 1. Settings
   const defaultSettings = [
     ['company_name', config.companyName],
-    ['chatwoot_auto_send', 'true'],
-    ['chatwoot_welcome_language', 'en'],
-    ['chatwoot_welcome_params', 'customer_name,company_name,exhibition_name'],
   ];
   for (const [k, v] of defaultSettings) {
     await run(
@@ -552,8 +549,8 @@ async function seedInitialData() {
     const svgPath = path.join(productsDir, p.file);
     fs.writeFileSync(svgPath, generateProductSvg(p.name, p.badge));
     const res = await run(
-      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active, tax_template_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, (SELECT id FROM tax_templates WHERE gst_rate = 18 ORDER BY is_default DESC, id LIMIT 1))`,
       [catIds[p.catIdx], p.sku, p.name, p.description, p.price, p.unit, `/assets/products/${p.file}`]
     );
     prodIds.push(res.lastInsertRowid);

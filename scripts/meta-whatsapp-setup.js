@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Creates the WhatsApp message templates LISCO uses, in any Meta WhatsApp Business Account, and
-// subscribes your Meta app to that account so delivery updates and replies reach Chatwoot.
+// subscribes your Meta app to that account so delivery updates and replies reach LISCO.
 //
 // Usage (values from Meta for Developers; nothing is printed back):
 //   META_TOKEN=... META_WABA_ID=... META_APP_ID=... npm run meta:setup
@@ -137,7 +137,7 @@ async function main() {
   if (subscribed) {
     console.log('  Your app is subscribed to this WhatsApp account.');
   } else if (checkOnly) {
-    console.log('  Your app is NOT subscribed, so Chatwoot gets no delivery updates or replies.');
+    console.log('  Your app is NOT subscribed, so LISCO gets no delivery updates or replies.');
   } else {
     await graph('POST', `/${wabaId}/subscribed_apps`);
     console.log('  Subscribed your app to this WhatsApp account.');
@@ -150,7 +150,7 @@ async function main() {
     console.log(`  ${String(e.entity_type).padEnd(10)} ${e.can_send_message}${errors ? `  (${errors})` : ''}`);
   }
   console.log('\nNew templates are reviewed by Meta, usually within minutes to a few hours.');
-  console.log('After approval, open the WhatsApp inbox in Chatwoot and sync templates (or wait for its automatic sync).\n');
+  console.log('After approval, open LISCO admin → Conversations → Channel settings and click "Refresh templates from Meta".\n');
 }
 
 main().catch((err) => {

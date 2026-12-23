@@ -1,12 +1,32 @@
-// Quotations and proforma invoices: GST maths, numbering, settings and the PDF itself.
+// Sales documents (quotation, proforma invoice, tax invoice, credit note): GST maths, currencies,
+// numbering, settings, and the built-in PDF used when no HTML template can be printed.
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const db = require('../db');
 const config = require('../config');
 
 const DOC_TYPES = {
-  quotation: { prefix: 'QT', title: 'QUOTATION', label: 'Quotation' },
-  proforma: { prefix: 'PI', title: 'PROFORMA INVOICE', label: 'Proforma invoice' },
+  quotation: { prefix: 'QT', title: 'QUOTATION', label: 'Quotation', plural: 'Quotations' },
+  proforma: { prefix: 'PI', title: 'PROFORMA INVOICE', label: 'Proforma invoice', plural: 'Proforma invoices' },
+  invoice: { prefix: 'INV', title: 'TAX INVOICE', label: 'Tax invoice', plural: 'Tax invoices' },
+  credit_note: { prefix: 'CN', title: 'CREDIT NOTE', label: 'Credit note', plural: 'Credit notes' },
+};
+const RECEIPT_PREFIX = 'RCPT';
+
+// Where a document stands. Delivery (sent, delivered, read) is tracked separately in `status`.
+const STAGES = {
+  quotation: ['open', 'accepted', 'rejected', 'expired', 'revised'],
+  proforma: ['open', 'invoiced', 'revised', 'cancelled'],
+  invoice: ['issued', 'cancelled'],
+  credit_note: ['issued', 'cancelled'],
+};
+const STAGE_LABELS = {
+  open: 'Open', accepted: 'Accepted', rejected: 'Rejected', expired: 'Expired', revised: 'Revised',
+  invoiced: 'Invoiced', cancelled: 'Cancelled', issued: 'Issued',
+};
+const FIRST_STAGE = { quotation: 'open', proforma: 'open', invoice: 'issued', credit_note: 'issued' };
+const PAYMENT_MODES = {
+  bank: 'Bank transfer (NEFT/RTGS/IMPS)', upi: 'UPI', cheque: 'Cheque', cash: 'Cash', card: 'Card', other: 'Other',
 };
 
 const SUPPLY_TYPES = ['auto', 'intra', 'inter', 'export'];
@@ -49,10 +69,16 @@ const SETTING_DEFAULTS = {
   upi_id: '',
   quotation_validity_days: '15',
   proforma_validity_days: '7',
+  invoice_due_days: '15',
   quotation_terms: '1. Prices are ex-works and exclusive of freight unless stated.\n2. GST as applicable, shown separately.\n3. Delivery: 2-4 weeks from confirmed order and advance.\n4. Payment: 50% advance, balance before dispatch.',
   proforma_terms: '1. Please pay the amount shown to the bank account above.\n2. Goods are dispatched after payment is received.\n3. This is a proforma invoice, not a tax invoice. A tax invoice is issued at dispatch.',
+  invoice_terms: '1. Interest at 18% a year is charged on payments received after the due date.\n2. Goods once sold are taken back only as agreed in writing.\n3. Subject to local jurisdiction.',
+  seller_logo_file: '',
+  seller_signature_file: '',
   doc_quotation_template: 'quotation_document',
   doc_proforma_template: 'proforma_invoice_document',
+  doc_invoice_template: '',
+  doc_credit_note_template: '',
   doc_template_language: 'en',
 };
 
@@ -112,7 +138,8 @@ function resolveSupplyType(requested, sellerState, customer) {
   return seller === customerState ? 'intra' : 'inter';
 }
 
-function calculate(items, supplyType) {
+// INR totals are rounded to the rupee (with a round-off line); other currencies keep their cents.
+function calculate(items, supplyType, { roundToUnit = true } = {}) {
   const lines = items.map((it) => {
     const quantity = Number(it.quantity);
     const unitPrice = Number(it.unit_price);
@@ -138,7 +165,7 @@ function calculate(items, supplyType) {
     igst = tax;
   }
   const exact = round2(taxable + cgst + sgst + igst);
-  const grand = Math.round(exact);
+  const grand = roundToUnit ? Math.round(exact) : exact;
   return {
     lines,
     totals: {
@@ -154,34 +181,56 @@ function calculate(items, supplyType) {
   };
 }
 
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
+  'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const twoDigits = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`);
+const threeDigits = (n) => {
+  const h = Math.floor(n / 100);
+  const r = n % 100;
+  return [h ? `${ONES[h]} Hundred` : '', r ? twoDigits(r) : ''].filter(Boolean).join(' ');
+};
+
 // Indian numbering: crore, lakh, thousand.
-function amountInWords(amount) {
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve',
-    'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-  const two = (n) => (n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]}${n % 10 ? ` ${ones[n % 10]}` : ''}`);
-  const three = (n) => {
-    const h = Math.floor(n / 100);
-    const r = n % 100;
-    return [h ? `${ones[h]} Hundred` : '', r ? two(r) : ''].filter(Boolean).join(' ');
-  };
-  const words = (n) => {
-    if (n === 0) return 'Zero';
-    const parts = [];
-    const crore = Math.floor(n / 10000000);
-    const lakh = Math.floor((n % 10000000) / 100000);
-    const thousand = Math.floor((n % 100000) / 1000);
-    const rest = n % 1000;
-    if (crore) parts.push(`${words(crore)} Crore`);
-    if (lakh) parts.push(`${two(lakh)} Lakh`);
-    if (thousand) parts.push(`${two(thousand)} Thousand`);
-    if (rest) parts.push(three(rest));
-    return parts.join(' ');
-  };
+function indianWords(n) {
+  if (n === 0) return 'Zero';
+  const parts = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rest = n % 1000;
+  if (crore) parts.push(`${indianWords(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (rest) parts.push(threeDigits(rest));
+  return parts.join(' ');
+}
+
+// International numbering: billion, million, thousand.
+function internationalWords(n) {
+  if (n === 0) return 'Zero';
+  const scales = [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand']];
+  const parts = [];
+  let rest = n;
+  for (const [size, name] of scales) {
+    const chunk = Math.floor(rest / size);
+    if (chunk) parts.push(`${internationalWords(chunk)} ${name}`);
+    rest %= size;
+  }
+  if (rest) parts.push(threeDigits(rest));
+  return parts.join(' ');
+}
+
+// currency: { code, unit_name, fraction_name } from the currencies table; INR when left out.
+function amountInWords(amount, currency) {
+  const code = (currency && currency.code) || 'INR';
+  const unit = (currency && currency.unit_name) || (code === 'INR' ? 'Rupees' : code);
+  const fraction = (currency && currency.fraction_name) || (code === 'INR' ? 'Paise' : 'Cents');
   const value = round2(Math.abs(Number(amount) || 0));
-  const rupees = Math.floor(value);
-  const paise = Math.round((value - rupees) * 100);
-  return `Rupees ${words(rupees)}${paise ? ` and ${two(paise)} Paise` : ''} Only`;
+  const whole = Math.floor(value);
+  const cents = Math.round((value - whole) * 100);
+  const words = code === 'INR' ? indianWords : internationalWords;
+  return `${unit} ${words(whole)}${cents ? ` and ${twoDigits(cents)} ${fraction}` : ''} Only`;
 }
 
 function financialYear(date = new Date()) {
@@ -191,14 +240,47 @@ function financialYear(date = new Date()) {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+// The next number in the series for this financial year: QT-2026-27-0001, INV-2026-27-0001 ...
+// Revisions (QT-2026-27-0004-R1) do not count, so the series has no gaps.
 async function nextNumber(docType, date = new Date()) {
-  const prefix = `${DOC_TYPES[docType].prefix}-${financialYear(date)}-`;
-  const row = await db.get(
-    'SELECT doc_number FROM sales_documents WHERE doc_number LIKE ? ORDER BY id DESC LIMIT 1',
-    [`${prefix}%`]
-  );
-  const last = row ? Number(String(row.doc_number).slice(prefix.length)) || 0 : 0;
+  const prefix = `${docType === 'receipt' ? RECEIPT_PREFIX : DOC_TYPES[docType].prefix}-${financialYear(date)}-`;
+  const table = docType === 'receipt' ? 'payments' : 'sales_documents';
+  const col = docType === 'receipt' ? 'receipt_number' : 'doc_number';
+  const rows = await db.query(`SELECT ${col} AS n FROM ${table} WHERE ${col} LIKE ?`, [`${prefix}%`]);
+  let last = 0;
+  for (const r of rows) {
+    const tail = String(r.n).slice(prefix.length);
+    if (/^\d+$/.test(tail)) last = Math.max(last, Number(tail));
+  }
   return `${prefix}${String(last + 1).padStart(4, '0')}`;
+}
+
+// QT-2026-27-0004 -> QT-2026-27-0004-R1, then -R2 ...
+function revisionNumber(rootNumber, revisionNo) {
+  return `${String(rootNumber).replace(/-R\d+$/, '')}-R${revisionNo}`;
+}
+
+async function getCurrencies({ activeOnly = false } = {}) {
+  const rows = await db.query(`SELECT * FROM currencies ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY CASE WHEN code = 'INR' THEN 0 ELSE 1 END, code`);
+  return rows.map((r) => ({ ...r, rate_to_inr: Number(r.rate_to_inr), is_active: Number(r.is_active) }));
+}
+
+async function getCurrency(code) {
+  const row = await db.get('SELECT * FROM currencies WHERE code = ?', [String(code || 'INR').toUpperCase()]);
+  if (row) return { ...row, rate_to_inr: Number(row.rate_to_inr) };
+  return { code: 'INR', name: 'Indian Rupee', symbol: '\u20b9', rate_to_inr: 1, unit_name: 'Rupees', fraction_name: 'Paise' };
+}
+
+// 1,23,456.00 for rupees, 123,456.00 for every other currency.
+function formatNumber(n, code = 'INR') {
+  return Number(n || 0).toLocaleString(code === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatMoney(n, currency) {
+  const code = (currency && currency.code) || 'INR';
+  const symbol = (currency && currency.symbol) || (code === 'INR' ? '\u20b9' : code);
+  const sign = Number(n) < 0 ? '-' : '';
+  return `${sign}${symbol}${/^[A-Z]{2,}$/.test(symbol) ? ' ' : ''}${formatNumber(Math.abs(Number(n || 0)), code)}`;
 }
 
 function publicPdfUrl(docRow) {
@@ -214,7 +296,7 @@ function newToken() {
 // PDF
 // ---------------------------------------------------------------------------
 
-const money = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let money = (n) => formatNumber(n, 'INR');
 // The built-in PDF fonts have no rupee sign, so amounts say "Rs.".
 const pdfText = (s) => String(s ?? '').replace(/\u20b9/g, 'Rs.').replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\u00ff]/g, '');
 
@@ -224,9 +306,12 @@ function formatDate(value) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
+// The built-in design. Used when the server has no Chrome to print HTML templates with.
 function renderPdf(doc, items, extra = {}) {
   const seller = (() => { try { return JSON.parse(doc.seller_json || '{}'); } catch { return {}; } })();
   const type = DOC_TYPES[doc.doc_type] || DOC_TYPES.quotation;
+  const currencyCode = doc.currency_code || 'INR';
+  money = (n) => formatNumber(n, currencyCode);
   const pdf = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `${type.label} ${doc.doc_number}`, Author: pdfText(seller.seller_name) } });
   const chunks = [];
   pdf.on('data', (c) => chunks.push(c));
@@ -253,7 +338,8 @@ function renderPdf(doc, items, extra = {}) {
   const meta = [
     ['Number', doc.doc_number],
     ['Date', formatDate(doc.created_at)],
-    doc.valid_until ? [doc.doc_type === 'proforma' ? 'Pay by' : 'Valid until', formatDate(doc.valid_until)] : null,
+    doc.valid_until ? [dueLabel(doc.doc_type), formatDate(doc.valid_until)] : null,
+    extra.sourceNumber ? [extra.sourceLabel || 'Against', extra.sourceNumber] : null,
     extra.enquiryCode ? ['Enquiry', extra.enquiryCode] : null,
   ].filter(Boolean);
   let my = 64;
@@ -374,10 +460,10 @@ function renderPdf(doc, items, extra = {}) {
     y += 14;
   }
   pdf.rect(tx, y, R - tx, 22).fill('#1d4ed8');
-  pdf.font('Helvetica-Bold').fontSize(10.5).fillColor('#ffffff').text('Total (Rs.)', tx + 8, y + 6, { width: 100 });
+  pdf.font('Helvetica-Bold').fontSize(10.5).fillColor('#ffffff').text(`Total (${currencyCode === 'INR' ? 'Rs.' : currencyCode})`, tx + 8, y + 6, { width: 100 });
   pdf.text(money(doc.grand_total), tx + 100, y + 6, { width: R - tx - 108, align: 'right' });
   y += 30;
-  pdf.font('Helvetica-Oblique').fontSize(8.5).fillColor('#333333').text(amountInWords(doc.grand_total), L, y, { width: W });
+  pdf.font('Helvetica-Oblique').fontSize(8.5).fillColor('#333333').text(amountInWords(doc.grand_total, extra.currency || { code: currencyCode }), L, y, { width: W });
   y = pdf.y + 12;
 
   const section = (title, body) => {
@@ -389,7 +475,11 @@ function renderPdf(doc, items, extra = {}) {
     y = pdf.y + 12;
   };
 
-  if (doc.doc_type === 'proforma') {
+  if (doc.stage === 'cancelled') {
+    section('Cancelled', doc.stage_reason || 'This document has been cancelled.');
+  }
+  if (doc.reason) section('Reason', doc.reason);
+  if (doc.doc_type === 'proforma' || doc.doc_type === 'invoice') {
     const bank = [
       seller.bank_account_name ? `Account name: ${seller.bank_account_name}` : '',
       seller.bank_name ? `Bank: ${seller.bank_name}${seller.bank_branch ? `, ${seller.bank_branch}` : ''}` : '',
@@ -420,8 +510,53 @@ function renderPdf(doc, items, extra = {}) {
   return done;
 }
 
+// Built-in payment receipt, for servers without Chrome.
+function renderReceiptPdf(doc, payment, { currency, paid = 0, balance = 0 } = {}) {
+  const seller = (() => { try { return JSON.parse(doc.seller_json || '{}'); } catch { return {}; } })();
+  const code = (currency && currency.code) || doc.currency_code || 'INR';
+  const m = (n) => `${code === 'INR' ? 'Rs.' : code} ${formatNumber(n, code)}`;
+  const pdf = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `Receipt ${payment.receipt_number}` } });
+  const chunks = [];
+  pdf.on('data', (c) => chunks.push(c));
+  const done = new Promise((resolve) => pdf.on('end', () => resolve(Buffer.concat(chunks))));
+  pdf.font('Helvetica-Bold').fontSize(15).text(pdfText(seller.seller_name || ''), 50, 50);
+  pdf.font('Helvetica').fontSize(9).fillColor('#555555').text(pdfText([seller.seller_address, seller.seller_gstin ? `GSTIN: ${seller.seller_gstin}` : ''].filter(Boolean).join('\n')));
+  pdf.font('Helvetica-Bold').fontSize(16).fillColor('#1d4ed8').text('PAYMENT RECEIPT', 300, 50, { width: 245, align: 'right' });
+  pdf.font('Helvetica').fontSize(9).fillColor('#111111').text(`Receipt no. ${payment.receipt_number}\nDate ${formatDate(payment.paid_on)}`, 300, 74, { width: 245, align: 'right' });
+  let y = 140;
+  const row = (k, v) => {
+    pdf.font('Helvetica').fontSize(10).fillColor('#555555').text(k, 50, y, { width: 160 });
+    pdf.fillColor('#111111').text(pdfText(v), 210, y, { width: 335 });
+    y = pdf.y + 6;
+  };
+  row('Received from', doc.customer_company || doc.customer_name || '');
+  row('Against', `${(DOC_TYPES[doc.doc_type] || {}).label || ''} ${doc.doc_number}`);
+  row('Mode', PAYMENT_MODES[payment.mode] || payment.mode);
+  if (payment.reference) row('Reference', payment.reference);
+  row('Amount received', m(payment.amount));
+  row('In words', amountInWords(payment.amount, currency || { code }));
+  row('Document total', m(doc.grand_total));
+  row('Received so far', m(paid));
+  row('Balance due', m(balance));
+  pdf.font('Helvetica-Bold').fontSize(9).text(pdfText(`For ${seller.seller_name || ''}`), 300, y + 40, { width: 245, align: 'right' });
+  pdf.font('Helvetica').fontSize(8).fillColor('#555555').text('Authorised signatory', 300, y + 80, { width: 245, align: 'right' });
+  pdf.end();
+  return done;
+}
+
+function dueLabel(docType) {
+  if (docType === 'proforma') return 'Pay by';
+  if (docType === 'invoice') return 'Due date';
+  return 'Valid until';
+}
+
 module.exports = {
   DOC_TYPES,
+  STAGES,
+  STAGE_LABELS,
+  FIRST_STAGE,
+  PAYMENT_MODES,
+  RECEIPT_PREFIX,
   SUPPLY_TYPES,
   GST_STATES,
   GSTIN_RE,
@@ -436,8 +571,16 @@ module.exports = {
   amountInWords,
   financialYear,
   nextNumber,
+  revisionNumber,
+  getCurrencies,
+  getCurrency,
+  formatNumber,
+  formatMoney,
+  formatDate,
+  dueLabel,
   publicPdfUrl,
   newToken,
   renderPdf,
+  renderReceiptPdf,
   round2,
 };

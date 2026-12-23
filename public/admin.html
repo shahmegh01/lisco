@@ -4,11 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeadPro | Admin</title>
-  <meta name="description" content="LeadPro admin: exhibition enquiries, salespeople, product catalogue, Chatwoot inbox and reports." />
+  <meta name="description" content="LeadPro admin: exhibition enquiries, salespeople, product catalogue, WhatsApp and email inbox, and reports." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
+  <script src="/js/boot.js"></script>
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/admin.css" />
   <link rel="stylesheet" href="/css/documents.css" />
+  <link rel="stylesheet" href="/css/sales.css" />
+  <link rel="stylesheet" href="/css/inbox.css" />
+  <link rel="stylesheet" href="/css/dropdown.css" />
 </head>
 <body class="admin-body">
   <!-- Sign in -->
@@ -18,10 +22,10 @@
         <div class="login-art-inner">
           <div class="brand-mark brand-mark-lg">LP</div>
           <h2>Every visitor, every conversation, one place.</h2>
-          <p>Capture leads at the stall, follow up on WhatsApp in the shared inbox, and see what each exhibition brought in.</p>
+          <p>Capture leads at the stall, follow up on WhatsApp and email from one inbox, and see what each exhibition brought in.</p>
           <ul class="login-points">
             <li>Visiting cards, QR codes and websites read automatically</li>
-            <li>Visitors land in the Chatwoot inbox with their exhibition details</li>
+            <li>WhatsApp chats and emails with each visitor, next to their enquiry</li>
             <li>Reports by exhibition, product and salesperson</li>
           </ul>
         </div>
@@ -66,20 +70,49 @@
         <div class="nav-group-label">Leads</div>
         <button class="side-link active" data-view="dashboard"><span class="side-link-left" data-icon="dashboard">Dashboard</span></button>
         <button class="side-link" data-view="enquiries"><span class="side-link-left" data-icon="enquiries">Enquiries</span><span class="side-count" id="navCountEnquiries">0</span></button>
-        <button class="side-link" data-view="documents"><span class="side-link-left" data-icon="file">Quotes &amp; invoices</span></button>
+        <button class="side-link" data-view="customers"><span class="side-link-left" data-icon="building">Customers</span></button>
 
-        <div class="nav-group-label">Conversations</div>
-        <button class="side-link" data-view="inbox"><span class="side-link-left" data-icon="inbox">Inbox</span><span class="side-dot hidden" id="navInboxDot" title="Chatwoot is not connected"></span></button>
+        <div class="nav-group-label">Sales</div>
+        <button class="side-link" data-view="documents"><span class="side-link-left" data-icon="file">Quotes &amp; invoices</span></button>
+        <button class="side-link" data-view="payments"><span class="side-link-left" data-icon="wallet">Payments</span><span class="side-count side-count-alert hidden" id="navCountDue" title="Invoices with money still due">0</span></button>
+
+        <div class="nav-group nav-group-open" data-group="conv" id="navConvGroup">
+          <button type="button" class="side-link side-group-toggle" aria-expanded="true" aria-controls="navConvSub">
+            <span class="side-link-left" data-icon="chat">Conversations</span>
+            <span class="side-group-right"><span class="side-count side-count-alert hidden" id="navConvUnread">0</span><span class="side-caret" aria-hidden="true"></span></span>
+          </button>
+          <div class="side-sub" id="navConvSub">
+            <button class="side-link side-sublink" data-view="inbox" data-channel="whatsapp"><span class="side-link-left" data-icon="whatsapp">WhatsApp</span><span class="side-count side-count-alert hidden" id="navCountWa">0</span></button>
+            <button class="side-link side-sublink" data-view="inbox" data-channel="email"><span class="side-link-left" data-icon="mail">Email</span><span class="side-count side-count-alert hidden" id="navCountEmail">0</span></button>
+          </div>
+        </div>
 
         <div class="nav-group-label">Setup</div>
         <button class="side-link" data-view="exhibitions"><span class="side-link-left" data-icon="exhibitions">Exhibitions</span><span class="side-count" id="navCountExhibitions">0</span></button>
         <button class="side-link" data-view="products"><span class="side-link-left" data-icon="products">Products</span><span class="side-count" id="navCountProducts">0</span></button>
         <button class="side-link" data-view="salespeople"><span class="side-link-left" data-icon="users">Salespeople</span><span class="side-count" id="navCountSalespeople">0</span></button>
-        <button class="side-link" data-view="integrations"><span class="side-link-left" data-icon="plug">Integrations</span></button>
-        <button class="side-link" data-view="billing"><span class="side-link-left" data-icon="receipt">Billing</span></button>
 
         <div class="nav-group-label">Insights</div>
         <button class="side-link" data-view="reports"><span class="side-link-left" data-icon="reports">Reports</span></button>
+
+        <div class="nav-group" data-group="settings" id="navSettingsGroup">
+          <button type="button" class="side-link side-group-toggle" aria-expanded="false" aria-controls="navSettingsSub">
+            <span class="side-link-left" data-icon="settings">Settings</span>
+            <span class="side-group-right"><span class="side-dot hidden" id="navChannelDot" title="WhatsApp or email is not set up"></span><span class="side-caret" aria-hidden="true"></span></span>
+          </button>
+          <div class="side-sub" id="navSettingsSub">
+            <div class="side-sub-label">Business</div>
+            <button class="side-link side-sublink" data-view="billing"><span class="side-link-left" data-icon="building">Company &amp; bank</span></button>
+            <button class="side-link side-sublink" data-view="doc-settings"><span class="side-link-left" data-icon="sliders">Sales documents</span></button>
+            <button class="side-link side-sublink" data-view="taxes"><span class="side-link-left" data-icon="percent">GST rates</span></button>
+            <button class="side-link side-sublink" data-view="currencies"><span class="side-link-left" data-icon="coins">Currencies</span></button>
+            <button class="side-link side-sublink" data-view="print-templates"><span class="side-link-left" data-icon="printer">Print templates</span></button>
+            <div class="side-sub-label">Messaging</div>
+            <button class="side-link side-sublink" data-view="integrations"><span class="side-link-left" data-icon="plug">Channels</span></button>
+            <button class="side-link side-sublink" data-view="wa-templates"><span class="side-link-left" data-icon="layers">WhatsApp templates</span></button>
+            <button class="side-link side-sublink" data-view="email-templates"><span class="side-link-left" data-icon="mail">Email templates</span></button>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -147,13 +180,13 @@
               <span class="kpi-icon kpi-icon-amber" data-kpi-icon="exhibitions"></span>
               <span class="kpi-text"><span class="kpi-label">Active exhibitions</span><span class="kpi-value" id="kpiActiveExhibitions">0</span><span class="kpi-hint">Manage events</span></span>
             </button>
-            <button type="button" class="kpi-card" id="kpiCardCwSynced">
-              <span class="kpi-icon kpi-icon-green" data-kpi-icon="inbox"></span>
-              <span class="kpi-text"><span class="kpi-label">In Chatwoot</span><span class="kpi-value" id="kpiCwSynced">0</span><span class="kpi-hint"><span id="kpiCwWelcome">0</span> welcomed on WhatsApp</span></span>
+            <button type="button" class="kpi-card" id="kpiCardConversations">
+              <span class="kpi-icon kpi-icon-green" data-kpi-icon="chat"></span>
+              <span class="kpi-text"><span class="kpi-label">Open conversations</span><span class="kpi-value" id="kpiOpenConversations">0</span><span class="kpi-hint"><span id="kpiAwaitingReply">0</span> waiting for a reply</span></span>
             </button>
-            <button type="button" class="kpi-card kpi-alert" id="kpiCardCwFailed">
-              <span class="kpi-icon kpi-icon-red" data-kpi-icon="chat"></span>
-              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiCwFailed">0</span><span class="kpi-hint">Sync or welcome failed</span></span>
+            <button type="button" class="kpi-card kpi-alert" id="kpiCardWelcomeFailed">
+              <span class="kpi-icon kpi-icon-red" data-kpi-icon="bell"></span>
+              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiWelcomeFailed">0</span><span class="kpi-hint">Welcome not delivered · <span id="kpiWelcomed">0</span> welcomed</span></span>
             </button>
           </div>
 
@@ -203,7 +236,7 @@
                     <th>Exhibition</th>
                     <th>Salesperson</th>
                     <th>Source</th>
-                    <th>Chatwoot</th>
+                    <th>Welcome</th>
                     <th>Date</th>
                   </tr>
                 </thead>
@@ -235,16 +268,13 @@
                 <select id="enqFilterSalesperson" class="form-control" aria-label="Filter enquiries by salesperson"><option value="">All salespeople</option></select>
                 <select id="enqFilterProduct" class="form-control" aria-label="Filter enquiries by product"><option value="">All products</option></select>
                 <select id="enqFilterExhibition" class="form-control" aria-label="Filter enquiries by exhibition"><option value="">All exhibitions</option></select>
-                <select id="enqFilterCwStatus" class="form-control" aria-label="Filter enquiries by Chatwoot status">
-                  <option value="">Any Chatwoot status</option>
-                  <option value="failed,welcome_failed">Needs attention</option>
-                  <option value="welcome_sent">Welcome sent</option>
-                  <option value="contact_synced">Contact added</option>
-                  <option value="welcome_failed">Welcome failed</option>
-                  <option value="failed">Sync failed</option>
-                  <option value="pending">Syncing</option>
-                  <option value="not_synced">Not synced</option>
-                  <option value="not_connected">Not connected</option>
+                <select id="enqFilterWelcome" class="form-control" aria-label="Filter enquiries by welcome message">
+                  <option value="">Any welcome status</option>
+                  <option value="failed">Welcome not delivered</option>
+                  <option value="sent,delivered,read">Welcome sent</option>
+                  <option value="read">Welcome read</option>
+                  <option value="pending">Sending</option>
+                  <option value="skipped,not_sent">Not sent</option>
                 </select>
                 <select id="enqFilterStatus" class="form-control" aria-label="Filter enquiries by lead status">
                   <option value="">Any lead status</option>
@@ -271,7 +301,7 @@
 
           <div class="card">
             <div class="table-wrap">
-              <table class="table">
+              <table class="table table-compact" id="enquiriesTable">
                 <thead>
                   <tr>
                     <th><button type="button" class="sort-btn" data-sort="enquiry_code">Enquiry ID<span class="sort-arrow" aria-hidden="true"></span></button></th>
@@ -280,7 +310,7 @@
                     <th><button type="button" class="sort-btn" data-sort="products_count">Products<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="salesperson_name">Salesperson<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="exhibition_name">Exhibition<span class="sort-arrow" aria-hidden="true"></span></button></th>
-                    <th><button type="button" class="sort-btn" data-sort="chatwoot_status">Chatwoot<span class="sort-arrow" aria-hidden="true"></span></button></th>
+                    <th><button type="button" class="sort-btn" data-sort="wa_status">Welcome<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="status">Status<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th data-nosort="1">Action</th>
                   </tr>
@@ -303,93 +333,20 @@
           </div>
         </section>
 
-        <!-- Inbox (Chatwoot) -->
+        <!-- Conversations (WhatsApp + email) -->
         <section id="view-inbox" class="hidden">
-          <div class="inbox-shell">
-            <div class="inbox-bar">
-              <div class="inbox-bar-left">
-                <span class="cw-mark" aria-hidden="true"></span>
-                <div>
-                  <div class="inbox-bar-title">Chatwoot inbox</div>
-                  <div class="inbox-bar-sub" id="inboxStatusText">Connecting…</div>
-                </div>
-              </div>
-              <div class="toolbar-group">
-                <button type="button" class="btn btn-secondary btn-sm" id="inboxReloadBtn">Reload</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="inboxOpenTabBtn">Open in new tab</button>
-              </div>
-            </div>
-            <div class="inbox-frame-wrap">
-              <iframe id="chatwootFrame" title="Chatwoot inbox" allow="clipboard-read; clipboard-write; microphone; camera; keyboard-map" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-              <div class="inbox-empty hidden" id="inboxEmpty">
-                <div class="empty-illustration" aria-hidden="true"></div>
-                <h3 id="inboxEmptyTitle">Chatwoot is not connected</h3>
-                <p id="inboxEmptyText">Connect Chatwoot under Integrations to answer WhatsApp chats from here.</p>
-                <button type="button" class="btn btn-primary" onclick="window.adminNav('integrations')">Go to Integrations</button>
-              </div>
-            </div>
-          </div>
+          <div class="inbox-shell" id="inboxMount"></div>
         </section>
 
-        <!-- Integrations -->
-        <section id="view-integrations" class="hidden">
-          <div class="integration-grid">
-            <div class="card">
-              <div class="card-header">
-                <div class="integration-title">
-                  <span class="cw-mark" aria-hidden="true"></span>
-                  <div>
-                    <h3 class="card-title">Chatwoot</h3>
-                    <div class="card-sub">Shared inbox for WhatsApp and other channels</div>
-                  </div>
-                </div>
-                <span class="badge badge-gray" id="cwStatusBadge">Checking…</span>
-              </div>
-              <div class="card-body">
-                <dl class="kv-list" id="cwStatusList"></dl>
-                <div class="toolbar-group">
-                  <button type="button" class="btn btn-primary btn-sm" id="cwConnectBtn">Connect</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="cwSyncUsersBtn">Sync users</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="cwSyncAllBtn">Add missing visitors</button>
-                </div>
-                <p class="field-hint" id="cwConnectHint">Connect creates the Chatwoot account and one login per LISCO user. Admins become Chatwoot administrators, salespeople become agents. Everyone signs in from LISCO, so nobody needs a second password.</p>
-              </div>
-            </div>
+        <!-- Notifications -->
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">WhatsApp welcome message</h3>
-                  <div class="card-sub">Sent through Chatwoot when a salesperson saves a visitor</div>
-                </div>
-              </div>
-              <form id="cwSettingsForm" class="card-body">
-                <div class="form-group">
-                  <label class="form-label" for="setCompanyName">Your company name</label>
-                  <input type="text" id="setCompanyName" class="form-control" maxlength="120" required />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="cwAutoSend">Send automatically</label>
-                  <select id="cwAutoSend" class="form-control">
-                    <option value="true">On: send the welcome when a visitor is saved</option>
-                    <option value="false">Off: only add visitors as contacts</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="cwInboxSelect">WhatsApp inbox</label>
-                  <select id="cwInboxSelect" class="form-control"><option value="">Connect Chatwoot first</option></select>
-                </div>
-                <p class="field-hint">Which message each visitor gets is set in <b>Welcome messages</b> below, and per exhibition.</p>
-                <button type="submit" class="btn btn-primary" id="cwSaveSettingsBtn">Save</button>
-              </form>
-            </div>
-          </div>
-
+        <!-- WhatsApp templates -->
+        <section id="view-wa-templates" class="hidden">
           <div class="card">
             <div class="card-header">
               <div>
                 <h3 class="card-title">Welcome messages</h3>
-                <div class="card-sub">WhatsApp templates visitors can get when they are saved. The default is used unless an exhibition chooses another.</div>
+                <div class="card-sub">WhatsApp templates a visitor can get when they are saved. The default is used unless an exhibition chooses another.</div>
               </div>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="wtRefreshBtn">Refresh from Meta</button>
@@ -403,19 +360,139 @@
               </table>
             </div>
           </div>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">All templates at Meta</h3>
+                <div class="card-sub">Every template of your WhatsApp Business account. Approved ones can be sent from any WhatsApp conversation, also after the 24-hour window.</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-no-sticky table-wa-all">
+                <thead><tr><th>Template</th><th>Language</th><th>Category</th><th>Status</th><th>Text</th></tr></thead>
+                <tbody id="waAllTemplatesBody"><tr><td colspan="5" class="empty-state">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Email templates -->
+        <section id="view-email-templates" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Welcome emails</h3>
+                <div class="card-sub">Sent from the company mailbox when a visitor with an email address is saved. The default is used unless an exhibition chooses another.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="etAddBtn">Add welcome email</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Name</th><th>Subject</th><th>Used by</th><th></th></tr></thead>
+                <tbody id="etTableBody"><tr><td colspan="4" class="empty-state">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Saved replies and labels -->
+
+        <!-- Channel settings -->
+        <section id="view-integrations" class="hidden">
+          <div class="integration-grid">
+            <div class="card">
+              <div class="card-header">
+                <div class="integration-title">
+                  <span class="channel-mark channel-mark-wa" data-kpi-icon="whatsapp"></span>
+                  <div>
+                    <h3 class="card-title">WhatsApp</h3>
+                    <div class="card-sub">WhatsApp Cloud API, connected directly to Meta</div>
+                  </div>
+                </div>
+                <span class="badge badge-gray" id="waStatusBadge">Checking…</span>
+              </div>
+              <div class="card-body">
+                <dl class="kv-list" id="waStatusList"></dl>
+                <div class="alert-box hidden" id="waProblems"></div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-secondary btn-sm" id="waSyncTemplatesBtn">Refresh templates from Meta</button>
+                </div>
+                <p class="field-hint">Phone number, token and secrets are set in the server's <code>.env</code> file (WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_WABA_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN).</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="integration-title">
+                  <span class="channel-mark channel-mark-mail" data-kpi-icon="mail"></span>
+                  <div>
+                    <h3 class="card-title">Email</h3>
+                    <div class="card-sub">One shared company mailbox: sends with SMTP, reads replies with IMAP</div>
+                  </div>
+                </div>
+                <span class="badge badge-gray" id="emailStatusBadge">Checking…</span>
+              </div>
+              <div class="card-body">
+                <dl class="kv-list" id="emailStatusList"></dl>
+                <div class="toolbar-group">
+                  <input type="email" id="emailTestTo" class="form-control form-control-sm" placeholder="Send a test to…" aria-label="Test email address" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="emailTestBtn">Send test email</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="emailPollBtn">Check for replies now</button>
+                </div>
+                <p class="field-hint">Mailbox details are set in <code>.env</code> (EMAIL_SMTP_HOST, EMAIL_IMAP_HOST, EMAIL_USER, EMAIL_PASSWORD, EMAIL_FROM_NAME). For Gmail, use an app password.</p>
+              </div>
+            </div>
+          </div>
 
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Chatwoot logins</h3>
-                <div class="card-sub">Each LISCO user gets a Chatwoot login. Visitors' chats are assigned to the salesperson who captured them.</div>
+                <h3 class="card-title">Company name in messages</h3>
+                <div class="card-sub">Used in welcome messages, emails and quotations. Whether a welcome is sent, and which one, is set on each exhibition.</div>
               </div>
             </div>
-            <div class="table-wrap">
-              <table class="table">
-                <thead><tr><th>User</th><th>Role in LISCO</th><th>Role in Chatwoot</th><th>Status</th></tr></thead>
-                <tbody id="cwUsersTableBody"></tbody>
-              </table>
+            <form id="channelSettingsForm" class="card-body">
+              <div class="channel-company-row">
+                <div class="form-group">
+                  <label class="form-label" for="setCompanyName">Your company name</label>
+                  <input type="text" id="setCompanyName" class="form-control" maxlength="120" required />
+                </div>
+                <button type="submit" class="btn btn-primary" id="channelSaveBtn">Save</button>
+              </div>
+            </form>
+          </div>
+
+          <h2 class="settings-section-title">Saved replies &amp; labels</h2>
+          <div class="grid-2" id="savedRepliesSection">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Saved replies</h3>
+                  <div class="card-sub">Type <b>/</b> in a reply to insert one. Everyone can use them; only admins edit them.</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="cannedAddBtn">Add saved reply</button>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Short code</th><th>Text</th><th></th></tr></thead>
+                  <tbody id="cannedTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Labels</h3>
+                  <div class="card-sub">Tag conversations (hot, warm, quotation sent…) and filter the inbox by them.</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="labelAddBtn">Add label</button>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Label</th><th>Used on</th><th></th></tr></thead>
+                  <tbody id="labelTableBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
@@ -426,16 +503,26 @@
             <div class="card-header">
               <div class="chip-row" id="docTypeChips">
                 <button type="button" class="filter-chip active" data-doctype="">All</button>
-                <button type="button" class="filter-chip" data-doctype="quotation">Quotations</button>
-                <button type="button" class="filter-chip" data-doctype="proforma">Proforma invoices</button>
+                <button type="button" class="filter-chip" data-doctype="quotation">Quotations <span class="chip-count" data-count="quotation"></span></button>
+                <button type="button" class="filter-chip" data-doctype="proforma">Proforma <span class="chip-count" data-count="proforma"></span></button>
+                <button type="button" class="filter-chip" data-doctype="invoice">Tax invoices <span class="chip-count" data-count="invoice"></span></button>
+                <button type="button" class="filter-chip" data-doctype="credit_note">Credit notes <span class="chip-count" data-count="credit_note"></span></button>
               </div>
               <div class="toolbar-group"><span class="badge badge-gray" id="docResultCount">0 documents</span></div>
             </div>
             <div class="card-body">
               <div class="filter-bar">
                 <input type="search" id="docFilterSearch" class="form-control" placeholder="Search number, company, contact, enquiry ID" />
-                <select id="docFilterStatus" class="form-control" aria-label="Filter documents by status">
-                  <option value="">Any status</option>
+                <select id="docFilterStage" class="form-control" aria-label="Filter by stage"><option value="">Any stage</option></select>
+                <select id="docFilterPayment" class="form-control" aria-label="Filter by payment">
+                  <option value="">Any payment</option>
+                  <option value="due">Money due</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="partial">Part paid</option>
+                  <option value="paid">Paid</option>
+                </select>
+                <select id="docFilterStatus" class="form-control" aria-label="Filter by delivery">
+                  <option value="">Any delivery</option>
                   <option value="created">Not sent</option>
                   <option value="sent">Sent</option>
                   <option value="delivered">Delivered</option>
@@ -443,77 +530,101 @@
                   <option value="failed">Not delivered</option>
                 </select>
                 <select id="docFilterSalesperson" class="form-control" aria-label="Filter documents by salesperson"><option value="">All salespeople</option></select>
+                <label class="sa-check" title="Hide quotations that were replaced by a revision"><input type="checkbox" id="docFilterCurrent" checked> Latest revisions only</label>
               </div>
             </div>
           </div>
           <div class="card">
             <div class="table-wrap">
-              <table class="table" id="documentsTable">
-                <thead><tr><th>Number</th><th>Customer</th><th>Enquiry</th><th>Salesperson</th><th class="num">Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+              <table class="table table-compact" id="documentsTable">
+                <thead><tr><th>Number</th><th>Customer</th><th>Enquiry</th><th>Salesperson</th><th class="num">Total</th><th>Stage</th><th>Delivery</th><th>Date</th><th></th></tr></thead>
                 <tbody id="documentsTbody"></tbody>
               </table>
             </div>
-            <div class="card-body docs-table-hint">To make a quotation or proforma invoice, open an enquiry and go to <b>Quotes &amp; invoices</b>.</div>
+            <div class="card-body docs-table-hint">To make a quotation or invoice, open an enquiry and go to <b>Quotes &amp; invoices</b>. Open a document to accept it, make the next document, record payments or cancel it.</div>
           </div>
         </section>
 
         <section id="view-billing" class="hidden">
-          <form id="billingForm" novalidate>
+          <div class="billing-stack">
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Company &amp; branches</h3><div class="card-sub">Each branch has its own GSTIN, address and state, printed at the top of the documents made from it. The state decides CGST + SGST or IGST.</div></div>
+                <button type="button" class="btn btn-primary btn-sm" data-act="addBranch">+ Add branch</button></div>
+              <div class="table-wrap"><table class="table"><thead><tr><th>Branch</th><th>GSTIN</th><th>State</th><th>Contact</th><th></th></tr></thead><tbody data-mount="branches"></tbody></table></div>
+            </div>
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Bank accounts</h3><div class="card-sub">Printed on proforma and tax invoices so the customer can pay. An account linked to a branch is used for that branch's documents.</div></div>
+                <button type="button" class="btn btn-primary btn-sm" data-act="addBank">+ Add bank account</button></div>
+              <div class="table-wrap"><table class="table"><thead><tr><th>Account</th><th>Bank &amp; IFSC</th><th>UPI</th><th>Used for</th><th></th></tr></thead><tbody data-mount="banks"></tbody></table></div>
+            </div>
             <div class="billing-grid">
-              <div class="card">
-                <div class="card-header"><div><h3 class="card-title">Your company</h3><div class="card-sub">Printed at the top of every quotation and proforma invoice</div></div></div>
-                <div class="card-body form-grid-2">
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_name">Legal name</label><input id="bl_seller_name" class="form-control" maxlength="160" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_gstin">GSTIN</label><input id="bl_seller_gstin" class="form-control" maxlength="15" placeholder="24ABCDE1234F1Z5" style="text-transform:uppercase" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_state">State</label><input id="bl_seller_state" class="form-control" list="billingStates" maxlength="60" /><datalist id="billingStates"></datalist></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_address">Address</label><textarea id="bl_seller_address" class="form-control" rows="2" maxlength="400"></textarea></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_phone">Phone</label><input id="bl_seller_phone" class="form-control" maxlength="40" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_seller_email">Email</label><input id="bl_seller_email" type="email" class="form-control" maxlength="160" /></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_seller_website">Website</label><input id="bl_seller_website" class="form-control" maxlength="200" /></div>
-                  <p class="form-help span-2">The state decides the tax: a customer in the same state gets CGST + SGST, any other state IGST.</p>
+              <div class="card span-2">
+                <div class="card-header"><div><h3 class="card-title">Logo and signature</h3><div class="card-sub">PNG, JPG or WebP up to 500 KB. Shown on every PDF; print templates can move or hide them.</div></div></div>
+                <div class="card-body brand-uploads">
+                  <div class="brand-upload" data-kind="logo">
+                    <div class="brand-preview" id="brandLogoPreview"><span>No logo</span></div>
+                    <div class="brand-upload-text"><b>Company logo</b><span>Top left of the document. A wide image works best.</span>
+                      <div class="brand-upload-actions"><label class="btn btn-sm btn-secondary">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-brand-upload="logo" hidden></label><button type="button" class="btn btn-sm btn-ghost hidden" data-brand-remove="logo">Remove</button></div></div>
+                  </div>
+                  <div class="brand-upload" data-kind="signature">
+                    <div class="brand-preview" id="brandSignaturePreview"><span>No signature</span></div>
+                    <div class="brand-upload-text"><b>Signature or stamp</b><span>Above "Authorised signatory". Use a transparent PNG.</span>
+                      <div class="brand-upload-actions"><label class="btn btn-sm btn-secondary">Upload<input type="file" accept="image/png,image/jpeg,image/webp" data-brand-upload="signature" hidden></label><button type="button" class="btn btn-sm btn-ghost hidden" data-brand-remove="signature">Remove</button></div></div>
+                  </div>
                 </div>
               </div>
-              <div class="card">
-                <div class="card-header"><div><h3 class="card-title">Bank details</h3><div class="card-sub">Printed on proforma invoices so the customer can pay</div></div></div>
-                <div class="card-body form-grid-2">
-                  <div class="form-group span-2"><label class="form-label" for="bl_bank_account_name">Account name</label><input id="bl_bank_account_name" class="form-control" maxlength="160" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_name">Bank</label><input id="bl_bank_name" class="form-control" maxlength="120" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_branch">Branch</label><input id="bl_bank_branch" class="form-control" maxlength="120" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_account_number">Account number</label><input id="bl_bank_account_number" class="form-control" maxlength="34" inputmode="numeric" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_bank_ifsc">IFSC</label><input id="bl_bank_ifsc" class="form-control" maxlength="11" style="text-transform:uppercase" /></div>
-                  <div class="form-group span-2"><label class="form-label" for="bl_upi_id">UPI ID <span class="form-help-inline">optional</span></label><input id="bl_upi_id" class="form-control" maxlength="80" /></div>
-                </div>
-              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-doc-settings" class="hidden">
+          <form id="docSettingsForm" class="settings-form" novalidate>
+            <div class="billing-grid billing-grid-3">
               <div class="card">
                 <div class="card-header"><div><h3 class="card-title">Quotation</h3><div class="card-sub">Defaults for every new quotation</div></div></div>
                 <div class="card-body">
                   <div class="form-group"><label class="form-label" for="bl_quotation_validity_days">Valid for (days)</label><input id="bl_quotation_validity_days" type="number" min="0" max="365" class="form-control" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_quotation_terms">Terms and conditions</label><textarea id="bl_quotation_terms" class="form-control" rows="6" maxlength="4000"></textarea></div>
+                  <div class="form-group"><label class="form-label" for="bl_quotation_terms">Terms and conditions</label><textarea id="bl_quotation_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
                 </div>
               </div>
               <div class="card">
                 <div class="card-header"><div><h3 class="card-title">Proforma invoice</h3><div class="card-sub">Defaults for every new proforma invoice</div></div></div>
                 <div class="card-body">
                   <div class="form-group"><label class="form-label" for="bl_proforma_validity_days">Pay within (days)</label><input id="bl_proforma_validity_days" type="number" min="0" max="365" class="form-control" /></div>
-                  <div class="form-group"><label class="form-label" for="bl_proforma_terms">Terms and conditions</label><textarea id="bl_proforma_terms" class="form-control" rows="6" maxlength="4000"></textarea></div>
+                  <div class="form-group"><label class="form-label" for="bl_proforma_terms">Terms and conditions</label><textarea id="bl_proforma_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
                 </div>
               </div>
-              <div class="card span-2">
-                <div class="card-header"><div><h3 class="card-title">Sending on WhatsApp</h3><div class="card-sub">Meta templates with a PDF header, used when the visitor has not messaged you in the last 24 hours</div></div></div>
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">Tax invoice</h3><div class="card-sub">Defaults for every new GST tax invoice</div></div></div>
+                <div class="card-body">
+                  <div class="form-group"><label class="form-label" for="bl_invoice_due_days">Due in (days)</label><input id="bl_invoice_due_days" type="number" min="0" max="365" class="form-control" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_invoice_terms">Terms and conditions</label><textarea id="bl_invoice_terms" class="form-control" rows="7" maxlength="4000"></textarea></div>
+                </div>
+              </div>
+              <div class="card span-3">
+                <div class="card-header"><div><h3 class="card-title">Sending on WhatsApp</h3><div class="card-sub">Meta templates with a PDF header, used when the visitor has not messaged you in the last 24 hours. Leave a name empty to send that document only inside an open chat.</div></div></div>
                 <div class="card-body form-grid-3">
                   <div class="form-group"><label class="form-label" for="bl_doc_quotation_template">Quotation template</label><input id="bl_doc_quotation_template" class="form-control" maxlength="120" /></div>
                   <div class="form-group"><label class="form-label" for="bl_doc_proforma_template">Proforma template</label><input id="bl_doc_proforma_template" class="form-control" maxlength="120" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_doc_invoice_template">Tax invoice template</label><input id="bl_doc_invoice_template" class="form-control" maxlength="120" /></div>
+                  <div class="form-group"><label class="form-label" for="bl_doc_credit_note_template">Credit note template</label><input id="bl_doc_credit_note_template" class="form-control" maxlength="120" /></div>
                   <div class="form-group"><label class="form-label" for="bl_doc_template_language">Language code</label><input id="bl_doc_template_language" class="form-control" maxlength="10" /></div>
                   <p class="form-help span-3" id="billingPublicUrl"></p>
                 </div>
               </div>
             </div>
             <div class="billing-actions">
-              <span class="form-error hidden" id="billingError" role="alert"></span>
-              <button type="submit" class="btn btn-primary" id="billingSaveBtn">Save billing settings</button>
+              <span class="form-error hidden" data-el="error" role="alert"></span>
+              <button type="submit" class="btn btn-primary">Save document settings</button>
             </div>
           </form>
         </section>
+
+        <section id="view-customers" class="hidden"><div data-mount="customers"></div></section>
+        <section id="view-payments" class="hidden"><div data-mount="payments"></div></section>
+        <section id="view-taxes" class="hidden"><div data-mount="taxes"></div></section>
+        <section id="view-currencies" class="hidden"><div data-mount="currencies"></div></section>
+        <section id="view-print-templates" class="hidden"><div data-mount="print-templates"></div></section>
 
         <section id="view-salespeople" class="hidden">
           <div class="view-toolbar">
@@ -576,6 +687,7 @@
           <div id="prodListPane">
             <div class="view-toolbar">
               <input type="search" id="adminProdSearch" class="form-control"  placeholder="Search products or SKU" />
+              <button type="button" class="btn btn-secondary" id="importProductsBtn">Import CSV</button>
               <button type="button" class="btn btn-primary" id="openNewProductBtn">+ Add product</button>
             </div>
             <div class="card">
@@ -637,6 +749,16 @@
                 <input type="date" id="repDateTo" class="form-control" aria-label="Report end date" />
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="applyReportFilterBtn">Update reports</button>
+            </div>
+          </div>
+          <div class="card" id="repSalesCard">
+            <div class="card-header"><div><h3 class="card-title">Sales</h3><div class="card-sub">Quotations, invoices and money received, in rupees, for the dates and exhibition above</div></div></div>
+            <div class="card-body">
+              <div class="sa-kpis" id="repSalesKpis"></div>
+              <div class="table-wrap"><table class="table table-compact">
+                <thead><tr><th>Salesperson</th><th class="num">Quotes</th><th class="num">Quoted</th><th class="num">Won</th><th class="num">Win rate</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
+                <tbody id="repSalesBySpBody"></tbody></table></div>
+              <div class="rep-reasons" id="repRejectReasons"></div>
             </div>
           </div>
 
@@ -744,8 +866,12 @@
     </div>
   </div>
 
+  <script src="/js/unsaved.js" defer></script>
+  <script src="/js/dropdown.js" defer></script>
   <script src="/js/icons.js" defer></script>
   <script src="/js/documents.js" defer></script>
+  <script src="/js/sales-admin.js" defer></script>
+  <script src="/js/inbox.js" defer></script>
   <script src="/js/admin.js" defer></script>
 </body>
 </html>

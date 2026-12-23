@@ -1,14 +1,16 @@
-# Connecting a Meta WhatsApp account to LISCO and Chatwoot
+# Connecting WhatsApp and email to LISCO
 
-LISCO never talks to WhatsApp directly. The chain is:
+LISCO talks to WhatsApp and to your company mailbox directly. Every chat and email with a visitor appears in **Conversations** in the admin page and in **Chats** in the phone app.
 
 ```
-LISCO  ──►  Chatwoot (WhatsApp inbox)  ──►  Meta WhatsApp Cloud API  ──►  visitor's phone
+LISCO  ──►  Meta WhatsApp Cloud API  ──►  visitor's phone
   ▲                    │
-  └── status updates ──┘   (sent, delivered, read, failed, replies)
-```
+  └──── webhook ───────┘   (replies, sent, delivered, read, failed)
 
-You need one Meta account set up as below, one WhatsApp inbox in Chatwoot that uses it, and that inbox chosen in LISCO.
+LISCO  ──SMTP──►  company mailbox  ──►  visitor's inbox
+  ▲                                        │
+  └──IMAP (checks every minute)◄── reply ──┘
+```
 
 ---
 
@@ -49,34 +51,61 @@ It creates the four templates LISCO uses, subscribes your app to the WhatsApp ac
 | Template | Used for | Variables |
 |---|---|---|
 | `exhibition_visitor_welcome` | Welcome message after a visitor is captured | {{1}} visitor, {{2}} your company, {{3}} exhibition |
-| `exhibition_catalog_followup` | Follow-up (sent from Chatwoot) | same |
+| `exhibition_catalog_followup` | Follow-up, sent from a conversation | same |
 | `quotation_document` | Quotation PDF | {{1}} visitor, {{2}} quotation number, {{3}} your company; PDF header |
 | `proforma_invoice_document` | Proforma invoice PDF | {{1}} visitor, {{2}} invoice number, {{3}} your company; PDF header |
 
 Meta reviews each one, usually within minutes to a few hours. Templates stay *Pending* while the business profile is incomplete.
 
-## 4. Connect the number to Chatwoot
+## 4. Connect the number to LISCO
 
-1. Chatwoot → **Settings → Inboxes → Add inbox → WhatsApp → WhatsApp Cloud**.
-2. Enter the phone number (with +country code), **Phone number ID**, **Business Account ID**, the **System User token** as API key, and the **App secret**.
-3. Chatwoot then shows a **Webhook URL** and **Verify token** for the inbox.
-4. Meta for Developers → your app → **WhatsApp → Configuration → Webhook** → paste both → **Verify and save** → under *Webhook fields* subscribe to **messages**.
+1. In LISCO's `.env`:
 
-The webhook URL must be HTTPS and reachable from the internet, so Chatwoot needs a public address (your domain, or a tunnel while testing). A quick Cloudflare tunnel changes address every restart; update the callback URL in Meta when it does.
+   ```
+   WHATSAPP_PHONE_NUMBER_ID=<Phone number ID>
+   WHATSAPP_ACCESS_TOKEN=<System User token>
+   WHATSAPP_WABA_ID=<WhatsApp Business Account ID>
+   WHATSAPP_APP_SECRET=<App secret>
+   WHATSAPP_VERIFY_TOKEN=<any secret you choose>
+   PUBLIC_BASE_URL=<LISCO's public HTTPS address, no trailing slash>
+   ```
 
-If Chatwoot shows no delivery updates although messages send, the **App secret** in the inbox is wrong: Chatwoot rejects Meta's signed updates (HTTP 401 in Chatwoot's log). Copy it again from App settings → Basic.
+   Restart LISCO after changing `.env`.
+2. Meta for Developers → your app → **WhatsApp → Configuration → Webhook → Edit**:
+   - **Callback URL:** `<PUBLIC_BASE_URL>/api/whatsapp/webhook`
+   - **Verify token:** the same value as `WHATSAPP_VERIFY_TOKEN`
+   - **Verify and save**, then under *Webhook fields* subscribe to **messages**, **account_update** and **message_template_status_update**.
+3. LISCO admin → **Conversations → Channel settings** shows the number, its quality, whether Meta lets it send, and the exact webhook URL. Click **Refresh templates from Meta**.
 
-## 5. Point LISCO at the inbox
+The webhook URL must be HTTPS and reachable from the internet (your domain, or a tunnel while testing). A quick Cloudflare tunnel changes address every restart; update the callback URL in Meta when it does.
 
-1. LISCO admin → **Integrations** → choose the new WhatsApp inbox → Save. Every salesperson is added to that inbox automatically.
-2. LISCO admin → **Billing**: company name, GSTIN, state, address and bank details for quotations and proforma invoices. The template names there should match step 3.
-3. In LISCO's `.env`, set `PUBLIC_BASE_URL` to LISCO's public HTTPS address. WhatsApp downloads quotation and proforma PDFs from it. Restart LISCO after changing `.env`.
+If messages send but never show *Delivered*, the **App secret** is wrong: LISCO rejects Meta's signed updates (HTTP 401). Copy it again from App settings → Basic.
+
+## 5. Connect the company mailbox
+
+One shared mailbox (for example sales@yourcompany.com) sends welcome emails, replies and quotations, and LISCO reads the replies from it.
+
+```
+EMAIL_SMTP_HOST=smtp.gmail.com
+EMAIL_SMTP_PORT=465
+EMAIL_IMAP_HOST=imap.gmail.com
+EMAIL_IMAP_PORT=993
+EMAIL_USER=sales@yourcompany.com
+EMAIL_PASSWORD=<app password>
+EMAIL_FROM_NAME=Your Company
+```
+
+For Gmail or Google Workspace, turn on 2-step verification and create an **app password** (myaccount.google.com → Security → App passwords). Zoho and Outlook work the same way with their own host names.
+
+LISCO admin → **Conversations → Channel settings → Send test email**. Replies to it should appear under **Conversations → Email** within a minute. LISCO only imports mail that arrives after it first connects, never the mailbox's older mail.
+
+Also fill in LISCO admin → **Billing** (company, GSTIN, state, address, bank) for quotations and proforma invoices.
 
 ## 6. Test
 
-1. Phone app → capture a visitor with **your own number** and WhatsApp consent ticked → the welcome message should arrive within seconds.
-2. Reply to it from your phone → the reply appears in Chatwoot (and in LISCO admin → Inbox).
-3. Open the visitor → **Quotes & invoices → + Quotation → Save & send on WhatsApp** → the PDF arrives in the same chat.
+1. Phone app → capture a visitor with **your own number and email** and consent ticked → the WhatsApp welcome and the welcome email should arrive within seconds.
+2. Reply to both → the replies appear in the phone app's **Chats** and in LISCO admin → **Conversations**, assigned to the salesperson who captured the visitor.
+3. Open the visitor → **Quotes & invoices → + Quotation → Save & send on WhatsApp** (or **Save & email**) → the PDF arrives in the same conversation.
 
 | What you see | Meaning | Fix |
 |---|---|---|
@@ -84,7 +113,7 @@ If Chatwoot shows no delivery updates although messages send, the **App secret**
 | *Recipient phone number not in allowed list* (131030) | Test number, recipient not added | API Setup → To → add and verify the number |
 | *Business Account locked* (131031) | Meta restricted the account | Business verification, or Request review in Business Support Home |
 | *Business has not passed business verification* (141010) | Account is limited | Complete verification |
-| Message shows *Sent* but never *Delivered* | Updates are not reaching Chatwoot | Check the webhook URL, the `messages` field, and the App secret |
+| Message shows *Sent* but never *Delivered* | Updates are not reaching LISCO | Check the webhook URL, the `messages` field, and the App secret |
 | *LISCO has no public address* | `PUBLIC_BASE_URL` empty | Set it, or send the PDF after the visitor has messaged you (24-hour window) |
 
 Inside WhatsApp's 24-hour window (the visitor messaged you in the last day) LISCO sends the PDF as a normal attachment, so no template or public address is needed.

@@ -75,8 +75,9 @@ test('L25: Unauthenticated requests to protected routes return 401', async () =>
     ['POST', '/api/enquiries'],
     ['GET', '/api/salespeople'],
     ['GET', '/api/reports/dashboard'],
-    ['GET', '/api/chatwoot/sso'],
-    ['GET', '/api/chatwoot/status'],
+    ['GET', '/api/inbox/conversations'],
+    ['GET', '/api/inbox/stream'],
+    ['GET', '/api/channels/status'],
   ];
   for (const [method, ep] of endpoints) {
     const r = await fetch(`${baseUrl}${ep}`, { method });
@@ -118,10 +119,12 @@ test('L30: Login succeeds for Admin & Salespeople and enforces RBAC on Admin end
     ['POST', '/api/products'],
     ['POST', '/api/categories'],
     ['POST', '/api/exhibitions'],
-    ['GET', '/api/chatwoot/status'],
-    ['POST', '/api/chatwoot/connect'],
-    ['PUT', '/api/chatwoot/settings'],
-    ['POST', '/api/chatwoot/enquiries/sync-all'],
+    ['GET', '/api/channels/status'],
+    ['PUT', '/api/channels/settings'],
+    ['POST', '/api/channels/email/test'],
+    ['POST', '/api/channels/email-templates'],
+    ['POST', '/api/inbox/canned'],
+    ['GET', '/api/inbox/team'],
     ['GET', '/api/reports/dashboard'],
     ['GET', '/api/reports/analytics'],
     ['GET', '/api/enquiries/export/excel'],
@@ -337,7 +340,7 @@ test('L60: SQL injection payloads do not bypass search & Excel export neutralize
   assert.equal(injRes.status, 201);
   const injData = await injRes.json();
   assert.equal(injData.whatsapp, undefined);
-  assert.ok(injData.chatwoot, 'Chatwoot sync state is returned');
+  assert.ok(injData.welcome, 'Welcome state is returned');
 
   // Parse exported Excel workbook and verify cell neutralization
   const excelRes = await fetch(`${baseUrl}/api/enquiries/export/excel`, {
@@ -377,13 +380,15 @@ test('L80: Card Parser handles MECARD, JSON, and messy OCR text', () => {
   assert.equal(jsonCard.designation, 'Sales Manager');
 });
 
-test('L100: Chatwoot webhook rejects unsigned calls, and multi-sheet Analytics Excel export', async () => {
-  const webhookRes = await fetch(`${baseUrl}/api/chatwoot/webhook`, {
+test('L100: WhatsApp webhook rejects unsigned calls and bad verify tokens, and multi-sheet Analytics Excel export', async () => {
+  const webhookRes = await fetch(`${baseUrl}/api/whatsapp/webhook`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ event: 'message_updated' }),
+    body: JSON.stringify({ object: 'whatsapp_business_account', entry: [] }),
   });
   assert.equal(webhookRes.status, 401);
+  const verifyRes = await fetch(`${baseUrl}/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=guess&hub.challenge=123`);
+  assert.equal(verifyRes.status, 403);
 
   const analyticsExcel = await fetch(`${baseUrl}/api/reports/export/excel`, {
     headers: { Authorization: `Bearer ${adminToken}` },

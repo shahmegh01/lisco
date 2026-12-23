@@ -391,8 +391,12 @@
   function showLogin() {
     stopCamera();
     state.user = null;
+    if (window.LiscoInbox) window.LiscoInbox.reset();
+    chatsUi.mounted = false;
+    $('notifBtn').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     $('workspaceView').classList.add('hidden');
+    document.documentElement.classList.remove('auth-pending');
     $('bottomNav').classList.add('hidden');
     $('logoutBtn').classList.add('hidden');
     $('headerSub').textContent = 'Salesperson Mobile Portal';
@@ -460,11 +464,13 @@
     $('salespersonNameBadge').textContent = state.user.name;
     $('homeSalespersonMeta').textContent = `${state.user.email || state.user.username} • Role: Salesperson`;
 
+    startChats();
     populateExhibitionSelectors();
     await Promise.all([loadCatalog(), loadMyEnquiries()]);
     restoreDraftIfPresent();
     renderAllProvenanceBadges();
-    switchTab('home');
+    applyAppRoute();
+    document.documentElement.classList.remove('auth-pending');
   }
 
   function populateExhibitionSelectors() {
@@ -602,13 +608,45 @@
     showToast('Signed out');
   });
 
+  // URL routing: each tab has its own address under /app, so refresh and Back stay on it.
+  const TAB_ROUTES = { home: '', capture: 'new', history: 'enquiries', chats: 'chats', notifications: 'notifications' };
+  const ROUTE_TABS = Object.fromEntries(Object.entries(TAB_ROUTES).map(([t, r]) => [r, t]));
+
+  function tabPath(tab, chatId) {
+    return `/app${TAB_ROUTES[tab] ? `/${TAB_ROUTES[tab]}` : ''}${tab === 'chats' && chatId ? `/${chatId}` : ''}`;
+  }
+
+  function setAppUrl(path, mode) {
+    if (!mode || path === window.location.pathname) return;
+    if (mode === 'replace') window.history.replaceState(null, '', path + window.location.hash);
+    else window.history.pushState(null, '', path + window.location.hash);
+  }
+
+  function applyAppRoute() {
+    const parts = window.location.pathname.replace(/^\/(app|sales)\/?/, '').replace(/\/+$/, '').split('/').filter(Boolean);
+    const tab = ROUTE_TABS[parts[0] || ''] || 'home';
+    switchTab(tab, { url: null });
+    const chatId = tab === 'chats' && /^\d+$/.test(parts[1] || '') ? Number(parts[1]) : null;
+    if (tab === 'chats') {
+      if (chatId && Number(window.LiscoInbox.current) !== chatId) window.LiscoInbox.open(chatId);
+      else if (!chatId && window.LiscoInbox.current) window.LiscoInbox.close();
+    }
+  }
+
+  window.addEventListener('popstate', () => { if (state.user) applyAppRoute(); });
+
   // Top-level Navigation Tabs (Home / New Enquiry / My Enquiries)
-  function switchTab(tabName) {
+  function switchTab(tabName, opts = {}) {
+    const url = opts.url === undefined ? 'push' : opts.url;
+    if (url) setAppUrl(tabPath(tabName), url);
     state.activeTab = tabName;
     document.querySelectorAll('.pwa-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
     $('homeScreenPane').classList.toggle('hidden', tabName !== 'home');
     $('captureScreenPane').classList.toggle('hidden', tabName !== 'capture');
     $('historyScreenPane').classList.toggle('hidden', tabName !== 'history');
+    $('chatsScreenPane').classList.toggle('hidden', tabName !== 'chats');
+    $('notifScreenPane').classList.toggle('hidden', tabName !== 'notifications');
+    document.body.classList.toggle('app-chats-active', tabName === 'chats');
 
     if (tabName !== 'capture') {
       stopCamera();
@@ -623,13 +661,15 @@
       renderMyEnquiriesList();
       if (!inFlightMyEnquiries) loadMyEnquiries();
     }
+    if (tabName === 'chats') mountChats();
+    if (tabName === 'notifications') loadAppNotifications();
     window.scrollTo(0, 0);
   }
 
   document.querySelectorAll('.pwa-nav-btn[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
-  $('navChatsBtn').addEventListener('click', () => openChats());
+  $('notifBtn').addEventListener('click', () => switchTab('notifications'));
 
   $('startNewEnquiryBtn').addEventListener('click', () => {
     const ex = getSelectedExhibition();
@@ -1574,7 +1614,8 @@
       $('createdEnquiryCode').textContent = res.enquiry.enquiry_code;
       $('createdEnquiryMeta').textContent = `Exhibition: ${res.enquiry.exhibition_name} • Captured by ${res.enquiry.salesperson_name}`;
 
-      renderChatwootResult(res.enquiry, res.chatwoot || res.enquiry.chatwoot);
+      renderWelcomeResult(res.enquiry, res.welcome || res.enquiry.welcome);
+      watchWelcome(res.enquiry.id);
 
       await loadMyEnquiries();
       goToStep(7);
@@ -1636,80 +1677,141 @@
             <div class="clamp-2" style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
             <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.created_at || '')}</div>
           </div>
-          ${cwBadge(cwStatusOf(e))}
+          ${welcomeBadges(e)}
         </div>
       `)
       .join('');
   }
 
-  // Chatwoot sync status of an enquiry: label and badge colour.
-  const CW_STATUS = {
-    welcome_sent: ['Welcome sent', 'badge-green'],
-    contact_synced: ['In Chatwoot', 'badge-green'],
-    welcome_failed: ['Welcome failed', 'badge-soft-red'],
-    failed: ['Not synced', 'badge-soft-red'],
-    pending: ['Adding', 'badge-amber'],
-    not_connected: ['Chatwoot off', 'badge-gray'],
-    not_synced: ['Not synced', 'badge-gray'],
-  };
-  function cwStatusOf(e) {
-    return String(e?.chatwoot?.status || e?.chatwoot_status || 'not_synced');
-  }
-  function cwBadge(status) {
-    const [label, cls] = CW_STATUS[status] || [status, 'badge-gray'];
-    return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
+  // Chats: the built-in WhatsApp + email inbox, showing only this salesperson's visitors.
+  const chatsUi = { mounted: false, bound: false };
+
+  function setBadge(id, n) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = n > 99 ? '99+' : String(n || 0);
+    el.classList.toggle('hidden', !n);
   }
 
-  function renderChatwootResult(enquiry, cw) {
-    const status = cw?.status || 'pending';
-    const [label, cls] = CW_STATUS[status] || [status, 'badge-gray'];
-    const badge = $('cwStatusBadge');
-    badge.textContent = label;
-    badge.className = `badge ${cls}`;
-    const consent = Number(enquiry?.whatsapp_consent ?? 1) === 1;
-    let text;
-    if (status === 'not_connected') text = 'Chatwoot is not connected, so the visitor was saved in LISCO only.';
-    else if (status === 'pending') text = consent
-      ? 'The visitor is being added to Chatwoot. If a welcome template is approved, the WhatsApp welcome is sent and the chat is assigned to you.'
-      : 'The visitor is being added to Chatwoot. No welcome message, because WhatsApp consent was not given.';
-    else if (status === 'welcome_sent') text = 'The WhatsApp welcome was sent. Replies will appear in Chats.';
-    else if (status === 'contact_synced') text = 'The visitor was added to Chatwoot.';
-    else text = cw?.error || 'Chatwoot sync did not finish. An admin can retry it.';
-    $('cwStatusText').textContent = text;
-    const btn = $('cwOpenChatBtn');
-    btn.classList.toggle('hidden', !cw?.conversationUrl);
-    btn.onclick = () => openChats(cw?.conversationUrl);
+  function startChats() {
+    window.LiscoInbox.init({
+      token: () => state.token,
+      toast: (msg, isError) => showToast(msg, isError),
+      user: state.user,
+      onNewDocument: (enquiryId) => window.LiscoDocs.openComposer({ type: 'quotation', enquiryId: Number(enquiryId) }),
+    });
+    if (!chatsUi.bound) {
+      chatsUi.bound = true;
+      window.LiscoInbox.live.on((sum) => {
+        setBadge('navChatsBadge', sum.unread || 0);
+        setBadge('notifBadge', sum.notifications || 0);
+      });
+      window.LiscoInbox.live.onEvent((ev) => {
+        if (ev.type === 'notification' && state.activeTab === 'notifications') loadAppNotifications();
+      });
+    }
+    window.LiscoInbox.live.connect();
+    $('notifBtn').classList.remove('hidden');
   }
 
-  // Opens Chatwoot signed in as this salesperson. A direct conversation link is
-  // followed after sign-in by Chatwoot itself, since the session cookie is then set.
-  async function openChats(targetUrl) {
-    const win = window.open('about:blank', '_blank');
+  function mountChats() {
+    if (chatsUi.mounted) return;
+    window.LiscoInbox.mount($('chatsMount'), {
+      mode: 'app', onOpenFromNotification: openChat,
+      onCurrentChange: (id) => { if (state.activeTab === 'chats') setAppUrl(tabPath('chats', id), id ? 'push' : 'replace'); },
+    });
+    chatsUi.mounted = true;
+  }
+
+  function openChat(id) {
+    $('spDetailModalBackdrop').classList.remove('open');
+    switchTab('chats');
+    window.LiscoInbox.open(Number(id));
+  }
+
+  function loadAppNotifications() {
+    return window.LiscoInbox.renderNotifications($('notifMount'), { onOpen: openChat });
+  }
+
+  async function openEnquiryChat(enquiryId, channel) {
     try {
-      const link = await api('/api/chatwoot/sso');
-      if (!link?.url) throw new Error('Chatwoot did not return a sign-in link.');
-      if (win) {
-        win.location.href = link.url;
-        if (targetUrl) setTimeout(() => { try { win.location.href = targetUrl; } catch { /* cross-origin after sign-in */ } }, 2500);
-      } else {
-        window.location.href = link.url;
-      }
+      openChat(await window.LiscoInbox.conversationForEnquiry(Number(enquiryId), channel));
     } catch (err) {
-      if (win) win.close();
       showToast(err.message, true);
     }
+  }
+
+  // Welcome status of an enquiry on WhatsApp and email.
+  const WELCOME_LABEL = {
+    sent: ['sent', 'badge-green'], delivered: ['delivered', 'badge-green'], read: ['read', 'badge-green'],
+    failed: ['failed', 'badge-soft-red'], pending: ['sending', 'badge-amber'],
+  };
+  function welcomeOf(e) {
+    return e?.welcome || { whatsapp: { status: e?.wa_status }, email: { status: e?.email_status } };
+  }
+  function welcomeBadge(short, st) {
+    const [label, cls] = WELCOME_LABEL[st?.status] || ['not sent', 'badge-gray'];
+    return `<span class="badge ${cls}" style="white-space:nowrap;">${short} ${label}</span>`;
+  }
+  function welcomeBadges(e) {
+    const w = welcomeOf(e);
+    return `<div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex-shrink:0;">${welcomeBadge('WA', w.whatsapp)}${e?.email ? welcomeBadge('Email', w.email) : ''}</div>`;
+  }
+  function welcomeGroup(e) {
+    const w = welcomeOf(e);
+    const st = [w.whatsapp?.status, e?.email ? w.email?.status : null].filter(Boolean);
+    if (st.includes('failed')) return 'failed';
+    if (st.some((x) => ['sent', 'delivered', 'read'].includes(x))) return 'sent';
+    return 'waiting';
+  }
+
+  function welcomeLine(channel, label, contact, st, consent) {
+    const status = st?.status || 'not_sent';
+    let text;
+    if (!contact) text = `No ${channel === 'email' ? 'email address' : 'number'}, so nothing was sent.`;
+    else if (status === 'pending') text = consent ? 'Sending…' : 'Not sent: no consent.';
+    else if (['sent', 'delivered', 'read'].includes(status)) text = `Sent to ${contact}. Replies appear in Chats.`;
+    else text = st?.error || 'Not sent.';
+    const [badgeLabel, cls] = WELCOME_LABEL[status] || ['not sent', 'badge-gray'];
+    return `
+      <div style="display:flex; justify-content:space-between; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid var(--border-subtle);">
+        <div style="min-width:0;">
+          <div style="font-size:13px; font-weight:600;">${label} <span class="badge ${cls}">${badgeLabel}</span></div>
+          <div style="font-size:12px; color:${status === 'failed' ? '#B42318' : 'var(--text-muted)'}; overflow-wrap:anywhere;">${escapeHtml(text)}</div>
+        </div>
+        ${contact ? `<button type="button" class="btn btn-secondary btn-sm welcome-chat-btn" data-channel="${channel}">Open chat</button>` : ''}
+      </div>`;
+  }
+
+  function renderWelcomeResult(enquiry, w) {
+    w = w || welcomeOf(enquiry);
+    const consent = Number(enquiry?.whatsapp_consent ?? 1) === 1;
+    const box = $('welcomeResult');
+    box.innerHTML = welcomeLine('whatsapp', 'WhatsApp', enquiry.whatsapp_number || enquiry.mobile, w.whatsapp, consent)
+      + welcomeLine('email', 'Email', enquiry.email, w.email, consent);
+    box.querySelectorAll('.welcome-chat-btn').forEach((b) => b.addEventListener('click', () => openEnquiryChat(enquiry.id, b.dataset.channel)));
+  }
+
+  // The welcome goes out in the background; check back so the card shows the result.
+  function watchWelcome(enquiryId) {
+    [2500, 7000, 15000].forEach((ms) => setTimeout(async () => {
+      if ($('stepSuccessPane').classList.contains('hidden')) return;
+      try {
+        const res = await api(`/api/enquiries/${enquiryId}`);
+        if (res.enquiry) renderWelcomeResult(res.enquiry, res.enquiry.welcome);
+      } catch { /* offline: keep what we have */ }
+    }, ms));
   }
 
   function renderMyEnquiriesList() {
     const q = $('historySearchInput').value.trim().toLowerCase();
     const exId = $('historyExhibitionFilter').value;
-    const cwFilter = $('historyCwFilter').value;
-    const cwAllowed = cwFilter ? cwFilter.split(',') : null;
+    const welcomeFilter = $('historyWelcomeFilter').value;
     const todayStr = new Date().toISOString().slice(0, 10);
 
     const filtered = state.myEnquiries.filter((e) => {
       if (exId && String(e.exhibition_id) !== String(exId)) return false;
-      if (cwAllowed && !cwAllowed.includes(cwStatusOf(e))) return false;
+      if (welcomeFilter && welcomeGroup(e) !== welcomeFilter) return false;
       if (state.historyTodayOnly && !(e.created_at || '').startsWith(todayStr)) return false;
       if (q) {
         const hay = `${e.enquiry_code} ${e.company_name} ${e.contact_name} ${e.mobile} ${e.email}`.toLowerCase();
@@ -1737,7 +1839,7 @@
             <span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span>
             <div style="display:flex; gap:6px; align-items:center;">
               <span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span>
-              ${cwBadge(cwStatusOf(e))}
+              ${welcomeBadges(e)}
             </div>
           </div>
           <div class="clamp-2" style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
@@ -1795,8 +1897,9 @@
       </div>
       <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Chats</div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        ${cwBadge(cwStatusOf(en))}
-        ${en.chatwoot?.error ? `<span style="font-size:12px; color:var(--text-muted);">${escapeHtml(en.chatwoot.error)}</span>` : ''}
+        ${welcomeBadges(en)}
+        <button type="button" class="btn btn-secondary btn-sm sp-chat-btn" data-channel="whatsapp">WhatsApp chat</button>
+        ${en.email ? '<button type="button" class="btn btn-secondary btn-sm sp-chat-btn" data-channel="email">Email</button>' : ''}
       </div>
     `;
   }
@@ -1813,6 +1916,7 @@
       <div id="spDocsPanel"></div>`;
     body.querySelector('#editMyEnqBtn').addEventListener('click', () => renderMyEnquiryEditForm(en));
     body.querySelector('#editMyEnqProductsBtn').addEventListener('click', () => renderMyEnquiryProductsForm(en));
+    body.querySelectorAll('.sp-chat-btn').forEach((b) => b.addEventListener('click', () => openEnquiryChat(en.id, b.dataset.channel)));
     window.LiscoDocs.renderEnquiryPanel(body.querySelector('#spDocsPanel'), Number(en.id));
   }
 
@@ -1832,7 +1936,7 @@
           </div>`).join('')}
         <div style="display:flex; gap:8px; margin-top:4px;">
           <button type="submit" class="btn btn-primary" id="saveEnqEditsBtn">Save changes</button>
-          <button type="button" class="btn btn-secondary" id="cancelEnqEditsBtn">Cancel</button>
+          <button type="button" class="btn btn-secondary" id="cancelEnqEditsBtn" data-guard-close>Cancel</button>
         </div>
       </form>`;
     $('cancelEnqEditsBtn').addEventListener('click', () => renderMyEnquiryDetail(en));
@@ -1926,7 +2030,7 @@
         <div class="prod-total" id="repProdTotal"></div>
         <div style="display:flex; gap:8px; margin-top:10px;">
           <button type="submit" class="btn btn-primary" id="saveRepProdBtn">Save products</button>
-          <button type="button" class="btn btn-secondary" id="cancelRepProdBtn">Cancel</button>
+          <button type="button" class="btn btn-secondary" id="cancelRepProdBtn" data-guard-close>Cancel</button>
         </div>
       </form>`;
   }
@@ -2082,7 +2186,7 @@
   });
 
   $('historySearchInput').addEventListener('input', renderMyEnquiriesList);
-  ['historyExhibitionFilter', 'historyCwFilter'].forEach((id) => {
+  ['historyExhibitionFilter', 'historyWelcomeFilter'].forEach((id) => {
     $(id).addEventListener('change', renderMyEnquiriesList);
   });
 
@@ -2095,7 +2199,7 @@
   $('historyClearFiltersBtn').addEventListener('click', () => {
     $('historySearchInput').value = '';
     $('historyExhibitionFilter').value = '';
-    $('historyCwFilter').value = '';
+    $('historyWelcomeFilter').value = '';
     state.historyTodayOnly = false;
     $('historyTodayChip').classList.remove('active');
     renderMyEnquiriesList();

@@ -169,7 +169,7 @@ test('Admin can create category, product, salesperson, and deactivate salesperso
   assert.equal(blockedLogin.status, 403);
 });
 
-test('Salesperson submits enquiry -> queues Chatwoot sync -> Admin filters & exports Excel', async () => {
+test('Salesperson submits enquiry -> queues welcome messages -> Admin filters & exports Excel', async () => {
   const prodListRes = await fetch(`${baseUrl}/api/products?activeOnly=true`, {
     headers: { Authorization: `Bearer ${salesToken}` },
   });
@@ -200,7 +200,9 @@ test('Salesperson submits enquiry -> queues Chatwoot sync -> Admin filters & exp
   const created = await enqRes.json();
   assert.match(created.enquiry.enquiry_code, /^ENQ-\d{4}-\d+$/);
   assert.equal(created.whatsapp, undefined, 'LISCO no longer sends WhatsApp itself');
-  assert.equal(typeof created.chatwoot.status, 'string');
+  assert.equal(created.chatwoot, undefined, 'Chatwoot is gone');
+  assert.equal(typeof created.welcome.whatsapp.status, 'string');
+  assert.equal(typeof created.welcome.email.status, 'string');
 
   // Verify dashboard & reports reflect new enquiry
   const dashRes = await fetch(`${baseUrl}/api/reports/dashboard`, {

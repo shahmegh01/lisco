@@ -5,7 +5,6 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { EMAIL_FORMAT_RE, InputError, text, textOr, passwordProblem, isUniqueViolation } = require('../utils/validate');
 
-const { queueUserSync } = require('../utils/chatwoot');
 
 const router = express.Router();
 const USERNAME_RE = /^[a-z0-9._-]{3,60}$/;
@@ -194,7 +193,6 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
       'SELECT id, name, email, username, phone, role, is_active, assigned_exhibition_id, created_at FROM users WHERE id = ?',
       [userId]
     );
-    queueUserSync(created.id);
     res.status(201).json({ salesperson: created });
   } catch (err) {
     if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
@@ -277,7 +275,6 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
       'SELECT id, name, email, username, phone, role, is_active, assigned_exhibition_id, last_login_at, created_at FROM users WHERE id = ?',
       [id]
     );
-    queueUserSync(updated.id);
     res.json({ salesperson: updated });
   } catch (err) {
     if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
@@ -294,6 +291,10 @@ router.patch('/:id/toggle', requireAuth, requireAdmin, async (req, res) => {
 
     const nextState = existing.is_active ? 0 : 1;
     await db.run('UPDATE users SET is_active = ? WHERE id = ?', [nextState, id]);
+    if (!nextState) {
+      // Their conversations move to Unassigned, where admins see and hand them on.
+      await db.run('UPDATE conversations SET assignee_id = NULL WHERE assignee_id = ?', [id]);
+    }
     await logActivity({
       actorUserId: req.user.id,
       entityType: 'user',
@@ -301,7 +302,6 @@ router.patch('/:id/toggle', requireAuth, requireAdmin, async (req, res) => {
       action: nextState ? 'salesperson.activate' : 'salesperson.deactivate',
       ipAddress: req.ip || '',
     });
-    queueUserSync(id);
     res.json({ id, is_active: nextState });
   } catch (err) {
     res.status(400).json({ error: err.message });

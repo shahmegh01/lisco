@@ -87,7 +87,7 @@ test('QA-2: every filter control has an accessible name and sort controls are 24
 
     const unnamed = [];
     const ids = [
-      'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterCwStatus',
+      'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome',
       'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo', 'enqPageSizeSelect',
       'repExhibitionFilter', 'repDateFrom', 'repDateTo',
     ];

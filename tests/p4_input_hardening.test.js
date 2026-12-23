@@ -46,25 +46,44 @@ test('enquiry create: oversized and non-text fields are rejected with 400', asyn
 
 test('unauthenticated and rep access to admin endpoints is blocked', async () => {
   assert.equal((await fetch(base + '/api/enquiries')).status, 401);
-  for (const u of ['/api/salespeople', '/api/reports/dashboard', '/api/enquiries/export/csv', '/api/chatwoot/status']) {
+  for (const u of ['/api/salespeople', '/api/reports/dashboard', '/api/enquiries/export/csv', '/api/channels/status', '/api/channels/email-templates', '/api/inbox/team']) {
     assert.equal((await fetch(base + u, { headers: { authorization: `Bearer ${repToken}` } })).status, 403, u);
   }
 });
 
-test('chatwoot settings reject unknown template fields, bad inbox ids and over-long values', async () => {
+test('channel settings and email templates reject bad values', async () => {
   const adminToken = (await (await post('/api/auth/login', { username: 'admin', password: 'admin123' })).json()).token;
-  const put = (body) => fetch(base + '/api/chatwoot/settings', {
-    method: 'PUT',
+  const send = (method, url, body) => fetch(base + url, {
+    method,
     headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    body: method === 'GET' ? undefined : JSON.stringify(body),
   });
-  assert.equal((await put({ params: ['customer_name', 'password_hash'] })).status, 400);
-  assert.equal((await put({ params: 'customer_name' })).status, 400);
-  assert.equal((await put({ inboxId: -3 })).status, 400);
-  assert.equal((await put({ inboxId: 'abc' })).status, 400);
-  assert.equal((await put({ autoSend: 'maybe' })).status, 400);
+  const put = (body) => send('PUT', '/api/channels/settings', body);
   assert.equal((await put({ companyName: 'Z'.repeat(121) })).status, 400);
-  const ok = await put({ params: ['customer_name', 'company_name', 'exhibition_name'], autoSend: false });
+  assert.equal((await put({ companyName: '' })).status, 400);
+  const ok = await put({ companyName: 'LISCO Test Co' });
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).welcome.autoSend, false);
+  assert.equal((await ok.json()).autoSend, undefined, 'no company-wide welcome switch any more');
+
+  // The welcome on/off lives on each exhibition and only accepts on or off.
+  assert.equal((await send('PUT', '/api/exhibitions/1', { wa_welcome_enabled: 'maybe' })).status, 400);
+  assert.equal((await send('PUT', '/api/exhibitions/1', { email_welcome_enabled: 3 })).status, 400);
+  assert.equal((await send('PUT', '/api/exhibitions/1', { wa_welcome_enabled: false, email_welcome_enabled: true })).status, 200);
+  const ex1 = (await (await send('GET', '/api/exhibitions')).json()).exhibitions.find((e) => e.id === 1);
+  assert.equal(Number(ex1.wa_welcome_enabled), 0);
+  assert.equal(Number(ex1.email_welcome_enabled), 1);
+  assert.equal((await send('PUT', '/api/exhibitions/1', { wa_welcome_enabled: true })).status, 200);
+
+  // Email templates: unknown {{fields}} (which could leak other columns) and over-long text are refused.
+  assert.equal((await send('POST', '/api/channels/email-templates', { label: 'X', subject: 'Hi {{password_hash}}', body: 'Body' })).status, 400);
+  assert.equal((await send('POST', '/api/channels/email-templates', { label: 'X', subject: 'Hi', body: 'b'.repeat(8001) })).status, 400);
+  assert.equal((await send('POST', '/api/channels/email-templates', { label: '', subject: 'Hi', body: 'Body' })).status, 400);
+  const created = await send('POST', '/api/channels/email-templates', { label: 'Expo', subject: 'Hi {{customer_name}}', body: 'Thanks for visiting {{exhibition_name}}' });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.equal((await send('DELETE', `/api/channels/email-templates/${id}`)).status, 200);
+
+  // Saved replies and labels: odd short codes and colours are refused.
+  assert.equal((await send('POST', '/api/inbox/canned', { shortCode: 'two words', content: 'x' })).status, 400);
+  assert.equal((await send('POST', '/api/inbox/labels', { name: 'vip', color: 'red' })).status, 400);
 });

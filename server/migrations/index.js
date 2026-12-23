@@ -5,8 +5,12 @@ const migration004 = require('./004_p2_whatsapp_regeneration');
 const migration005 = require('./005_chatwoot');
 const migration006 = require('./006_sales_documents');
 const migration007 = require('./007_welcome_templates');
+const migration008 = require('./008_native_inbox');
+const migration009 = require('./009_exhibition_welcome_switch');
+const migration010 = require('./010_sales_suite');
+const migration011 = require('./011_branches_banks');
 
-const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007];
+const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011];
 
 async function runMigrations(ctx) {
   const isMysql = ctx.dbClient === 'mysql';

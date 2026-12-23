@@ -166,6 +166,9 @@ test('UI REP10: a rep can correct their own enquiry from the phone app', async (
   await page.waitForSelector('#editEnqForm');
   await page.fill('#ed_company_name', 'Should Not Persist');
   await page.click('#cancelEnqEditsBtn');
+  // Throwing away typed changes asks first; Leave discards them.
+  await page.waitForSelector('.unsaved-card');
+  await page.click('.unsaved-card [data-leave]');
   await page.waitForFunction(() => /Typo Metalworks Pvt Ltd/.test(document.querySelector('#spDetailModalBody')?.textContent || ''));
   const afterCancel = await (await fetch(`${baseUrl}/api/enquiries/${enquiryId}`, { headers: { Authorization: `Bearer ${token}` } })).json();
   assert.equal(afterCancel.enquiry.company_name, 'Typo Metalworks Pvt Ltd');

@@ -178,14 +178,22 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   assert.match(await page.textContent('#summaryProvenanceBadge'), /1 Verified/);
   await page.click('#submitEnquiryBtn');
 
-  // Success Confirmation & Chatwoot status (not connected in tests, so never "sent")
+  // Success confirmation & welcome status (no channels set up in tests, so never "sent")
   await page.waitForSelector('#stepSuccessPane:not(.hidden)');
   const enqCode = await page.textContent('#createdEnquiryCode');
   assert.match(enqCode, /^ENQ-\d{4}-\d+$/);
-  assert.match(await page.textContent('#cwStatusBadge'), /Adding|Chatwoot off/);
-  assert.ok((await page.textContent('#cwStatusText')).trim().length > 0);
-  assert.equal(await page.locator('#cwOpenChatBtn.hidden').count(), 1, 'No chat link before a conversation exists');
+  const welcomeText = await page.textContent('#welcomeResult');
+  assert.match(welcomeText, /WhatsApp/);
+  assert.doesNotMatch(welcomeText, /\bsent to\b/i, 'Never claims a welcome went out');
   assert.ok(await page.isVisible('#navChatsBtn'), 'Chats button in the bottom navigation');
+  // Chats opens the built-in inbox, showing only this salesperson's conversations
+  await page.click('#navChatsBtn');
+  await page.waitForSelector('#chatsScreenPane:not(.hidden) .lx-list');
+  assert.equal(await page.locator('#chatsMount .lx-tab').count(), 0, 'Salespeople get no Mine/Unassigned/All tabs');
+  await page.click('.pwa-nav-btn[data-tab="history"]');
+  await page.waitForSelector('#historyScreenPane:not(.hidden)');
+  await page.click('.pwa-nav-btn[data-tab="capture"]');
+  await page.waitForSelector('#stepSuccessPane:not(.hidden)');
 
   // Screen 7: My Enquiries Search + Detail Modal
   await page.click('#viewMyEnquiriesAfterBtn');
@@ -230,8 +238,8 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.ok(totalEnq >= 8);
   assert.ok(await page.isVisible('#qaAddSalespersonBtn'));
   assert.ok(await page.isVisible('#autoSyncToggleBtn'));
-  assert.ok(await page.isVisible('#kpiCardCwFailed'));
-  assert.ok(await page.isVisible('#kpiCardCwSynced'));
+  assert.ok(await page.isVisible('#kpiCardWelcomeFailed'));
+  assert.ok(await page.isVisible('#kpiCardConversations'));
 
   // The redesigned sidebar is light, with the Conversations group
   const sidebarBg = await page.locator('#adminSidebar').evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -290,16 +298,38 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.match(await page.textContent('#categoriesTableBody'), /Industrial Automation/);
   await page.click('[data-prodtab="list"]');
 
-  // 6. Chatwoot: Integrations page and the Inbox (not connected in tests)
+  // 6. Sidebar groups: Conversations (open by default) and Settings (closed until opened)
+  assert.equal(await page.locator('#navConvGroup .side-group-toggle').getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('#navSettingsGroup .side-group-toggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.isVisible('.side-link[data-view="integrations"]'), false, 'Settings starts folded');
+  await page.click('#navSettingsGroup .side-group-toggle');
   await page.click('.side-link[data-view="integrations"]');
   await page.waitForSelector('#view-integrations:not(.hidden)');
-  await page.waitForFunction(() => (document.querySelector('#cwStatusBadge')?.textContent || '').trim().length > 0);
-  assert.ok(await page.isVisible('#cwConnectBtn'));
-  assert.ok(await page.isVisible('#cwSettingsForm'));
-  await page.click('.side-link[data-view="inbox"]');
-  await page.waitForSelector('#view-inbox:not(.hidden)');
-  await page.waitForSelector('#inboxEmpty:not(.hidden)');
-  assert.match(await page.textContent('#inboxEmpty'), /Chatwoot/);
+  assert.equal(new URL(page.url()).pathname, '/admin/settings/channels');
+  await page.waitForFunction(() => (document.querySelector('#waStatusBadge')?.textContent || '') === 'Not set up');
+  assert.equal(await page.textContent('#emailStatusBadge'), 'Not set up');
+  assert.ok(await page.isVisible('#channelSettingsForm'));
+  await page.click('.side-link[data-view="inbox"][data-channel="whatsapp"]');
+  await page.waitForSelector('#view-inbox:not(.hidden) .lx-list');
+  assert.equal(await page.textContent('#pageTitle'), 'WhatsApp');
+  assert.equal(await page.locator('#inboxMount .lx-tab').count(), 3, 'Admin gets Mine / Unassigned / All');
+  assert.ok(await page.locator('.side-link[data-view="inbox"][data-channel="whatsapp"].active').count());
+  await page.click('.side-link[data-view="email-templates"]');
+  await page.waitForFunction(() => /Standard welcome email/.test(document.querySelector('#etTableBody').textContent));
+  assert.equal(await page.locator('.side-link[data-view="canned"]').count(), 0, 'Saved replies live in Channels');
+  await page.click('.side-link[data-view="integrations"]');
+  await page.waitForFunction(() => /hot/.test(document.querySelector('#labelTableBody').textContent));
+  assert.ok(await page.isVisible('#savedRepliesSection'));
+  assert.equal(await page.locator('#setWaAutoSend').count(), 0, 'No company-wide welcome switch');
+  assert.equal(await page.locator('.side-link[data-view="notifications"]').count(), 0, 'No Notifications page in the admin');
+  // Collapsing a group hides its links; the open page keeps the group marked
+  await page.click('#navConvGroup .side-group-toggle');
+  assert.equal(await page.isVisible('.side-link[data-view="inbox"][data-channel="email"]'), false);
+  assert.ok(await page.isVisible('.side-link[data-view="integrations"]'), 'Channels sits in Settings, not Conversations');
+  await page.click('#navConvGroup .side-group-toggle');
+  // Old addresses still land on the right page
+  await page.goto(`${baseUrl}/admin/billing`);
+  await page.waitForSelector('#view-billing:not(.hidden)');
   await page.click('.side-link[data-view="dashboard"]');
 
   // 7. Reports & Analytics

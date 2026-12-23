@@ -865,6 +865,7 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
 }
 
 module.exports = {
+  findBrowserExecutable,
   crawlQrUrl,
   extractHtmlCardFields,
   isPrivateIp,

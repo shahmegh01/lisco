@@ -158,9 +158,10 @@ router.get('/products', requireAuth, async (req, res) => {
     const { categoryId, activeOnly } = req.query;
     const search = queryString(req.query.search);
     let sql = `
-      SELECT p.*, c.name AS category_name
+      SELECT p.*, c.name AS category_name, t.name AS tax_name
       FROM products p
       LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN tax_templates t ON t.id = p.tax_template_id
       WHERE 1=1
     `;
     const params = [];
@@ -205,18 +206,41 @@ router.get('/products/:id', requireAuth, async (req, res) => {
   }
 });
 
-// HSN is 4 to 8 digits; GST is a percentage from 0 to 40. Empty values keep the defaults.
-function taxFields(body, existing = {}) {
+// HSN is 4 to 8 digits. The GST comes from a tax rate (Settings > Taxes): either the chosen
+// tax_template_id, or the rate whose GST % matches gst_rate (made if there is none yet).
+async function taxFields(body, existing = {}) {
   const hsnRaw = body?.hsn_code;
   const gstRaw = body?.gst_rate;
+  const taxRaw = body?.tax_template_id;
   const hsn = hsnRaw === undefined ? (existing.hsn_code || '') : text(hsnRaw, 'HSN code', { max: 20 });
   if (hsn && !/^\d{4,8}$/.test(hsn)) return { error: 'HSN code must be 4 to 8 digits' };
-  let gst = existing.gst_rate ?? 18;
-  if (gstRaw !== undefined && gstRaw !== '') {
+  let gst = existing.gst_rate ?? null;
+  let taxId = existing.tax_template_id ?? null;
+  if (taxRaw !== undefined && taxRaw !== '' && taxRaw !== null) {
+    const t = await db.get('SELECT id, gst_rate, is_active FROM tax_templates WHERE id = ?', [Number(taxRaw)]);
+    if (!t || !Number(t.is_active)) return { error: 'Choose a valid tax rate' };
+    taxId = Number(t.id);
+    gst = Number(t.gst_rate);
+  } else if (gstRaw !== undefined && gstRaw !== '') {
     gst = Number(gstRaw);
     if (!Number.isFinite(gst) || gst < 0 || gst > 40) return { error: 'GST % must be between 0 and 40' };
+    gst = Math.round(gst * 100) / 100;
+    const match = await db.get('SELECT id FROM tax_templates WHERE gst_rate = ? AND is_active = 1 ORDER BY is_default DESC, id LIMIT 1', [gst]);
+    if (match) taxId = Number(match.id);
+    else {
+      const r = await db.run('INSERT INTO tax_templates (name, gst_rate, is_active) VALUES (?, ?, 1)', [`GST ${gst}%`, gst]);
+      taxId = Number(r.insertId ?? r.lastInsertRowid ?? r.lastID);
+    }
   }
-  return { hsn, gst: Math.round(Number(gst) * 100) / 100 };
+  if (taxId === null && gst !== null) {
+    const match = await db.get('SELECT id FROM tax_templates WHERE gst_rate = ? ORDER BY is_active DESC, is_default DESC, id LIMIT 1', [Number(gst)]);
+    if (match) taxId = Number(match.id);
+  }
+  if (gst === null || taxId === null) {
+    const def = await db.get('SELECT id, gst_rate FROM tax_templates WHERE is_active = 1 ORDER BY is_default DESC, gst_rate = 18 DESC, id LIMIT 1');
+    if (def) { taxId = taxId ?? Number(def.id); gst = gst ?? Number(def.gst_rate); } else { gst = gst ?? 18; }
+  }
+  return { hsn, gst, taxId };
 }
 
 router.post('/products', requireAuth, requireAdmin, upload.single('image'), checkUploadedImage, async (req, res) => {
@@ -231,7 +255,7 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
       discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
-    const tax = taxFields(req.body);
+    const tax = await taxFields(req.body);
     if (tax.error) {
       discardUpload(req);
       return res.status(400).json({ error: tax.error });
@@ -240,8 +264,8 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
     const uploadedUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || '');
 
     const result = await db.run(
-      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active, hsn_code, gst_rate)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO products (category_id, sku, name, description, unit_price, unit_label, image_url, is_active, hsn_code, gst_rate, tax_template_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         category_id ? Number(category_id) : null,
         finalSku,
@@ -253,6 +277,7 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
         is_active === 'false' || is_active === false || is_active === '0' ? 0 : 1,
         tax.hsn,
         tax.gst,
+        tax.taxId,
       ]
     );
 
@@ -299,7 +324,7 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
     }
 
-    const tax = taxFields(req.body, existing);
+    const tax = await taxFields(req.body, existing);
     if (tax.error) {
       discardUpload(req);
       return res.status(400).json({ error: tax.error });
@@ -316,7 +341,7 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
     const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
     await db.run(
       `UPDATE products
-       SET category_id = ?, sku = ?, name = ?, description = ?, unit_price = ?, unit_label = ?, image_url = ?, is_active = ?, hsn_code = ?, gst_rate = ?, updated_at = ?
+       SET category_id = ?, sku = ?, name = ?, description = ?, unit_price = ?, unit_label = ?, image_url = ?, is_active = ?, hsn_code = ?, gst_rate = ?, tax_template_id = ?, updated_at = ?
        WHERE id = ?`,
       [
         category_id !== undefined ? (category_id ? Number(category_id) : null) : existing.category_id,
@@ -329,6 +354,7 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
         activeFlag,
         tax.hsn,
         tax.gst,
+        tax.taxId,
         nowStr,
         id,
       ]

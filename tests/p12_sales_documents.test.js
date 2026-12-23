@@ -15,7 +15,11 @@ process.env.PUBLIC_BASE_URL = 'https://lisco.example.test';
 const db = require('../server/db');
 const { createApp } = require('../server/index');
 const docs = require('../server/utils/documents');
-const chatwoot = require('../server/utils/chatwoot');
+const config = require('../server/config');
+const inbox = require('../server/utils/inbox');
+const whatsapp = require('../server/utils/whatsapp');
+const email = require('../server/utils/email');
+const { startFakeMeta, useFakeMeta, template } = require('./helpers/fakeMeta');
 
 let server;
 let baseUrl;
@@ -151,7 +155,7 @@ test('P12-5: input is validated', async () => {
     [{ ...base, items: [item({ quantity: 0 })] }, /quantity/],
     [{ ...base, items: [item()], customer: customer({ gstin: 'ABC' }) }, /GSTIN/],
     [{ ...base, items: [item()], customer: { name: '', company: '' } }, /customer name or company/],
-    [{ ...base, type: 'invoice', items: [item()] }, /quotation or proforma/],
+    [{ ...base, type: 'receipt', items: [item()] }, /quotation, proforma invoice, tax invoice or credit note/],
   ];
   for (const [body, re] of cases) {
     const r = await call('POST', '/api/documents', rahulToken, body);
@@ -226,26 +230,86 @@ test('P12-9: the public PDF link works only with the exact token', async () => {
   assert.equal(docs.publicPdfUrl({ public_token: row.public_token, doc_number: row.doc_number }), `https://lisco.example.test/d/${row.public_token}/${row.doc_number}.pdf`);
 });
 
-test('P12-10: sending without Chatwoot fails clearly and is recorded on the document', async () => {
+test('P12-10: sending without WhatsApp set up fails clearly and is recorded on the document', async () => {
   const r = await call('POST', `/api/documents/${quotation.id}/send`, rahulToken);
   assert.equal(r.status, 502);
   const body = await r.json();
-  assert.match(body.error, /Chatwoot is not connected/);
+  assert.match(body.error, /not set up|not found/i);
   assert.equal(body.document.status, 'failed');
   assert.equal((await call('POST', `/api/documents/${quotation.id}/send`, priyaToken)).status, 403);
 });
 
-test('P12-11: WhatsApp delivery updates move the document forward, never back', async () => {
-  await db.run("UPDATE sales_documents SET status = 'sent', chatwoot_message_id = 9901 WHERE id = ?", [quotation.id]);
-  const update = (status, extra = {}) => chatwoot.handleWebhook({ event: 'message_updated', message_type: 'outgoing', id: 9901, status, ...extra });
-  assert.equal((await update('delivered')).status, 'delivered');
-  assert.equal((await update('read')).status, 'read');
-  assert.equal((await update('delivered')).status, 'read');
-  const failed = await update('failed', { content_attributes: { external_error: '(#131031) Business Account locked' } });
-  assert.equal(failed.status, 'failed');
-  const row = await db.get('SELECT status, send_error FROM sales_documents WHERE id = ?', [quotation.id]);
-  assert.equal(row.status, 'failed');
-  assert.match(row.send_error, /131031/);
+test('P12-11: documents go out on WhatsApp (template outside 24h, file inside) and by email; delivery updates move forward, never back', async () => {
+  const fake = await startFakeMeta({
+    templates: [
+      template('quotation_document', 'Dear {{1}}, please find quotation {{2}} from {{3}}.', { documentHeader: true }),
+      template('proforma_invoice_document', 'Dear {{1}}, please find proforma invoice {{2}} from {{3}}.', { documentHeader: true }),
+    ],
+  });
+  const restore = useFakeMeta(config, fake);
+  const savedEmail = { ...config.email };
+  Object.assign(config.email, { transport: 'json', fromAddress: 'sales@lisco.test' });
+  try {
+    await whatsapp.syncTemplates();
+    // Outside the 24-hour window: the approved document template, with the PDF as its header.
+    let r = await call('POST', `/api/documents/${quotation.id}/send`, rahulToken, { channel: 'whatsapp' });
+    let body = await r.json();
+    assert.equal(r.status, 200, body.error);
+    assert.equal(body.send.via, 'template');
+    let sent = fake.sends().at(-1);
+    assert.equal(sent.template.name, 'quotation_document');
+    const header = sent.template.components.find((c) => c.type === 'header');
+    assert.match(header.parameters[0].document.link, /^https:\/\/lisco\.example\.test\/d\/[a-f0-9]{48}\//);
+    assert.equal(body.document.status, 'sent');
+    assert.equal(body.document.sentVia, 'whatsapp');
+
+    // Delivery updates from Meta.
+    const msgId = (await db.get('SELECT message_id FROM sales_documents WHERE id = ?', [quotation.id])).message_id;
+    const wamid = (await db.get('SELECT external_id FROM messages WHERE id = ?', [msgId])).external_id;
+    const update = (status, errors) => whatsapp.handleWebhook({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: { statuses: [{ id: wamid, status, ...(errors ? { errors } : {}) }] } }] }],
+    });
+    const docStatus = async () => (await db.get('SELECT status, send_error FROM sales_documents WHERE id = ?', [quotation.id]));
+    await update('delivered');
+    assert.equal((await docStatus()).status, 'delivered');
+    await update('read');
+    assert.equal((await docStatus()).status, 'read');
+    await update('delivered');
+    assert.equal((await docStatus()).status, 'read');
+    await update('failed', [{ code: 131031, message: 'Business Account locked' }]);
+    const failed = await docStatus();
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.send_error, /131031/);
+
+    // The visitor writes: the window opens and the next document goes as a plain file.
+    const conv = await inbox.conversationForEnquiry(enquiryId, 'whatsapp');
+    await inbox.addMessage({ conversationId: conv.id, direction: 'in', body: 'Please send the price', externalId: 'wamid.IN1', status: 'received' });
+    r = await call('POST', `/api/documents/${quotation.id}/send`, rahulToken, { channel: 'whatsapp' });
+    body = await r.json();
+    assert.equal(r.status, 200, body.error);
+    assert.equal(body.send.via, 'attachment');
+    sent = fake.sends().at(-1);
+    assert.equal(sent.type, 'document');
+    assert.equal(sent.document.filename, `${quotation.number}.pdf`);
+
+    // By email: refused without an address, attached to an email once there is one.
+    r = await call('POST', `/api/documents/${quotation.id}/send`, rahulToken, { channel: 'email' });
+    assert.equal(r.status, 502);
+    assert.match((await r.json()).error, /email/i);
+    await call('PUT', `/api/enquiries/${enquiryId}`, rahulToken, { email: 'asha@menonagro.test' });
+    r = await call('POST', `/api/documents/${quotation.id}/send`, rahulToken, { channel: 'email' });
+    body = await r.json();
+    assert.equal(r.status, 200, body.error);
+    assert.equal(body.document.sentVia, 'email');
+    const mail = email.recorded.at(-1);
+    assert.equal(mail.to, 'asha@menonagro.test');
+    assert.deepEqual(mail.attachments, [`${quotation.number}.pdf`]);
+  } finally {
+    restore();
+    Object.assign(config.email, savedEmail);
+    await fake.close();
+  }
 });
 
 test('P12-12: products keep an HSN code and GST rate', async () => {

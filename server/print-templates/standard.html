@@ -1,0 +1,147 @@
+<div class="page">
+  {{#if doc.isCancelled}}<div class="stamp">CANCELLED</div>{{/if}}
+
+  <header class="head">
+    <div class="seller">
+      {{#if company.logo}}<img class="logo" src="{{company.logo}}" alt="">{{/if}}
+      <div>
+        <div class="seller-name">{{company.name}}</div>
+        {{#if company.branch}}<div class="small">{{company.branch}}</div>{{/if}}
+        <div class="muted small pre">{{company.address}}</div>
+        {{#if company.state}}<div class="muted small">{{company.state}}{{#if company.stateCode}} (State code {{company.stateCode}}){{/if}}</div>{{/if}}
+        {{#if company.gstin}}<div class="small"><b>GSTIN:</b> {{company.gstin}}</div>{{/if}}
+        <div class="muted small">{{company.phone}}{{#if company.email}} &middot; {{company.email}}{{/if}}</div>
+        {{#if company.website}}<div class="muted small">{{company.website}}</div>{{/if}}
+      </div>
+    </div>
+    <div class="title-block">
+      <div class="doc-title">{{doc.title}}</div>
+      {{#if doc.isInvoice}}<div class="muted small">Original for recipient</div>{{/if}}
+      <table class="meta">
+        <tr><td>Number</td><td>{{doc.number}}</td></tr>
+        <tr><td>Date</td><td>{{doc.date}}</td></tr>
+        {{#if doc.dueDate}}<tr><td>{{doc.dueLabel}}</td><td>{{doc.dueDate}}</td></tr>{{/if}}
+        {{#if doc.sourceNumber}}<tr><td>{{doc.sourceLabel}}</td><td>{{doc.sourceNumber}}</td></tr>{{/if}}
+        {{#if doc.enquiryCode}}<tr><td>Enquiry</td><td>{{doc.enquiryCode}}</td></tr>{{/if}}
+      </table>
+    </div>
+  </header>
+
+  <section class="parties">
+    <div class="party">
+      <div class="label">Bill to</div>
+      <div class="party-name">{{#if customer.company}}{{customer.company}}{{else}}{{customer.name}}{{/if}}</div>
+      {{#if customer.company}}{{#if customer.name}}<div class="small">Attn: {{customer.name}}</div>{{/if}}{{/if}}
+      <div class="small pre">{{customer.address}}</div>
+      {{#if customer.state}}<div class="small">{{customer.state}}{{#if customer.stateCode}} (State code {{customer.stateCode}}){{/if}}</div>{{/if}}
+      {{#if customer.gstin}}<div class="small"><b>GSTIN:</b> {{customer.gstin}}</div>{{/if}}
+      <div class="muted small">{{customer.phone}}{{#if customer.email}} &middot; {{customer.email}}{{/if}}</div>
+    </div>
+    {{#if customer.hasShipping}}
+    <div class="party">
+      <div class="label">Ship to</div>
+      <div class="small pre">{{customer.shippingAddress}}</div>
+      {{#if customer.shippingState}}<div class="small">{{customer.shippingState}}</div>{{/if}}
+    </div>
+    {{/if}}
+    <div class="party">
+      <div class="label">Supply details</div>
+      <table class="kv">
+        <tr><td>Place of supply</td><td>{{doc.placeOfSupply}}</td></tr>
+        <tr><td>Tax</td><td>{{doc.supplyLabel}}</td></tr>
+        {{#if currency.isForeign}}<tr><td>Currency</td><td>{{currency.code}} (1 {{currency.code}} = &#8377;{{currency.rate}})</td></tr>{{/if}}
+        {{#if salesperson.name}}<tr><td>Contact person</td><td>{{salesperson.name}}{{#if salesperson.phone}}, {{salesperson.phone}}{{/if}}</td></tr>{{/if}}
+        {{#if exhibition.name}}<tr><td>Exhibition</td><td>{{exhibition.name}}</td></tr>{{/if}}
+      </table>
+    </div>
+  </section>
+
+  {{#if doc.reason}}<div class="reason"><b>Reason:</b> {{doc.reason}}</div>{{/if}}
+
+  <table class="items">
+    <thead>
+      <tr>
+        <th class="c-n">#</th>
+        <th>Item</th>
+        <th>HSN</th>
+        <th class="num">Qty</th>
+        <th class="num">Rate</th>
+        {{#if totals.hasDiscount}}<th class="num">Disc %</th>{{/if}}
+        <th class="num">Taxable</th>
+        {{#unless doc.isExport}}<th class="num">GST</th>{{/unless}}
+        <th class="num">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each items}}
+      <tr>
+        <td class="c-n">{{n}}</td>
+        <td><b>{{name}}</b></td>
+        <td>{{hsn}}</td>
+        <td class="num">{{quantity}} {{unit}}</td>
+        <td class="num">{{rate}}</td>
+        {{#if ../totals.hasDiscount}}<td class="num">{{discount}}</td>{{/if}}
+        <td class="num">{{taxable}}</td>
+        {{#unless ../doc.isExport}}<td class="num">{{gstRate}}%</td>{{/unless}}
+        <td class="num">{{amount}}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <section class="summary">
+    <div class="summary-left">
+      {{#unless doc.isExport}}
+      <table class="tax-table">
+        <thead><tr><th>GST rate</th><th class="num">Taxable</th>{{#if doc.isIntra}}<th class="num">CGST</th><th class="num">SGST</th>{{else}}<th class="num">IGST</th>{{/if}}</tr></thead>
+        <tbody>
+          {{#each taxSummary}}
+          <tr><td>{{rate}}%</td><td class="num">{{taxable}}</td>{{#if ../doc.isIntra}}<td class="num">{{cgst}}</td><td class="num">{{sgst}}</td>{{else}}<td class="num">{{igst}}</td>{{/if}}</tr>
+          {{/each}}
+        </tbody>
+      </table>
+      {{/unless}}
+      <div class="words"><span class="label">Amount in words</span>{{totals.inWords}}</div>
+    </div>
+    <table class="totals">
+      <tr><td>Subtotal</td><td>{{totals.subtotal}}</td></tr>
+      {{#if totals.hasDiscount}}<tr><td>Discount</td><td>- {{totals.discount}}</td></tr>{{/if}}
+      <tr><td>Taxable value</td><td>{{totals.taxable}}</td></tr>
+      {{#if doc.isIntra}}<tr><td>CGST</td><td>{{totals.cgst}}</td></tr><tr><td>SGST</td><td>{{totals.sgst}}</td></tr>{{/if}}
+      {{#if doc.isInter}}<tr><td>IGST</td><td>{{totals.igst}}</td></tr>{{/if}}
+      {{#if totals.hasRoundOff}}<tr><td>Round off</td><td>{{totals.roundOff}}</td></tr>{{/if}}
+      <tr class="grand"><td>Total ({{currency.code}})</td><td>{{totals.grand}}</td></tr>
+      {{#if currency.isForeign}}<tr><td>Equivalent in INR</td><td>{{currency.grandInr}}</td></tr>{{/if}}
+      {{#if payment.hasPayments}}
+      <tr><td>Received</td><td>{{payment.paid}}</td></tr>
+      <tr class="balance"><td>Balance due</td><td>{{payment.balance}}</td></tr>
+      {{/if}}
+    </table>
+  </section>
+
+  {{#if doc.showBank}}
+  <section class="block">
+    <div class="label">Payment details</div>
+    {{#if company.hasBank}}
+    <table class="kv">
+      {{#if company.bank.accountName}}<tr><td>Account name</td><td>{{company.bank.accountName}}</td></tr>{{/if}}
+      {{#if company.bank.bankName}}<tr><td>Bank</td><td>{{company.bank.bankName}}{{#if company.bank.branch}}, {{company.bank.branch}}{{/if}}</td></tr>{{/if}}
+      {{#if company.bank.accountNumber}}<tr><td>Account number</td><td>{{company.bank.accountNumber}}</td></tr>{{/if}}
+      {{#if company.bank.ifsc}}<tr><td>IFSC</td><td>{{company.bank.ifsc}}</td></tr>{{/if}}
+      {{#if company.bank.upi}}<tr><td>UPI</td><td>{{company.bank.upi}}</td></tr>{{/if}}
+    </table>
+    {{else}}<div class="muted small">Bank details have not been added yet.</div>{{/if}}
+  </section>
+  {{/if}}
+
+  {{#if doc.notes}}<section class="block"><div class="label">Notes</div><div class="small pre">{{doc.notes}}</div></section>{{/if}}
+  {{#if doc.terms}}<section class="block"><div class="label">Terms and conditions</div><div class="small pre">{{doc.terms}}</div></section>{{/if}}
+
+  <section class="sign">
+    <div class="sign-box">
+      <div class="small"><b>For {{company.name}}</b></div>
+      {{#if company.signature}}<img class="signature" src="{{company.signature}}" alt="">{{else}}<div class="sign-space"></div>{{/if}}
+      <div class="muted small">Authorised signatory</div>
+    </div>
+  </section>
+</div>

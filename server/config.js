@@ -1,13 +1,24 @@
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-// Automated tests (node --test sets NODE_TEST_CONTEXT) must never reach a real Chatwoot
-// configured in .env: that would create contacts and send WhatsApp messages to real numbers.
-if (process.env.NODE_TEST_CONTEXT && !process.env.LISCO_TEST_ALLOW_CHATWOOT) {
-  for (const k of ['CHATWOOT_URL', 'CHATWOOT_PUBLIC_URL', 'CHATWOOT_PLATFORM_TOKEN', 'CHATWOOT_WEBHOOK_BASE', 'META_ACCESS_TOKEN', 'META_WABA_ID']) {
-    process.env[k] = '';
-  }
+// Automated tests (node --test sets NODE_TEST_CONTEXT) must never reach the real WhatsApp number or
+// mailbox configured in .env: that would message real people. Tests that need a channel point it at
+// a fake server and set LISCO_TEST_CHANNELS=1.
+const CHANNEL_ENV = [
+  'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_WABA_ID', 'WHATSAPP_APP_SECRET',
+  'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_GRAPH_URL', 'META_ACCESS_TOKEN', 'META_WABA_ID',
+  'EMAIL_SMTP_HOST', 'EMAIL_IMAP_HOST', 'EMAIL_USER', 'EMAIL_PASSWORD', 'EMAIL_FROM_ADDRESS', 'EMAIL_TRANSPORT',
+];
+if (process.env.NODE_TEST_CONTEXT && !process.env.LISCO_TEST_CHANNELS) {
+  for (const k of CHANNEL_ENV) process.env[k] = '';
 }
+
+const env = (k, fallback = '') => String(process.env[k] ?? fallback).trim();
+const bool = (k, fallback) => {
+  const v = env(k).toLowerCase();
+  if (!v) return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(v);
+};
 
 const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase();
 const envJwtSecret = process.env.JWT_SECRET || '';
@@ -63,25 +74,35 @@ module.exports = {
   // and proforma PDFs from here, so it must be reachable from outside. Empty: PDFs can be
   // downloaded and sent inside an open chat, but not through a WhatsApp template.
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
-  // Chatwoot handles every customer conversation (WhatsApp included).
-  // Optional. With both set, admins can write new WhatsApp templates in LISCO and submit them to Meta
-  // for approval. Without them, admins choose from templates already created at Meta.
-  meta: {
-    // A System User token with whatsapp_business_management (business.facebook.com > System users).
-    accessToken: (process.env.META_ACCESS_TOKEN || '').trim(),
-    // The WhatsApp Business Account ID (WhatsApp > API Setup).
-    wabaId: (process.env.META_WABA_ID || '').trim(),
+  // WhatsApp Cloud API (Meta), used directly: LISCO sends, receives and tracks every message.
+  whatsapp: {
+    phoneNumberId: env('WHATSAPP_PHONE_NUMBER_ID'),
+    // A System User token with whatsapp_business_messaging and whatsapp_business_management.
+    accessToken: env('WHATSAPP_ACCESS_TOKEN') || env('META_ACCESS_TOKEN'),
+    // The WhatsApp Business Account ID (WhatsApp > API Setup). Needed for templates.
+    wabaId: env('WHATSAPP_WABA_ID') || env('META_WABA_ID'),
+    // App settings > Basic > App secret. Meta signs every webhook call with it.
+    appSecret: env('WHATSAPP_APP_SECRET'),
+    // Any secret you choose; enter the same value as the Verify token in Meta's webhook settings.
+    verifyToken: env('WHATSAPP_VERIFY_TOKEN'),
+    apiVersion: env('WHATSAPP_API_VERSION', 'v21.0'),
+    graphUrl: env('WHATSAPP_GRAPH_URL', 'https://graph.facebook.com').replace(/\/+$/, ''),
   },
-  chatwoot: {
-    // Address LISCO's server uses to talk to Chatwoot.
-    url: (process.env.CHATWOOT_URL || '').trim(),
-    // Address browsers use when LISCO is opened from another device (a tunnel or your domain).
-    // Pages opened on this computer use CHATWOOT_URL when it is a localhost address.
-    publicUrl: (process.env.CHATWOOT_PUBLIC_URL || process.env.CHATWOOT_URL || '').trim(),
-    // Platform App token from Chatwoot's super admin console (Platform Apps).
-    platformToken: (process.env.CHATWOOT_PLATFORM_TOKEN || '').trim(),
-    // Address Chatwoot uses to reach LISCO, for message status updates (delivered, read, failed).
-    // With Chatwoot in Docker on the same computer: http://host.docker.internal:<PORT>. Empty: no updates.
-    webhookBase: (process.env.CHATWOOT_WEBHOOK_BASE || '').trim(),
+  // One shared company mailbox: LISCO sends through SMTP and reads replies through IMAP.
+  email: {
+    // 'smtp' (default), or 'json' to record messages without sending (tests).
+    transport: env('EMAIL_TRANSPORT', 'smtp').toLowerCase(),
+    smtpHost: env('EMAIL_SMTP_HOST'),
+    smtpPort: Number(env('EMAIL_SMTP_PORT', '465')),
+    smtpSecure: bool('EMAIL_SMTP_SECURE', Number(env('EMAIL_SMTP_PORT', '465')) === 465),
+    imapHost: env('EMAIL_IMAP_HOST'),
+    imapPort: Number(env('EMAIL_IMAP_PORT', '993')),
+    imapSecure: bool('EMAIL_IMAP_SECURE', true),
+    user: env('EMAIL_USER'),
+    password: env('EMAIL_PASSWORD'),
+    fromAddress: env('EMAIL_FROM_ADDRESS') || env('EMAIL_USER'),
+    fromName: env('EMAIL_FROM_NAME'),
+    // How often to look for new replies.
+    pollSeconds: Math.max(15, Number(env('EMAIL_POLL_SECONDS', '60')) || 60),
   },
 };

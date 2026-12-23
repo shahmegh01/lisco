@@ -3,14 +3,13 @@
 // covers every exhibition that has not chosen one.
 const express = require('express');
 const db = require('../db');
-const config = require('../config');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { InputError, text } = require('../utils/validate');
-const chatwoot = require('../utils/chatwoot');
+const whatsapp = require('../utils/whatsapp');
+const { TEMPLATE_FIELDS } = require('../utils/welcome');
 
 const router = express.Router();
-const GRAPH = 'https://graph.facebook.com/v21.0';
 const CATEGORIES = new Set(['UTILITY', 'MARKETING']);
 
 // Example values Meta's reviewers see for each placeholder.
@@ -26,16 +25,16 @@ const SAMPLE_VALUES = {
 
 function fail(res, err) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof chatwoot.ChatwootError) return res.status(502).json({ error: err.message });
+  if (err instanceof whatsapp.WhatsAppError) return res.status(err.status || 502).json({ error: err.message });
   return res.status(500).json({ error: err.message });
 }
 
-const metaEnabled = () => Boolean(config.meta.accessToken && config.meta.wabaId);
+const metaEnabled = () => whatsapp.canManageTemplates();
 
 function checkParams(list) {
   if (!Array.isArray(list) || list.length > 10) throw new InputError('Placeholders must be a list of at most 10 fields');
   for (const p of list) {
-    if (!chatwoot.TEMPLATE_FIELDS[p]) throw new InputError(`Unknown placeholder field: ${p}`);
+    if (!TEMPLATE_FIELDS[p]) throw new InputError(`Unknown placeholder field: ${p}`);
   }
   return list.join(',');
 }
@@ -87,7 +86,7 @@ function readCommon(b) {
 
 router.get('/', requireAuth, requireAdmin, async (req, res) => {
   try {
-    res.json({ templates: await listAll(), metaEnabled: metaEnabled(), fields: chatwoot.TEMPLATE_FIELDS });
+    res.json({ templates: await listAll(), metaEnabled: metaEnabled(), fields: TEMPLATE_FIELDS });
   } catch (err) {
     fail(res, err);
   }
@@ -112,7 +111,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
 function numberPlaceholders(body) {
   const params = [];
   const numbered = body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, field) => {
-    if (!chatwoot.TEMPLATE_FIELDS[field]) throw new InputError(`Unknown placeholder {{${field}}}`);
+    if (!TEMPLATE_FIELDS[field]) throw new InputError(`Unknown placeholder {{${field}}}`);
     params.push(field);
     return `{{${params.length}}}`;
   });
@@ -130,7 +129,7 @@ function templateNameFrom(label) {
 // Writes a new template and submits it to Meta for approval. Meta usually decides within minutes.
 router.post('/meta', requireAuth, requireAdmin, async (req, res) => {
   try {
-    if (!metaEnabled()) throw new InputError('Set META_ACCESS_TOKEN and META_WABA_ID in .env to create templates from LISCO', 400);
+    if (!metaEnabled()) throw new InputError('Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_WABA_ID in .env to create templates from LISCO', 400);
     const b = req.body || {};
     const common = readCommon(b);
     const body = text(b.body, 'Message', { max: 1024, required: true });
@@ -141,29 +140,10 @@ router.post('/meta', requireAuth, requireAdmin, async (req, res) => {
 
     const component = { type: 'BODY', text: numbered };
     if (params.length) component.example = { body_text: [params.map((p) => SAMPLE_VALUES[p] || 'Sample')] };
-    let metaRes;
-    let data;
-    try {
-      metaRes = await fetch(`${GRAPH}/${config.meta.wabaId}/message_templates`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${config.meta.accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: templateName, language: common.language, category, components: [component] }),
-        signal: AbortSignal.timeout(20000),
-      });
-      data = await metaRes.json().catch(() => ({}));
-    } catch (err) {
-      return res.status(502).json({ error: `Could not reach Meta (${err.message})` });
-    }
-    if (!metaRes.ok) {
-      const e = data.error || {};
-      return res.status(502).json({ error: `Meta refused the template: ${e.error_user_msg || e.message || metaRes.status}` });
-    }
+    const data = await whatsapp.createTemplate({ name: templateName, language: common.language, category, components: [component] });
 
     const id = await saveEntry(req, { ...common, templateName, params: params.join(',') });
     await logActivity({ actorUserId: req.user.id, entityType: 'welcome_template', entityId: id, action: 'welcome_template.create_at_meta', details: { label: common.label, templateName, status: data.status }, ipAddress: req.ip || '' });
-    // Chatwoot learns about the new template on its next sync; ask for one now.
-    const inboxId = Number(await chatwoot.getSetting('chatwoot_whatsapp_inbox_id')) || null;
-    if (inboxId) await chatwoot.syncTemplates(inboxId).catch(() => {});
     res.status(201).json({ id, metaStatus: data.status || 'PENDING', templates: await listAll() });
   } catch (err) {
     fail(res, err);
@@ -212,13 +192,11 @@ router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// Fetches templates from Meta again through Chatwoot, so new ones and approvals show up.
+// Fetches templates from Meta again, so new ones and approval changes show up.
 router.post('/refresh', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const inboxId = Number(await chatwoot.getSetting('chatwoot_whatsapp_inbox_id')) || null;
-    if (!inboxId) throw new InputError('Choose the WhatsApp inbox first');
-    await chatwoot.syncTemplates(inboxId);
-    res.json({ ok: true });
+    const count = await whatsapp.syncTemplates();
+    res.json({ ok: true, count });
   } catch (err) {
     fail(res, err);
   }

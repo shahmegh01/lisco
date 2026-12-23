@@ -23,6 +23,24 @@ async function welcomeTemplateId(value) {
   return id;
 }
 
+async function emailTemplateId(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0 || !(await db.get('SELECT id FROM email_templates WHERE id = ?', [id]))) {
+    throw new InputError('Choose a welcome email from the list');
+  }
+  return id;
+}
+
+// On/off switch: true/false, 1/0 or 'true'/'false'. undefined keeps the current value.
+function switchValue(value, label) {
+  if (value === undefined) return undefined;
+  if ([true, 1, '1', 'true'].includes(value)) return 1;
+  if ([false, 0, '0', 'false'].includes(value)) return 0;
+  throw new InputError(`${label} must be on or off`);
+}
+
 function exhibitionError(res, err) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
   if (isUniqueViolation(err)) return res.status(409).json({ error: 'An exhibition with this code already exists' });
@@ -33,11 +51,12 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const includeArchived = req.query.includeArchived === 'true' && req.user.role === 'admin';
     let sql = `
-      SELECT e.*, wt.label AS welcome_template_label,
+      SELECT e.*, wt.label AS welcome_template_label, et.label AS email_template_label,
         (SELECT COUNT(*) FROM enquiries en WHERE en.exhibition_id = e.id) AS enquiry_count,
         (SELECT COUNT(*) FROM exhibition_salespeople es WHERE es.exhibition_id = e.id) AS salesperson_count
       FROM exhibitions e
       LEFT JOIN welcome_templates wt ON wt.id = e.welcome_template_id
+      LEFT JOIN email_templates et ON et.id = e.email_template_id
       WHERE 1=1
     `;
     const params = [];
@@ -96,10 +115,13 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const welcomeId = (await welcomeTemplateId(b.welcome_template_id)) ?? null;
+    const emailId = (await emailTemplateId(b.email_template_id)) ?? null;
+    const waOn = switchValue(b.wa_welcome_enabled, 'WhatsApp welcome') ?? 1;
+    const emailOn = switchValue(b.email_welcome_enabled, 'Welcome email') ?? 1;
     const exCode = (code || `EXH-${Date.now().toString(36).toUpperCase()}`).toUpperCase();
     const result = await db.run(
-      `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description, welcome_template_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description, welcome_template_id, email_template_id, wa_welcome_enabled, email_welcome_enabled)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         name,
         exCode,
@@ -112,6 +134,9 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
         finalStatus,
         description,
         welcomeId,
+        emailId,
+        waOn,
+        emailOn,
       ]
     );
 
@@ -170,10 +195,14 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     }
 
     const nextWelcome = await welcomeTemplateId(b.welcome_template_id);
+    const nextEmail = await emailTemplateId(b.email_template_id);
+    const nextWaOn = switchValue(b.wa_welcome_enabled, 'WhatsApp welcome');
+    const nextEmailOn = switchValue(b.email_welcome_enabled, 'Welcome email');
     await db.run(
       `UPDATE exhibitions
        SET name = ?, code = ?, venue = ?, city = ?, country = ?, hall_stall = ?,
-           start_date = ?, end_date = ?, status = ?, description = ?, welcome_template_id = ?
+           start_date = ?, end_date = ?, status = ?, description = ?, welcome_template_id = ?, email_template_id = ?,
+           wa_welcome_enabled = ?, email_welcome_enabled = ?
        WHERE id = ?`,
       [
         name,
@@ -187,6 +216,9 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
         nextStatus,
         description,
         nextWelcome === undefined ? existing.welcome_template_id : nextWelcome,
+        nextEmail === undefined ? existing.email_template_id : nextEmail,
+        nextWaOn === undefined ? Number(existing.wa_welcome_enabled ?? 1) : nextWaOn,
+        nextEmailOn === undefined ? Number(existing.email_welcome_enabled ?? 1) : nextEmailOn,
         id,
       ]
     );
