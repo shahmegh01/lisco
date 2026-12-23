@@ -1051,3 +1051,31 @@ img.img-fallback { object-fit: contain !important; background: var(--bg-subtle);
 
 /* Quotes & invoices in the salesperson app's visitor details */
 .sp-docs-title { margin: 20px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+
+/* Saved sign-in being checked on page load: no login flash, a quiet spinner instead. */
+html.auth-pending #adminLoginView, html.auth-pending #loginView { display: none !important; }
+html.auth-pending #adminWorkspace, html.auth-pending #workspaceView, html.auth-pending #bottomNav { visibility: hidden; }
+html.auth-pending body::after {
+  content: ''; position: fixed; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  border: 3px solid rgba(120, 130, 150, .25); border-top-color: var(--brand-600, #2563EB); border-radius: 50%;
+  animation: lx-boot-spin .8s linear infinite, lx-boot-fade .2s ease .25s both; z-index: 10001;
+}
+@keyframes lx-boot-spin { to { transform: rotate(360deg); } }
+@keyframes lx-boot-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* "Leave without saving?" pop-up */
+.unsaved-layer { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .45); opacity: 0; transition: opacity .15s ease; }
+.unsaved-layer.open { opacity: 1; }
+.unsaved-card { width: 100%; max-width: 400px; background: #fff; border-radius: 16px; padding: 24px 24px 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, .28); transform: translateY(8px) scale(.98); transition: transform .18s ease; text-align: left; }
+.unsaved-layer.open .unsaved-card { transform: none; }
+.unsaved-icon { width: 40px; height: 40px; border-radius: 50%; background: #FEF3E2; color: #B45309; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+.unsaved-card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; color: var(--text-primary, #111827); }
+.unsaved-card p { margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: var(--text-secondary, #4B5563); }
+.unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.unsaved-actions button { height: 40px; padding: 0 18px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.unsaved-leave { border: 1px solid var(--border-strong, #D1D5DB); background: #fff; color: #B42318; }
+.unsaved-leave:hover { background: #FEF3F2; }
+.unsaved-keep { border: 0; background: var(--brand-600, #2563EB); color: #fff; }
+.unsaved-keep:hover { filter: brightness(.95); }
+.unsaved-actions button:focus-visible { outline: 2px solid var(--brand-200, #BFDBFE); outline-offset: 2px; }
+@media (max-width: 480px) { .unsaved-actions { flex-direction: column-reverse; } .unsaved-actions button { width: 100%; } }

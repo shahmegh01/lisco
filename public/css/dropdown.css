@@ -1,0 +1,55 @@
+/* Dropdowns: one look for every <select> in the admin and the stall app.
+   The closed control stays the real <select>; dropdown.js draws the open list on pointer devices. */
+select:not([multiple]):not([size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: #fff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236B675F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  padding-right: 34px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+select:not([multiple]):not([size]):hover:not(:disabled) { border-color: var(--text-muted); }
+select:not([multiple]):not([size]):disabled { cursor: not-allowed; opacity: .6; background-color: var(--bg-subtle); }
+select.lx-dd-open { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-100); }
+
+.lx-dd {
+  position: fixed; z-index: 10000; min-width: 160px; max-width: min(420px, calc(100vw - 16px));
+  background: #fff; border: 1px solid var(--border-subtle); border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(31, 30, 28, .16), 0 2px 6px rgba(31, 30, 28, .06);
+  display: flex; flex-direction: column; overflow: hidden;
+  font-family: var(--font-sans); font-size: 13.5px; color: var(--text-primary);
+  animation: lx-dd-in .12s ease-out;
+}
+.lx-dd.lx-dd-up { animation-name: lx-dd-in-up; }
+@keyframes lx-dd-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes lx-dd-in-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.lx-dd-search { padding: 8px; border-bottom: 1px solid var(--border-subtle); }
+.lx-dd-search input {
+  width: 100%; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 7px;
+  padding: 7px 10px; font: inherit; font-size: 13px; outline: none; background: var(--bg-canvas);
+}
+.lx-dd-search input:focus { border-color: var(--brand-500); background: #fff; }
+
+.lx-dd-list { overflow-y: auto; padding: 4px; overscroll-behavior: contain; }
+.lx-dd-group { padding: 8px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.lx-dd-opt {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px;
+  cursor: pointer; line-height: 1.3; user-select: none;
+}
+.lx-dd-opt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx-dd-opt.lx-dd-in-group { padding-left: 18px; }
+.lx-dd-opt.is-active { background: var(--bg-subtle); }
+.lx-dd-opt.is-selected { color: var(--brand-700); font-weight: 600; }
+.lx-dd-opt.is-selected.is-active { background: var(--brand-50); }
+.lx-dd-opt.is-disabled { color: var(--text-muted); opacity: .55; cursor: default; }
+.lx-dd-opt.is-placeholder .lx-dd-opt-text { color: var(--text-muted); }
+.lx-dd-check { width: 16px; height: 16px; flex: 0 0 16px; color: var(--brand-600); visibility: hidden; }
+.lx-dd-opt.is-selected .lx-dd-check { visibility: visible; }
+.lx-dd-empty { padding: 12px 10px; color: var(--text-muted); font-size: 13px; text-align: center; }

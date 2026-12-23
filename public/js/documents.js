@@ -203,6 +203,7 @@
       </div>
       <div class="docs-foot">
         <button type="button" class="docs-btn docs-btn-ghost" data-act="save">Save &amp; download PDF</button>
+        <button type="button" class="docs-btn docs-btn-ghost" data-act="sendEmail" ${draft.canSendEmail ? '' : 'disabled title="Add the customer\'s email address to send it by email"'}>Save &amp; email</button>
         <button type="button" class="docs-btn docs-btn-primary" data-act="send" ${draft.canSendWhatsApp ? '' : 'disabled title="This visitor has no WhatsApp number or did not agree to WhatsApp messages"'}>Save &amp; send on WhatsApp</button>
       </div>
     `);
@@ -287,11 +288,11 @@
       if (msg) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     };
 
-    const submit = async (send) => {
+    const submit = async (send, channel = 'whatsapp') => {
       showError('');
       const buttons = el.querySelectorAll('.docs-foot button');
       buttons.forEach((b) => { b.disabled = true; });
-      const clicked = $(`[data-act="${send ? 'send' : 'save'}"]`);
+      const clicked = $(`[data-act="${send ? (channel === 'email' ? 'sendEmail' : 'send') : 'save'}"]`);
       const label = clicked.textContent;
       clicked.textContent = send ? 'Sending\u2026' : 'Saving\u2026';
       try {
@@ -305,6 +306,7 @@
           notes: state.notes,
           terms: state.terms,
           send,
+          channel,
         };
         const { data } = await api('/api/documents', { method: 'POST', body });
         const doc = data.document;
@@ -312,7 +314,7 @@
         if (send && data.send && !data.send.sent) {
           cfg.toast(`${doc.number} saved, but not sent: ${data.send.error}`, true);
         } else if (send) {
-          cfg.toast(`${doc.number} sent on WhatsApp`);
+          cfg.toast(`${doc.number} sent ${channel === 'email' ? 'by email' : 'on WhatsApp'}`);
         } else {
           cfg.toast(`${doc.number} saved`);
           openPdf(doc.id, true);
@@ -322,6 +324,7 @@
         showError(err.message);
         buttons.forEach((b) => { b.disabled = false; });
         if (!draft.canSendWhatsApp) $('[data-act="send"]').disabled = true;
+        if (!draft.canSendEmail && !state.customer.email) $('[data-act="sendEmail"]').disabled = true;
         clicked.textContent = label;
       }
     };
@@ -342,7 +345,11 @@
         el.querySelector(`.docs-item[data-i="${state.items.length - 1}"] [data-k="name"]`)?.focus();
       }
       if (act === 'save') submit(false);
-      if (act === 'send') submit(true);
+      if (act === 'send') submit(true, 'whatsapp');
+      if (act === 'sendEmail') {
+        if (!state.customer.email) { showError('Add the customer email address first'); return; }
+        submit(true, 'email');
+      }
     });
     el.addEventListener('click', (e) => { if (e.target === el) close(); });
 
@@ -354,10 +361,10 @@
   // Actions shared by every list
   // ---------------------------------------------------------------------------
 
-  async function send(doc, after) {
+  async function send(doc, after, channel = 'whatsapp') {
     try {
-      const { data } = await api(`/api/documents/${doc.id}/send`, { method: 'POST', allowError: true });
-      if (data.send && data.send.sent) cfg.toast(`${doc.number} sent on WhatsApp`);
+      const { data } = await api(`/api/documents/${doc.id}/send`, { method: 'POST', body: { channel }, allowError: true });
+      if (data.send && data.send.sent) cfg.toast(`${doc.number} sent ${channel === 'email' ? 'by email' : 'on WhatsApp'}`);
       else cfg.toast(data.error || 'Could not send', true);
     } catch (err) {
       cfg.toast(err.message, true);
@@ -368,7 +375,8 @@
   function rowActions(doc) {
     return `
       <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-doc-act="pdf" data-id="${doc.id}">PDF</button>
-      <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-doc-act="send" data-id="${doc.id}">${doc.status === 'created' ? 'Send' : 'Send again'}</button>
+      <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-doc-act="send" data-id="${doc.id}" title="Send on WhatsApp">${doc.status === 'created' ? 'WhatsApp' : 'WhatsApp again'}</button>
+      ${doc.customer && doc.customer.email ? `<button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-doc-act="email" data-id="${doc.id}" title="Send by email to ${esc(doc.customer.email)}">Email</button>` : ''}
       ${doc.type === 'quotation' ? `<button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-doc-act="proforma" data-id="${doc.id}">Make proforma</button>` : ''}`;
   }
 
@@ -379,10 +387,10 @@
       const doc = docsById.get(Number(btn.dataset.id));
       if (!doc) return;
       if (btn.dataset.docAct === 'pdf') openPdf(doc.id, false);
-      if (btn.dataset.docAct === 'send') {
+      if (btn.dataset.docAct === 'send' || btn.dataset.docAct === 'email') {
         btn.disabled = true;
         btn.textContent = 'Sending\u2026';
-        await send(doc, refresh);
+        await send(doc, refresh, btn.dataset.docAct === 'email' ? 'email' : 'whatsapp');
       }
       if (btn.dataset.docAct === 'proforma') openComposer({ type: 'proforma', fromId: doc.id, onDone: refresh });
     });

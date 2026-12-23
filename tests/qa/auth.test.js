@@ -63,9 +63,9 @@ test('AUTH06 salespeople get 403 on every admin endpoint', async () => {
   const calls = [
     ['GET', '/api/salespeople'], ['POST', '/api/salespeople'], ['GET', '/api/reports/dashboard'],
     ['GET', '/api/reports/analytics'], ['GET', '/api/reports/export/excel'], ['GET', '/api/enquiries/export/csv'],
-    ['GET', '/api/enquiries/export/excel'], ['GET', '/api/chatwoot/status'], ['POST', '/api/chatwoot/connect'],
-    ['GET', '/api/chatwoot/inboxes'], ['PUT', '/api/chatwoot/settings'], ['POST', '/api/chatwoot/sync-users'],
-    ['POST', '/api/chatwoot/enquiries/1/sync'], ['POST', '/api/chatwoot/enquiries/sync-all'], ['POST', '/api/products'],
+    ['GET', '/api/enquiries/export/excel'], ['GET', '/api/channels/status'], ['PUT', '/api/channels/settings'],
+    ['POST', '/api/channels/whatsapp/templates/sync'], ['POST', '/api/channels/email/test'], ['POST', '/api/channels/email/poll'],
+    ['GET', '/api/channels/email-templates'], ['POST', '/api/channels/email-templates'], ['POST', '/api/products'],
     ['POST', '/api/categories'], ['POST', '/api/exhibitions'], ['PATCH', '/api/enquiries/1/status'],
   ];
   for (const [m, u] of calls) {

@@ -4,7 +4,8 @@ const ExcelJS = require('exceljs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { isSalespersonAssignedToExhibition } = require('./auth');
-const chatwoot = require('../utils/chatwoot');
+const welcome = require('../utils/welcome');
+const inbox = require('../utils/inbox');
 const { logActivity } = require('../utils/activity');
 const { EMAIL_FORMAT_RE, phoneHasLetters, queryString } = require('../utils/validate');
 
@@ -24,7 +25,8 @@ const SORT_ALLOWLIST = {
   salesperson_name: 'u.name',
   exhibition_name: 'ex.name',
   products_count: '(SELECT COUNT(*) FROM enquiry_products ep WHERE ep.enquiry_id = en.id)',
-  chatwoot_status: 'en.chatwoot_status',
+  wa_status: 'en.wa_status',
+  email_status: 'en.email_status',
 };
 
 function safeExcelCell(val) {
@@ -45,17 +47,17 @@ function csvCell(val) {
   return safe;
 }
 
-const CHATWOOT_STATUS_LABELS = {
-  welcome_sent: 'Welcome sent',
-  contact_synced: 'Contact added',
-  welcome_failed: 'Welcome failed',
-  pending: 'Syncing',
+const WELCOME_STATUS_LABELS = {
+  pending: 'Sending',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
   failed: 'Failed',
-  not_connected: 'Not connected',
-  not_synced: 'Not synced',
+  skipped: 'Not sent',
+  not_sent: 'Not sent',
 };
-function chatwootStatusLabel(cw) {
-  return CHATWOOT_STATUS_LABELS[cw?.status] || 'Not synced';
+function welcomeLabel(status) {
+  return WELCOME_STATUS_LABELS[status] || 'Not sent';
 }
 
 function normalizePhoneDigits(phone) {
@@ -63,7 +65,7 @@ function normalizePhoneDigits(phone) {
 }
 
 async function buildEnquiryFilter(queryParams, user) {
-  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, status, chatwootStatus, scanMethod } = queryParams;
+  const { salespersonId, productId, exhibitionId, dateFrom, dateTo, status, welcomeStatus, scanMethod } = queryParams;
   const search = queryString(queryParams.search);
   let where = ' WHERE 1=1';
   const params = [];
@@ -112,12 +114,13 @@ async function buildEnquiryFilter(queryParams, user) {
     params.push(scanMethod);
   }
 
-  if (chatwootStatus) {
-    // One status, or several separated by commas ("failed,welcome_failed").
-    const wanted = String(chatwootStatus).split(',').map((v) => v.trim()).filter((v) => /^[a-z_]{1,32}$/.test(v)).slice(0, 8);
+  if (welcomeStatus) {
+    // WhatsApp or email welcome in one of these states ("failed", or "sent,delivered,read").
+    const wanted = String(welcomeStatus).split(',').map((v) => v.trim()).filter((v) => /^[a-z_]{1,32}$/.test(v)).slice(0, 8);
     if (wanted.length) {
-      where += ` AND en.chatwoot_status IN (${wanted.map(() => '?').join(', ')})`;
-      params.push(...wanted);
+      const marks = wanted.map(() => '?').join(', ');
+      where += ` AND (en.wa_status IN (${marks}) OR en.email_status IN (${marks}))`;
+      params.push(...wanted, ...wanted);
     }
   }
 
@@ -136,20 +139,6 @@ async function buildEnquiryFilter(queryParams, user) {
   }
 
   return { where, params };
-}
-
-// What the screens show about an enquiry's place in Chatwoot, with links that open the contact or chat.
-function chatwootView(row, accountId, baseUrl) {
-  const link = (kind, id) => (accountId && baseUrl && id ? `${baseUrl}/app/accounts/${accountId}/${kind}/${id}` : null);
-  return {
-    status: row.chatwoot_status || 'not_synced',
-    error: row.chatwoot_error || '',
-    contactId: row.chatwoot_contact_id || null,
-    conversationId: row.chatwoot_conversation_id || null,
-    syncedAt: row.chatwoot_synced_at || null,
-    contactUrl: link('contacts', row.chatwoot_contact_id),
-    conversationUrl: link('conversations', row.chatwoot_conversation_id),
-  };
 }
 
 async function hydrateEnquiries(rows, req = null) {
@@ -172,8 +161,16 @@ async function hydrateEnquiries(rows, req = null) {
     ids
   );
 
-  const accountId = await chatwoot.getSetting('chatwoot_account_id');
-  const chatwootBase = accountId && chatwoot.isConfigured() ? chatwoot.browserBaseUrl(req) : null;
+  const convRows = await db.query(
+    `SELECT id, enquiry_id, channel, assignee_id, status FROM conversations WHERE enquiry_id IN (${placeholders}) ORDER BY id`,
+    ids
+  );
+  const convByEnq = new Map();
+  for (const c of convRows) {
+    if (req && req.user && !inbox.canSee(req.user, c)) continue;
+    if (!convByEnq.has(c.enquiry_id)) convByEnq.set(c.enquiry_id, []);
+    convByEnq.get(c.enquiry_id).push({ id: Number(c.id), channel: c.channel, status: c.status });
+  }
 
   const followupCounts = await db.query(
     `SELECT enquiry_id, COUNT(*) AS cnt FROM enquiry_followups WHERE enquiry_id IN (${placeholders}) GROUP BY enquiry_id`,
@@ -197,7 +194,8 @@ async function hydrateEnquiries(rows, req = null) {
     row.products = productsByEnq.get(row.id) || [];
     row.products_total_quantity = row.products.reduce((sum, p) => sum + Number(p.quantity || 0), 0);
     row.products_total_value = row.products.reduce((sum, p) => sum + Number(p.unit_price || 0) * Number(p.quantity || 0), 0);
-    row.chatwoot = chatwootView(row, accountId, chatwootBase);
+    row.welcome = welcome.welcomeView(row);
+    row.conversations = convByEnq.get(row.id) || [];
     row.followup_count = fuMap.get(row.id) || 0;
     row.note_count = noteMap.get(row.id) || 0;
   }
@@ -302,7 +300,8 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       { header: 'Address / Location', key: 'address', width: 32 },
       { header: 'Selected Products', key: 'products', width: 40 },
       { header: 'Scan Method', key: 'scan_method', width: 14 },
-      { header: 'Chatwoot', key: 'cw_status', width: 16 },
+      { header: 'WhatsApp welcome', key: 'wa_status', width: 16 },
+      { header: 'Email welcome', key: 'email_status', width: 16 },
       { header: 'Lead Status', key: 'status', width: 14 },
       { header: 'Notes', key: 'notes', width: 32 },
     ];
@@ -334,7 +333,8 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
         address: safeExcelCell(r.address || ''),
         products: safeExcelCell(prodList),
         scan_method: safeExcelCell((r.scan_method || 'manual').toUpperCase()),
-        cw_status: safeExcelCell(chatwootStatusLabel(r.chatwoot)),
+        wa_status: safeExcelCell(welcomeLabel(r.wa_status)),
+        email_status: safeExcelCell(welcomeLabel(r.email_status)),
         status: safeExcelCell((r.status || 'new').toUpperCase()),
         notes: safeExcelCell(r.notes || ''),
       });
@@ -369,7 +369,7 @@ router.get('/export/csv', requireAuth, requireAdmin, async (req, res) => {
       'Enquiry ID', 'Date & Time', 'Exhibition', 'Salesperson', 'Company Name',
       'Contact Person', 'Designation', 'Mobile', 'WhatsApp Number', 'Email',
       'Website', 'Address', 'City', 'State', 'Country', 'Pincode',
-      'Selected Products', 'Scan Method', 'Chatwoot', 'Lead Status', 'Notes',
+      'Selected Products', 'Scan Method', 'WhatsApp Welcome', 'Email Welcome', 'Lead Status', 'Notes',
     ];
     const lines = [headers.map(csvCell).join(',')];
 
@@ -382,7 +382,7 @@ router.get('/export/csv', requireAuth, requireAdmin, async (req, res) => {
         r.contact_name, r.designation || '', r.mobile, r.whatsapp_number || r.mobile, r.email || '',
         r.website || '', r.address || '', r.city || '', r.state || '', r.country || '', r.pincode || '',
         prodList, (r.scan_method || 'manual').toUpperCase(),
-        chatwootStatusLabel(r.chatwoot),
+        welcomeLabel(r.wa_status), welcomeLabel(r.email_status),
         (r.status || 'new').toUpperCase(), r.notes || '',
       ].map(csvCell).join(','));
     }
@@ -450,11 +450,20 @@ router.get('/:id', requireAuth, async (req, res) => {
 });
 
 
-// Chatwoot keeps the visitor's contact card; edits in LISCO are copied across so both agree.
-async function refreshChatwootContact(enquiryId) {
-  const row = await db.get('SELECT chatwoot_contact_id, chatwoot_status FROM enquiries WHERE id = ?', [enquiryId]);
-  if (!row || !row.chatwoot_contact_id) return;
-  chatwoot.queueEnquirySync(enquiryId, { sendWelcomeMessage: false });
+// The visitor's conversations follow edits to the enquiry: name, number, email and salesperson.
+async function refreshConversations(enquiryId) {
+  const en = await db.get('SELECT contact_name, company_name, mobile, whatsapp_number, email, salesperson_id FROM enquiries WHERE id = ?', [enquiryId]);
+  if (!en) return;
+  const convs = await db.query('SELECT * FROM conversations WHERE enquiry_id = ?', [enquiryId]);
+  for (const c of convs) {
+    const phone = inbox.normalizePhone(en.whatsapp_number || en.mobile) || c.contact_phone;
+    const email = inbox.normalizeEmail(en.email) || c.contact_email;
+    await db.run('UPDATE conversations SET contact_name = ?, contact_phone = ?, contact_email = ? WHERE id = ?',
+      [en.contact_name || en.company_name || c.contact_name, phone, email, c.id]);
+    if (Number(c.assignee_id) !== Number(en.salesperson_id)) {
+      await inbox.assign(c, en.salesperson_id, null).catch(() => {});
+    }
+  }
 }
 
 router.put('/:id', requireAuth, async (req, res) => {
@@ -535,7 +544,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     });
 
     if (Object.keys(changedFields).length) {
-      await refreshChatwootContact(id);
+      await refreshConversations(id);
     }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);
@@ -627,7 +636,7 @@ router.put('/:id/products', requireAuth, async (req, res) => {
     }
 
     if (changed) {
-      await refreshChatwootContact(id);
+      await refreshConversations(id);
     }
 
     const refreshed = await authorizeEnquiryAccess(id, req.user);
@@ -849,7 +858,7 @@ router.post('/', requireAuth, async (req, res) => {
         await hydrateEnquiries([existingIdem], req);
         return res.status(200).json({
           enquiry: existingIdem,
-          chatwoot: existingIdem.chatwoot,
+          welcome: existingIdem.welcome,
           idempotentReplay: true,
         });
       }
@@ -1043,10 +1052,10 @@ router.post('/', requireAuth, async (req, res) => {
       ipAddress: req.ip || '',
     });
 
-    // The visitor goes to Chatwoot (contact + WhatsApp welcome) after this answer is sent,
-    // so a slow or unreachable Chatwoot never holds up the stall.
-    await db.run("UPDATE enquiries SET chatwoot_status = 'pending' WHERE id = ?", [enquiryId]);
-    chatwoot.queueEnquirySync(enquiryId, { sendWelcomeMessage: true });
+    // The welcome WhatsApp and email go out after this answer is sent, so a slow WhatsApp or
+    // mail server never holds up the stall.
+    await db.run("UPDATE enquiries SET wa_status = 'pending', email_status = 'pending' WHERE id = ?", [enquiryId]);
+    welcome.queueWelcome(enquiryId);
 
     const created = await db.get(
       `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
@@ -1060,7 +1069,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     res.status(201).json({
       enquiry: created,
-      chatwoot: created.chatwoot,
+      welcome: created.welcome,
     });
   } catch (err) {
     res.status(400).json({ error: err.message });

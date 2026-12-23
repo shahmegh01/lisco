@@ -2,7 +2,6 @@
 // each exhibition can choose its own. The visitor gets the one chosen for their exhibition.
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -16,7 +15,9 @@ process.env.PORT = '0';
 const db = require('../server/db');
 const config = require('../server/config');
 const { createApp } = require('../server/index');
-const chatwoot = require('../server/utils/chatwoot');
+const welcome = require('../server/utils/welcome');
+const email = require('../server/utils/email');
+const { startFakeMeta, useFakeMeta, template } = require('./helpers/fakeMeta');
 const { numberPlaceholders } = require('../server/routes/welcomeTemplates');
 const migration007 = require('../server/migrations/007_welcome_templates');
 
@@ -88,7 +89,7 @@ test('P13-1: the library is admin-only, validates fields, and always keeps exact
   // Without Meta credentials, writing a new template in LISCO is refused clearly.
   r = await call('POST', '/api/welcome-templates/meta', adminToken, { label: 'New', body: 'Hello {{customer_name}}, welcome.' });
   assert.equal(r.status, 400);
-  assert.match((await r.json()).error, /META_ACCESS_TOKEN/);
+  assert.match((await r.json()).error, /WHATSAPP_WABA_ID/);
 });
 
 test('P13-2: exhibitions store their welcome message; an unknown one is refused; removing it falls back to default', async () => {
@@ -128,37 +129,14 @@ test('P13-3: a visitor gets the welcome chosen for their exhibition, else the de
   const pharma = list.find((w) => w.label === 'Pharma');
   await call('PUT', `/api/welcome-templates/${pharma.id}`, adminToken, { isDefault: true });
 
-  const conversations = [];
-  const fake = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => { body += c; });
-    req.on('end', () => {
-      const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-      const p = req.url.replace('/api/v1/accounts/1', '');
-      if (p.startsWith('/contacts/search')) return send(200, { payload: [] });
-      if (req.method === 'POST' && p === '/contacts') return send(200, { payload: { contact: { id: 601 } } });
-      if (p.startsWith('/contacts/')) return send(200, { payload: [] });
-      if (p === '/inboxes/9') {
-        return send(200, {
-          id: 9,
-          message_templates: [
-            { name: 'std_welcome', language: 'en', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, thanks from {{2}}.' }] },
-            { name: 'pharma_welcome', language: 'en', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Dear {{1}}, welcome to {{2}}. {{3}} will call you.' }] },
-          ],
-        });
-      }
-      if (req.method === 'POST' && p === '/conversations') { conversations.push(JSON.parse(body)); return send(200, { id: 900 + conversations.length }); }
-      return send(404, { error: 'not found' });
-    });
+  const fake = await startFakeMeta({
+    templates: [
+      template('std_welcome', 'Hi {{1}}, thanks from {{2}}.'),
+      template('pharma_welcome', 'Dear {{1}}, welcome to {{2}}. {{3}} will call you.'),
+    ],
   });
-  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
-  const saved = config.chatwoot;
-  config.chatwoot = { ...saved, url: `http://127.0.0.1:${fake.address().port}`, platformToken: 'platform-fake' };
-  await chatwoot.setSetting('chatwoot_account_id', '1');
-  await chatwoot.setSetting('chatwoot_api_token', 'fake-token');
-  await chatwoot.setSetting('chatwoot_whatsapp_inbox_id', '9');
-  await chatwoot.setSetting('chatwoot_auto_send', 'true');
-  await db.run("UPDATE users SET chatwoot_user_id = 31 WHERE username = 'rahul'");
+  const restore = useFakeMeta(config, fake);
+  await db.run('UPDATE exhibitions SET wa_welcome_enabled = 1');
 
   let seq = 0;
   const capture = async () => {
@@ -169,29 +147,85 @@ test('P13-3: a visitor gets the welcome chosen for their exhibition, else the de
     });
     assert.equal(r.status, 201);
     await new Promise((resolve) => setTimeout(resolve, 200));
+    return (await r.json()).enquiry.id;
   };
 
   try {
+    assert.equal((await call('POST', '/api/welcome-templates/refresh', adminToken)).status, 200);
     // Exhibition 1 has no choice: the default (Pharma) goes out, with Pharma's own placeholder mapping.
-    await capture();
-    assert.equal(conversations.length, 1);
-    assert.equal(conversations[0].message.template_params.name, 'pharma_welcome');
+    const first = await capture();
+    let sends = fake.sends();
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].template.name, 'pharma_welcome');
     const exName = (await db.get('SELECT name FROM exhibitions WHERE id = 1')).name;
-    assert.deepEqual(conversations[0].message.template_params.processed_params.body, { 1: 'Meera Joshi', 2: exName, 3: 'Rahul Sharma' });
-    assert.equal(conversations[0].message.content, `Dear Meera Joshi, welcome to ${exName}. Rahul Sharma will call you.`);
+    assert.deepEqual(sends[0].template.components[0].parameters.map((p) => p.text), ['Meera Joshi', exName, 'Rahul Sharma']);
+    const firstMsg = await db.get('SELECT m.body FROM messages m JOIN enquiries e ON e.wa_message_id = m.id WHERE e.id = ?', [first]);
+    assert.equal(firstMsg.body, `Dear Meera Joshi, welcome to ${exName}. Rahul Sharma will call you.`);
 
     // Exhibition 1 chooses Standard: the next visitor gets Standard.
     await call('PUT', '/api/exhibitions/1', adminToken, { welcome_template_id: std.id });
     await capture();
-    assert.equal(conversations.length, 2);
-    assert.equal(conversations[1].message.template_params.name, 'std_welcome');
-    assert.equal(conversations[1].message.content.startsWith('Hi Meera Joshi, thanks from '), true);
+    sends = fake.sends();
+    assert.equal(sends.length, 2);
+    assert.equal(sends[1].template.name, 'std_welcome');
+
+    // WhatsApp welcome switched off for exhibition 1: nothing goes out, and the reason is recorded.
+    assert.equal((await call('PUT', '/api/exhibitions/1', adminToken, { wa_welcome_enabled: false })).status, 200);
+    const off = await capture();
+    assert.equal(fake.sends().length, 2, 'no welcome sent while switched off');
+    const offRow = await db.get('SELECT wa_status, wa_error FROM enquiries WHERE id = ?', [off]);
+    assert.equal(offRow.wa_status, 'skipped');
+    assert.match(offRow.wa_error, /switched off for this exhibition/);
+    // Back on: the next visitor gets it again.
+    assert.equal((await call('PUT', '/api/exhibitions/1', adminToken, { wa_welcome_enabled: true })).status, 200);
+    await capture();
+    assert.equal(fake.sends().length, 3);
   } finally {
-    config.chatwoot = saved;
-    await chatwoot.setSetting('chatwoot_api_token', '');
-    await chatwoot.setSetting('chatwoot_account_id', '');
+    restore();
+    await db.run('UPDATE exhibitions SET wa_welcome_enabled = 1 WHERE id = 1');
     await call('PUT', '/api/exhibitions/1', adminToken, { welcome_template_id: '' });
-    await new Promise((r) => fake.close(r));
+    await fake.close();
+  }
+});
+
+test('P13-3b: welcome emails: per-exhibition choice, default fallback, fields filled in', async () => {
+  const savedEmail = { ...config.email };
+  Object.assign(config.email, { transport: 'json', fromAddress: 'sales@lisco.test' });
+  await db.run('UPDATE exhibitions SET email_welcome_enabled = 1');
+  try {
+    let r = await call('POST', '/api/channels/email-templates', adminToken, { label: 'Pharma mail', subject: 'Welcome {{customer_name}} to {{exhibition_name}}', body: 'Dear {{customer_name}},\n{{salesperson_name}} will call you about {{products}}.' });
+    assert.equal(r.status, 201);
+    const pharmaMail = (await r.json()).id;
+    assert.equal((await call('PUT', '/api/exhibitions/1', adminToken, { email_template_id: 99999 })).status, 400);
+    r = await call('PUT', '/api/exhibitions/1', adminToken, { email_template_id: pharmaMail });
+    assert.equal(r.status, 200);
+    let exs = (await (await call('GET', '/api/exhibitions', adminToken)).json()).exhibitions;
+    assert.equal(exs.find((e) => e.id === 1).email_template_label, 'Pharma mail');
+
+    r = await call('POST', '/api/enquiries', rahulToken, {
+      exhibition_id: 1, company_name: 'Mail Corp', contact_name: 'Ravi Iyer', mobile: '9844466601', email: 'ravi@mailcorp.test',
+      whatsapp_consent: true, products: [{ product_id: 1, quantity: 1 }],
+    });
+    assert.equal(r.status, 201);
+    const id = (await r.json()).enquiry.id;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const exName = (await db.get('SELECT name FROM exhibitions WHERE id = 1')).name;
+    const mail = email.recorded.find((m) => m.to === 'ravi@mailcorp.test');
+    assert.ok(mail);
+    assert.equal(mail.subject, `Welcome Ravi Iyer to ${exName}`);
+    assert.match(mail.text, /Rahul Sharma will call you about/);
+    const en = await db.get('SELECT email_status FROM enquiries WHERE id = ?', [id]);
+    assert.equal(en.email_status, 'sent');
+    // The welcome starts an email conversation assigned to the salesperson.
+    const conv = await db.get("SELECT * FROM conversations WHERE enquiry_id = ? AND channel = 'email'", [id]);
+    assert.ok(conv);
+
+    // Removing the exhibition's choice falls back to the default.
+    await call('DELETE', `/api/channels/email-templates/${pharmaMail}`, adminToken);
+    exs = (await (await call('GET', '/api/exhibitions', adminToken)).json()).exhibitions;
+    assert.equal(exs.find((e) => e.id === 1).email_template_id, null);
+  } finally {
+    Object.assign(config.email, savedEmail);
   }
 });
 
@@ -208,9 +242,9 @@ test('P13-5: the welcome template chosen before the library existed becomes its 
   const ctx = { query: db.query, get: db.get, run: db.run, execRaw: db.execRaw, dbClient: 'sqlite' };
   await db.run('UPDATE exhibitions SET welcome_template_id = NULL');
   await db.run('DELETE FROM welcome_templates');
-  await chatwoot.setSetting('chatwoot_welcome_template', 'legacy_welcome');
-  await chatwoot.setSetting('chatwoot_welcome_language', 'en_US');
-  await chatwoot.setSetting('chatwoot_welcome_params', 'customer_name,company_name');
+  await welcome.setSetting('chatwoot_welcome_template', 'legacy_welcome');
+  await welcome.setSetting('chatwoot_welcome_language', 'en_US');
+  await welcome.setSetting('chatwoot_welcome_params', 'customer_name,company_name');
   await migration007.up(ctx);
   const rows = await db.query('SELECT * FROM welcome_templates');
   assert.equal(rows.length, 1);

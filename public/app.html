@@ -8,8 +8,11 @@
   <meta name="description" content="LeadPro stall app: capture visiting cards and QR codes, tag products and send the WhatsApp follow-up from the stall." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
   <link rel="manifest" href="/manifest.json" />
+  <script src="/js/boot.js"></script>
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/documents.css" />
+  <link rel="stylesheet" href="/css/inbox.css" />
+  <link rel="stylesheet" href="/css/dropdown.css" />
 </head>
 <body class="pwa-body">
   <div class="pwa-shell">
@@ -24,6 +27,7 @@
       </div>
       <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
         <a href="/admin" class="btn btn-sm" style="background:rgba(255,255,255,0.08); color:#E4E1DC; border-color:rgba(255,255,255,0.16);">Admin</a>
+        <button id="notifBtn" type="button" class="btn btn-sm pwa-bell hidden" aria-label="Notifications" style="background:rgba(255,255,255,0.08); color:#FFFFFF; border-color:rgba(255,255,255,0.16);"><span class="icon-slot" data-icon="bell"></span><span class="pwa-badge hidden" id="notifBadge">0</span></button>
         <button id="logoutBtn" type="button" class="btn btn-sm hidden" style="background:rgba(255,255,255,0.12); color:#FFFFFF; border-color:rgba(255,255,255,0.2);">Logout</button>
       </div>
     </header>
@@ -325,7 +329,7 @@
             <label class="card" style="display:flex; align-items:flex-start; gap:10px; padding:12px 14px; margin-bottom:14px; cursor:pointer;">
               <input type="checkbox" id="vWhatsappConsent" checked style="margin-top:3px; accent-color:var(--brand-600);" />
               <span style="font-size:12.5px; color:var(--text-secondary);">
-                <strong>WhatsApp consent:</strong> The visitor agrees to receive a WhatsApp welcome message. Their replies arrive in the Chats inbox.
+                <strong>Contact consent:</strong> The visitor agrees to receive a welcome message on WhatsApp and by email. Their replies arrive in Chats.
               </span>
             </label>
 
@@ -410,13 +414,9 @@
 
             <div class="card" style="margin-bottom:16px;">
               <div class="card-header" style="padding:12px 14px;">
-                <span class="card-title" style="font-size:13.5px;">Chats (Chatwoot)</span>
-                <span class="badge badge-gray" id="cwStatusBadge">Adding</span>
+                <span class="card-title" style="font-size:13.5px;">Welcome messages</span>
               </div>
-              <div class="card-body" style="padding:14px;">
-                <div style="font-size:12.5px; color:var(--text-secondary);" id="cwStatusText"></div>
-                <button type="button" class="btn btn-secondary btn-sm hidden" id="cwOpenChatBtn" style="margin-top:10px;">Open chat</button>
-              </div>
+              <div class="card-body" style="padding:14px;" id="welcomeResult"></div>
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
@@ -446,12 +446,11 @@
               <select id="historyExhibitionFilter" class="form-control">
                 <option value="">All Assigned Exhibitions</option>
               </select>
-              <select id="historyCwFilter" class="form-control">
-                <option value="">All chat statuses</option>
-                <option value="welcome_sent">Welcome sent</option>
-                <option value="contact_synced">In Chatwoot</option>
-                <option value="failed,welcome_failed">Needs attention</option>
-                <option value="pending,not_synced,not_connected">Waiting</option>
+              <select id="historyWelcomeFilter" class="form-control">
+                <option value="">Any welcome status</option>
+                <option value="sent">Welcome sent</option>
+                <option value="failed">Not delivered</option>
+                <option value="waiting">Sending or not sent</option>
               </select>
             </div>
             <div style="display:flex; gap:8px; align-items:center;">
@@ -462,6 +461,17 @@
         </div>
 
         <div id="myEnquiriesList"></div>
+      </section>
+
+      <!-- SCREEN 8: CHATS (WhatsApp + email) -->
+      <section id="chatsScreenPane" class="hidden pwa-chats">
+        <div id="chatsMount" class="app-inbox"></div>
+      </section>
+
+      <!-- SCREEN 9: NOTIFICATIONS -->
+      <section id="notifScreenPane" class="hidden pwa-content">
+        <h2 style="margin:0 0 12px; font-size:17px; font-weight:700;">Notifications</h2>
+        <div id="notifMount"></div>
       </section>
     </main>
 
@@ -479,8 +489,8 @@
         <span class="icon-slot" data-icon="enquiries"></span>
         <span>My Enquiries</span>
       </button>
-      <button type="button" class="pwa-nav-btn" id="navChatsBtn">
-        <span class="icon-slot" data-icon="chat"></span>
+      <button type="button" class="pwa-nav-btn" data-tab="chats" id="navChatsBtn">
+        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="chat"></span><span class="pwa-badge hidden" id="navChatsBadge">0</span></span>
         <span>Chats</span>
       </button>
     </nav>
@@ -500,9 +510,12 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/vendor/jsqr/jsQR.js" defer></script>
+  <script src="/js/unsaved.js" defer></script>
+  <script src="/js/dropdown.js" defer></script>
   <script src="/js/icons.js" defer></script>
   <script src="/js/scan-prep.js" defer></script>
   <script src="/js/documents.js" defer></script>
+  <script src="/js/inbox.js" defer></script>
   <script src="/js/app.js" defer></script>
   <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
     <div class="modal" style="max-width: 460px;">

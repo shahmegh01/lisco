@@ -123,7 +123,7 @@ function getSqliteSchema() {
       requirement_notes TEXT DEFAULT ''
     );
 
-    -- Legacy: WhatsApp now runs through Chatwoot. Kept so older records and migrations still work.
+    -- Legacy: unused since WhatsApp moved to the inbox tables (migration 008). Kept for older records.
     CREATE TABLE IF NOT EXISTS whatsapp_templates (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL UNIQUE,
@@ -342,9 +342,6 @@ async function seedInitialData() {
   // 1. Settings
   const defaultSettings = [
     ['company_name', config.companyName],
-    ['chatwoot_auto_send', 'true'],
-    ['chatwoot_welcome_language', 'en'],
-    ['chatwoot_welcome_params', 'customer_name,company_name,exhibition_name'],
   ];
   for (const [k, v] of defaultSettings) {
     await run(

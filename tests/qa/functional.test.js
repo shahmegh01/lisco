@@ -102,9 +102,10 @@ test('FUNC01 manual capture end to end: draft survives refresh, one submit, save
   await page.waitForSelector('#stepProductsPane:not(.hidden)');
 
   // Refresh in the middle of the flow: the draft must come back.
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForSelector('#resumeDraftBtn', { state: 'visible' });
-  await page.click('#resumeDraftBtn');
+  await page.reload({ waitUntil: 'load' }); // not networkidle: the signed-in app keeps a live inbox stream open
+  // The address (/app/new) keeps the capture screen open, so the draft is back without a Resume tap.
+  assert.equal(new URL(page.url()).pathname, '/app/new');
+  await page.waitForSelector('#captureScreenPane:not(.hidden)');
   await page.waitForFunction(() => /E2E Visitor/.test(document.querySelector('#vContactName')?.value || ''));
   if (await page.locator('#stepReviewPane:not(.hidden)').isVisible()) await page.click('#goToProductsBtn');
   await page.waitForSelector('#stepProductsPane:not(.hidden)');
@@ -136,8 +137,10 @@ test('FUNC01 manual capture end to end: draft survives refresh, one submit, save
   assert.equal(saved.mobile, mobile);
   assert.equal(saved.products_total_quantity, 3);
   assert.equal(saved.salesperson_username, 'rahul');
-  assert.ok(saved.chatwoot, 'the Chatwoot sync state is reported');
-  assert.notEqual(saved.chatwoot.status, 'welcome_sent', 'never claims a welcome was sent when Chatwoot is not connected');
+  assert.ok(saved.welcome, 'the welcome message state is reported');
+  for (const ch of ['whatsapp', 'email']) {
+    assert.ok(!['sent', 'delivered', 'read'].includes(saved.welcome[ch]?.status), `never claims a ${ch} welcome was sent when the channel is not set up`);
+  }
   assert.deepEqual(errors, []);
   await ctx.close();
 });

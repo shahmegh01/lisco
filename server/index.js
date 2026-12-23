@@ -9,7 +9,8 @@ const exhibitionRoutes = require('./routes/exhibitions');
 const salespersonRoutes = require('./routes/salespeople');
 const catalogRoutes = require('./routes/catalog');
 const enquiryRoutes = require('./routes/enquiries');
-const chatwootRoutes = require('./routes/chatwoot');
+const inboxRoutes = require('./routes/inbox');
+const channelRoutes = require('./routes/channels');
 const welcomeTemplateRoutes = require('./routes/welcomeTemplates');
 const reportRoutes = require('./routes/reports');
 const documentRoutes = require('./routes/documents');
@@ -53,7 +54,8 @@ function createApp() {
         status: 'ok',
         database: 'connected',
         dbClient: config.dbClient,
-        chatwoot: config.chatwoot.url && config.chatwoot.platformToken ? 'configured' : 'not_configured',
+        whatsapp: config.whatsapp.phoneNumberId && config.whatsapp.accessToken ? 'configured' : 'not_configured',
+        email: config.email.smtpHost || config.email.transport === 'json' ? 'configured' : 'not_configured',
         timestamp: new Date().toISOString(),
       });
     } catch {
@@ -71,17 +73,19 @@ function createApp() {
   app.use('/api/salespeople', salespersonRoutes);
   app.use('/api', catalogRoutes);
   app.use('/api/enquiries', enquiryRoutes);
-  app.use('/api/chatwoot', chatwootRoutes);
+  app.use('/api/inbox', inboxRoutes);
+  app.use('/api/channels', channelRoutes);
+  app.use('/api/whatsapp/webhook', channelRoutes.webhook);
   app.use('/api/welcome-templates', welcomeTemplateRoutes);
   app.use('/api/reports', reportRoutes);
   app.use('/api/documents', documentRoutes);
   app.use('/d', documentRoutes.publicRouter);
 
   // Page routes
-  app.get('/admin', (req, res) => {
+  app.get(/^\/admin(\/[A-Za-z0-9/_-]*)?$/, (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'public', 'admin.html'));
   });
-  app.get(['/app', '/sales'], (req, res) => {
+  app.get([/^\/app(\/[A-Za-z0-9/_-]*)?$/, '/sales'], (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'public', 'app.html'));
   });
 
@@ -110,6 +114,11 @@ function createApp() {
 async function startServer() {
   await db.initDb();
   const app = createApp();
+  // Replies by email are fetched every EMAIL_POLL_SECONDS; snoozed chats reopen when due.
+  const email = require('./utils/email');
+  const inbox = require('./utils/inbox');
+  if (email.startPolling()) console.log(`- Email replies:   checking ${config.email.fromAddress} every ${config.email.pollSeconds}s`);
+  setInterval(() => inbox.wakeSnoozed().catch(() => {}), 60 * 1000).unref();
   const server = app.listen(config.port, () => {
     console.log(`Digital Exhibition Lead Management System running at http://localhost:${config.port}`);
     console.log(`- Portal:          http://localhost:${config.port}/`);

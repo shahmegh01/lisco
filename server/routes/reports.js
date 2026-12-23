@@ -43,16 +43,20 @@ async function computeAggregates(query) {
   const activeSalesRow = await db.get("SELECT COUNT(*) AS cnt FROM users WHERE role = 'salesperson' AND is_active = 1");
   const activeExRow = await db.get("SELECT COUNT(*) AS cnt FROM exhibitions WHERE status = 'active' AND archived_at IS NULL");
 
-  // Where each visitor stands in Chatwoot. Conversations themselves (replies, delivery) live in Chatwoot.
-  const cwStatsRow = await db.get(
+  // Welcome messages (WhatsApp or email) and the state of conversations.
+  const welcomeRow = await db.get(
     `SELECT
-       SUM(CASE WHEN en.chatwoot_status = 'welcome_sent' THEN 1 ELSE 0 END) AS welcome_cnt,
-       SUM(CASE WHEN en.chatwoot_status IN ('welcome_sent', 'contact_synced', 'welcome_failed') THEN 1 ELSE 0 END) AS synced_cnt,
-       SUM(CASE WHEN en.chatwoot_status IN ('failed', 'welcome_failed') THEN 1 ELSE 0 END) AS failed_cnt,
-       SUM(CASE WHEN en.chatwoot_status IN ('pending', 'not_synced', 'not_connected') THEN 1 ELSE 0 END) AS waiting_cnt
+       SUM(CASE WHEN en.wa_status IN ('sent', 'delivered', 'read') OR en.email_status IN ('sent', 'delivered', 'read') THEN 1 ELSE 0 END) AS welcomed_cnt,
+       SUM(CASE WHEN en.wa_status = 'failed' OR en.email_status = 'failed' THEN 1 ELSE 0 END) AS failed_cnt
      FROM enquiries en
      ${f.whereSql}`,
     f.params
+  );
+  const convRow = await db.get(
+    `SELECT
+       SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_cnt,
+       SUM(CASE WHEN status = 'open' AND last_message_direction = 'in' THEN 1 ELSE 0 END) AS waiting_cnt
+     FROM conversations`
   );
 
   const scanRow = await db.get(
@@ -143,10 +147,10 @@ async function computeAggregates(query) {
       todayEnquiries: Number(todayEnqRow?.cnt || 0),
       activeSalespeople: Number(activeSalesRow?.cnt || 0),
       activeExhibitions: Number(activeExRow?.cnt || 0),
-      chatwootSynced: Number(cwStatsRow?.synced_cnt || 0),
-      chatwootWelcomeSent: Number(cwStatsRow?.welcome_cnt || 0),
-      chatwootFailed: Number(cwStatsRow?.failed_cnt || 0),
-      chatwootWaiting: Number(cwStatsRow?.waiting_cnt || 0),
+      welcomed: Number(welcomeRow?.welcomed_cnt || 0),
+      welcomeFailed: Number(welcomeRow?.failed_cnt || 0),
+      openConversations: Number(convRow?.open_cnt || 0),
+      awaitingReply: Number(convRow?.waiting_cnt || 0),
     },
     scanBreakdown: {
       qr: Number(scanRow?.qr || 0),
@@ -174,7 +178,7 @@ router.get('/dashboard', requireAuth, requireAdmin, async (req, res) => {
     const recentEnquiries = await db.query(
       `SELECT en.id, en.enquiry_code, en.company_name, en.contact_name, en.mobile, en.scan_method, en.status, en.created_at,
               u.name AS salesperson_name, ex.name AS exhibition_name,
-              en.chatwoot_status
+              en.wa_status, en.email_status
        FROM enquiries en
        JOIN users u ON u.id = en.salesperson_id
        JOIN exhibitions ex ON ex.id = en.exhibition_id

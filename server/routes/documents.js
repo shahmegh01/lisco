@@ -1,9 +1,10 @@
-// Quotations and proforma invoices: draft, create, download, send on WhatsApp.
+// Quotations and proforma invoices: draft, create, download, send on WhatsApp or by email.
 // A salesperson works only on their own visitors' documents; an admin on everyone's.
 const express = require('express');
 const db = require('../db');
 const config = require('../config');
-const chatwoot = require('../utils/chatwoot');
+const inbox = require('../utils/inbox');
+const outbox = require('../utils/outbox');
 const docs = require('../utils/documents');
 const { logActivity } = require('../utils/activity');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
@@ -17,7 +18,8 @@ const nowStr = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 function fail(res, err) {
   if (err instanceof InputError || err instanceof docs.DocumentError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof chatwoot.ChatwootError) return res.status(err.status === 404 ? 404 : 502).json({ error: err.message });
+  if (err instanceof inbox.InboxError) return res.status(err.status || 400).json({ error: err.message });
+  if (outbox.channelError(err)) return res.status(err.status || 502).json({ error: err.message });
   console.error('[documents]', err);
   return res.status(500).json({ error: 'Something went wrong with this document. Please try again.' });
 }
@@ -74,7 +76,8 @@ function view(docRow, extra = {}) {
     terms: docRow.terms || '',
     createdAt: docRow.created_at,
     sentAt: docRow.sent_at,
-    conversationId: docRow.chatwoot_conversation_id,
+    conversationId: docRow.conversation_id || null,
+    sentVia: docRow.sent_via || null,
     ...extra,
   };
 }
@@ -202,6 +205,7 @@ router.get('/draft', requireAuth, async (req, res) => {
       products: products.map((p) => ({ ...p, unit_price: Number(p.unit_price), gst_rate: Number(p.gst_rate) })),
       settingsMissing: missing,
       canSendWhatsApp: Boolean(enquiry.whatsapp_number || enquiry.mobile) && Boolean(Number(enquiry.whatsapp_consent)),
+      canSendEmail: Boolean(enquiry.email),
     });
   } catch (err) {
     fail(res, err);
@@ -319,7 +323,10 @@ async function pdfFor(docRow) {
   });
 }
 
-async function sendOnWhatsApp(docRow, user) {
+// Sends the PDF into the visitor's conversation. WhatsApp: as a file inside the 24-hour window,
+// otherwise through the approved document template (WhatsApp fetches the PDF from the public
+// link). Email: attached to a message in the visitor's email thread.
+async function sendDocument(docRow, user, channel = 'whatsapp') {
   const settings = await docs.getSettings();
   const type = docs.DOC_TYPES[docRow.doc_type];
   const fileName = `${docRow.doc_number}.pdf`;
@@ -327,31 +334,57 @@ async function sendOnWhatsApp(docRow, user) {
   const sellerName = settings.seller_name || 'our company';
   const caption = `Dear ${customerName}, please find attached ${type.label.toLowerCase()} ${docRow.doc_number} from ${sellerName}.`;
   const ts = nowStr();
+  let conv = null;
+  let result;
   try {
+    conv = await inbox.conversationForEnquiry(docRow.enquiry_id, channel);
     const pdf = await pdfFor(docRow);
-    const result = await chatwoot.sendDocument({
-      enquiryId: docRow.enquiry_id,
-      file: { buffer: pdf, type: 'application/pdf', name: fileName },
-      caption,
-      template: {
-        name: settings[docRow.doc_type === 'proforma' ? 'doc_proforma_template' : 'doc_quotation_template'],
-        language: settings.doc_template_language || 'en',
-        params: { 1: customerName, 2: docRow.doc_number, 3: sellerName },
-      },
-      publicUrl: docs.publicPdfUrl(docRow),
-    });
-    await db.run(
-      `UPDATE sales_documents SET status = 'sent', send_error = '', chatwoot_conversation_id = ?, chatwoot_message_id = ?, sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
-      [result.conversationId, result.messageId, user.id, ts, ts, docRow.id]
-    );
-    await logActivity({ actorUserId: user.id, entityType: 'document', entityId: docRow.id, action: 'document_sent', details: { number: docRow.doc_number, via: result.via } });
-    return { sent: true, via: result.via };
+    if (channel === 'email') {
+      const [id] = await outbox.sendReply(user, conv, {
+        text: `${caption}\n\nPlease reply to this email if you have any questions.\n\nRegards,\n${user.name}\n${sellerName}`,
+        files: [{ buffer: pdf, mime: 'application/pdf', fileName }],
+        subject: `${type.label} ${docRow.doc_number} from ${sellerName}`,
+      });
+      const msg = await db.get('SELECT status, error FROM messages WHERE id = ?', [id]);
+      result = { id, sent: msg.status !== 'failed', error: msg.error, via: 'email' };
+    } else if (inbox.replyWindow(conv).open) {
+      result = { ...(await outbox.sendWhatsAppDocument(user, conv, { buffer: pdf, fileName, caption })), via: 'attachment' };
+    } else {
+      const name = settings[docRow.doc_type === 'proforma' ? 'doc_proforma_template' : 'doc_quotation_template'];
+      if (!name) throw new inbox.InboxError('No WhatsApp template is set for this document type (Billing settings). The visitor has not messaged in the last 24 hours, so only a template can be sent.');
+      const link = docs.publicPdfUrl(docRow);
+      if (!link) throw new inbox.InboxError('LISCO has no public address (PUBLIC_BASE_URL), so WhatsApp cannot download the PDF. Download it and share it, or send it by email.');
+      const [stored] = outbox.storeFiles([{ buffer: pdf, fileName, mime: 'application/pdf' }]);
+      result = {
+        ...(await outbox.sendTemplate(user, conv, {
+          name,
+          language: settings.doc_template_language || 'en',
+          params: [customerName, docRow.doc_number, sellerName],
+          headerDocument: { link, filename: fileName },
+          attachment: stored,
+        })),
+        via: 'template',
+      };
+    }
   } catch (err) {
-    const message = err instanceof chatwoot.ChatwootError ? err.message : 'Could not send on WhatsApp';
-    if (!(err instanceof chatwoot.ChatwootError)) console.error('[documents] send', err);
-    await db.run("UPDATE sales_documents SET status = 'failed', send_error = ?, updated_at = ? WHERE id = ?", [message.slice(0, 500), ts, docRow.id]);
-    return { sent: false, error: message };
+    if (!(err instanceof inbox.InboxError) && !outbox.channelError(err)) console.error('[documents] send', err);
+    result = { sent: false, error: err instanceof inbox.InboxError || outbox.channelError(err) ? err.message : 'Could not send the document' };
   }
+  if (result.sent) {
+    await db.run(
+      "UPDATE sales_documents SET status = 'sent', send_error = '', conversation_id = ?, message_id = ?, sent_via = ?, sent_by = ?, sent_at = ?, updated_at = ? WHERE id = ?",
+      [conv.id, result.id, channel, user.id, ts, ts, docRow.id]
+    );
+    await logActivity({ actorUserId: user.id, entityType: 'document', entityId: docRow.id, action: 'document_sent', details: { number: docRow.doc_number, channel, via: result.via } });
+    return { sent: true, via: result.via, channel, conversationId: Number(conv.id) };
+  }
+  await db.run("UPDATE sales_documents SET status = 'failed', send_error = ?, sent_via = ?, conversation_id = ?, updated_at = ? WHERE id = ?",
+    [String(result.error || 'Not sent').slice(0, 500), channel, conv ? conv.id : null, ts, docRow.id]);
+  return { sent: false, error: result.error, channel };
+}
+
+function sendChannel(b) {
+  return b && b.channel === 'email' ? 'email' : 'whatsapp';
 }
 
 router.post('/', requireAuth, async (req, res) => {
@@ -373,7 +406,7 @@ router.post('/', requireAuth, async (req, res) => {
     let docRow = await db.get('SELECT * FROM sales_documents WHERE id = ?', [docId]);
     let send = null;
     if (b.send === true || b.send === 'true') {
-      send = await sendOnWhatsApp(docRow, req.user);
+      send = await sendDocument(docRow, req.user, sendChannel(b));
       docRow = await db.get('SELECT * FROM sales_documents WHERE id = ?', [docId]);
     }
     res.status(201).json({ document: view(docRow), send });
@@ -461,7 +494,7 @@ router.get('/:id/pdf', requireAuth, async (req, res) => {
 router.post('/:id/send', requireAuth, async (req, res) => {
   try {
     const { docRow } = await documentFor(req.params.id, req.user);
-    const send = await sendOnWhatsApp(docRow, req.user);
+    const send = await sendDocument(docRow, req.user, sendChannel(req.body));
     const updated = await db.get('SELECT * FROM sales_documents WHERE id = ?', [docRow.id]);
     res.status(send.sent ? 200 : 502).json({ document: view(updated), send, error: send.sent ? undefined : send.error });
   } catch (err) {

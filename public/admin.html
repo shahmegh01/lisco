@@ -4,11 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeadPro | Admin</title>
-  <meta name="description" content="LeadPro admin: exhibition enquiries, salespeople, product catalogue, Chatwoot inbox and reports." />
+  <meta name="description" content="LeadPro admin: exhibition enquiries, salespeople, product catalogue, WhatsApp and email inbox, and reports." />
   <link rel="icon" href="/assets/icon-192.svg" type="image/svg+xml" />
+  <script src="/js/boot.js"></script>
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/admin.css" />
   <link rel="stylesheet" href="/css/documents.css" />
+  <link rel="stylesheet" href="/css/inbox.css" />
+  <link rel="stylesheet" href="/css/dropdown.css" />
 </head>
 <body class="admin-body">
   <!-- Sign in -->
@@ -18,10 +21,10 @@
         <div class="login-art-inner">
           <div class="brand-mark brand-mark-lg">LP</div>
           <h2>Every visitor, every conversation, one place.</h2>
-          <p>Capture leads at the stall, follow up on WhatsApp in the shared inbox, and see what each exhibition brought in.</p>
+          <p>Capture leads at the stall, follow up on WhatsApp and email from one inbox, and see what each exhibition brought in.</p>
           <ul class="login-points">
             <li>Visiting cards, QR codes and websites read automatically</li>
-            <li>Visitors land in the Chatwoot inbox with their exhibition details</li>
+            <li>WhatsApp chats and emails with each visitor, next to their enquiry</li>
             <li>Reports by exhibition, product and salesperson</li>
           </ul>
         </div>
@@ -68,18 +71,29 @@
         <button class="side-link" data-view="enquiries"><span class="side-link-left" data-icon="enquiries">Enquiries</span><span class="side-count" id="navCountEnquiries">0</span></button>
         <button class="side-link" data-view="documents"><span class="side-link-left" data-icon="file">Quotes &amp; invoices</span></button>
 
-        <div class="nav-group-label">Conversations</div>
-        <button class="side-link" data-view="inbox"><span class="side-link-left" data-icon="inbox">Inbox</span><span class="side-dot hidden" id="navInboxDot" title="Chatwoot is not connected"></span></button>
+        <div class="nav-group nav-group-open" id="navConvGroup">
+          <button type="button" class="side-link side-group-toggle" id="navConvToggle" aria-expanded="true" aria-controls="navConvSub">
+            <span class="side-link-left" data-icon="chat">Conversations</span>
+            <span class="side-group-right"><span class="side-count side-count-alert hidden" id="navConvUnread">0</span><span class="side-caret" aria-hidden="true"></span></span>
+          </button>
+          <div class="side-sub" id="navConvSub">
+            <button class="side-link side-sublink" data-view="inbox" data-channel="whatsapp"><span class="side-link-left" data-icon="whatsapp">WhatsApp</span><span class="side-count side-count-alert hidden" id="navCountWa">0</span></button>
+            <button class="side-link side-sublink" data-view="inbox" data-channel="email"><span class="side-link-left" data-icon="mail">Email</span><span class="side-count side-count-alert hidden" id="navCountEmail">0</span></button>
+            <div class="side-sub-label">Templates</div>
+            <button class="side-link side-sublink" data-view="wa-templates"><span class="side-link-left" data-icon="layers">WhatsApp templates</span></button>
+            <button class="side-link side-sublink" data-view="email-templates"><span class="side-link-left" data-icon="mail">Email templates</span></button>
+          </div>
+        </div>
 
         <div class="nav-group-label">Setup</div>
         <button class="side-link" data-view="exhibitions"><span class="side-link-left" data-icon="exhibitions">Exhibitions</span><span class="side-count" id="navCountExhibitions">0</span></button>
         <button class="side-link" data-view="products"><span class="side-link-left" data-icon="products">Products</span><span class="side-count" id="navCountProducts">0</span></button>
         <button class="side-link" data-view="salespeople"><span class="side-link-left" data-icon="users">Salespeople</span><span class="side-count" id="navCountSalespeople">0</span></button>
-        <button class="side-link" data-view="integrations"><span class="side-link-left" data-icon="plug">Integrations</span></button>
         <button class="side-link" data-view="billing"><span class="side-link-left" data-icon="receipt">Billing</span></button>
 
         <div class="nav-group-label">Insights</div>
         <button class="side-link" data-view="reports"><span class="side-link-left" data-icon="reports">Reports</span></button>
+        <button class="side-link" data-view="integrations"><span class="side-link-left" data-icon="settings">Channel settings</span><span class="side-dot hidden" id="navChannelDot" title="WhatsApp or email is not set up"></span></button>
       </nav>
 
       <div class="sidebar-footer">
@@ -147,13 +161,13 @@
               <span class="kpi-icon kpi-icon-amber" data-kpi-icon="exhibitions"></span>
               <span class="kpi-text"><span class="kpi-label">Active exhibitions</span><span class="kpi-value" id="kpiActiveExhibitions">0</span><span class="kpi-hint">Manage events</span></span>
             </button>
-            <button type="button" class="kpi-card" id="kpiCardCwSynced">
-              <span class="kpi-icon kpi-icon-green" data-kpi-icon="inbox"></span>
-              <span class="kpi-text"><span class="kpi-label">In Chatwoot</span><span class="kpi-value" id="kpiCwSynced">0</span><span class="kpi-hint"><span id="kpiCwWelcome">0</span> welcomed on WhatsApp</span></span>
+            <button type="button" class="kpi-card" id="kpiCardConversations">
+              <span class="kpi-icon kpi-icon-green" data-kpi-icon="chat"></span>
+              <span class="kpi-text"><span class="kpi-label">Open conversations</span><span class="kpi-value" id="kpiOpenConversations">0</span><span class="kpi-hint"><span id="kpiAwaitingReply">0</span> waiting for a reply</span></span>
             </button>
-            <button type="button" class="kpi-card kpi-alert" id="kpiCardCwFailed">
-              <span class="kpi-icon kpi-icon-red" data-kpi-icon="chat"></span>
-              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiCwFailed">0</span><span class="kpi-hint">Sync or welcome failed</span></span>
+            <button type="button" class="kpi-card kpi-alert" id="kpiCardWelcomeFailed">
+              <span class="kpi-icon kpi-icon-red" data-kpi-icon="bell"></span>
+              <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiWelcomeFailed">0</span><span class="kpi-hint">Welcome not delivered · <span id="kpiWelcomed">0</span> welcomed</span></span>
             </button>
           </div>
 
@@ -203,7 +217,7 @@
                     <th>Exhibition</th>
                     <th>Salesperson</th>
                     <th>Source</th>
-                    <th>Chatwoot</th>
+                    <th>Welcome</th>
                     <th>Date</th>
                   </tr>
                 </thead>
@@ -235,16 +249,13 @@
                 <select id="enqFilterSalesperson" class="form-control" aria-label="Filter enquiries by salesperson"><option value="">All salespeople</option></select>
                 <select id="enqFilterProduct" class="form-control" aria-label="Filter enquiries by product"><option value="">All products</option></select>
                 <select id="enqFilterExhibition" class="form-control" aria-label="Filter enquiries by exhibition"><option value="">All exhibitions</option></select>
-                <select id="enqFilterCwStatus" class="form-control" aria-label="Filter enquiries by Chatwoot status">
-                  <option value="">Any Chatwoot status</option>
-                  <option value="failed,welcome_failed">Needs attention</option>
-                  <option value="welcome_sent">Welcome sent</option>
-                  <option value="contact_synced">Contact added</option>
-                  <option value="welcome_failed">Welcome failed</option>
-                  <option value="failed">Sync failed</option>
-                  <option value="pending">Syncing</option>
-                  <option value="not_synced">Not synced</option>
-                  <option value="not_connected">Not connected</option>
+                <select id="enqFilterWelcome" class="form-control" aria-label="Filter enquiries by welcome message">
+                  <option value="">Any welcome status</option>
+                  <option value="failed">Welcome not delivered</option>
+                  <option value="sent,delivered,read">Welcome sent</option>
+                  <option value="read">Welcome read</option>
+                  <option value="pending">Sending</option>
+                  <option value="skipped,not_sent">Not sent</option>
                 </select>
                 <select id="enqFilterStatus" class="form-control" aria-label="Filter enquiries by lead status">
                   <option value="">Any lead status</option>
@@ -271,7 +282,7 @@
 
           <div class="card">
             <div class="table-wrap">
-              <table class="table">
+              <table class="table table-compact" id="enquiriesTable">
                 <thead>
                   <tr>
                     <th><button type="button" class="sort-btn" data-sort="enquiry_code">Enquiry ID<span class="sort-arrow" aria-hidden="true"></span></button></th>
@@ -280,7 +291,7 @@
                     <th><button type="button" class="sort-btn" data-sort="products_count">Products<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="salesperson_name">Salesperson<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="exhibition_name">Exhibition<span class="sort-arrow" aria-hidden="true"></span></button></th>
-                    <th><button type="button" class="sort-btn" data-sort="chatwoot_status">Chatwoot<span class="sort-arrow" aria-hidden="true"></span></button></th>
+                    <th><button type="button" class="sort-btn" data-sort="wa_status">Welcome<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th><button type="button" class="sort-btn" data-sort="status">Status<span class="sort-arrow" aria-hidden="true"></span></button></th>
                     <th data-nosort="1">Action</th>
                   </tr>
@@ -303,93 +314,20 @@
           </div>
         </section>
 
-        <!-- Inbox (Chatwoot) -->
+        <!-- Conversations (WhatsApp + email) -->
         <section id="view-inbox" class="hidden">
-          <div class="inbox-shell">
-            <div class="inbox-bar">
-              <div class="inbox-bar-left">
-                <span class="cw-mark" aria-hidden="true"></span>
-                <div>
-                  <div class="inbox-bar-title">Chatwoot inbox</div>
-                  <div class="inbox-bar-sub" id="inboxStatusText">Connecting…</div>
-                </div>
-              </div>
-              <div class="toolbar-group">
-                <button type="button" class="btn btn-secondary btn-sm" id="inboxReloadBtn">Reload</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="inboxOpenTabBtn">Open in new tab</button>
-              </div>
-            </div>
-            <div class="inbox-frame-wrap">
-              <iframe id="chatwootFrame" title="Chatwoot inbox" allow="clipboard-read; clipboard-write; microphone; camera; keyboard-map" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-              <div class="inbox-empty hidden" id="inboxEmpty">
-                <div class="empty-illustration" aria-hidden="true"></div>
-                <h3 id="inboxEmptyTitle">Chatwoot is not connected</h3>
-                <p id="inboxEmptyText">Connect Chatwoot under Integrations to answer WhatsApp chats from here.</p>
-                <button type="button" class="btn btn-primary" onclick="window.adminNav('integrations')">Go to Integrations</button>
-              </div>
-            </div>
-          </div>
+          <div class="inbox-shell" id="inboxMount"></div>
         </section>
 
-        <!-- Integrations -->
-        <section id="view-integrations" class="hidden">
-          <div class="integration-grid">
-            <div class="card">
-              <div class="card-header">
-                <div class="integration-title">
-                  <span class="cw-mark" aria-hidden="true"></span>
-                  <div>
-                    <h3 class="card-title">Chatwoot</h3>
-                    <div class="card-sub">Shared inbox for WhatsApp and other channels</div>
-                  </div>
-                </div>
-                <span class="badge badge-gray" id="cwStatusBadge">Checking…</span>
-              </div>
-              <div class="card-body">
-                <dl class="kv-list" id="cwStatusList"></dl>
-                <div class="toolbar-group">
-                  <button type="button" class="btn btn-primary btn-sm" id="cwConnectBtn">Connect</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="cwSyncUsersBtn">Sync users</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="cwSyncAllBtn">Add missing visitors</button>
-                </div>
-                <p class="field-hint" id="cwConnectHint">Connect creates the Chatwoot account and one login per LISCO user. Admins become Chatwoot administrators, salespeople become agents. Everyone signs in from LISCO, so nobody needs a second password.</p>
-              </div>
-            </div>
+        <!-- Notifications -->
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">WhatsApp welcome message</h3>
-                  <div class="card-sub">Sent through Chatwoot when a salesperson saves a visitor</div>
-                </div>
-              </div>
-              <form id="cwSettingsForm" class="card-body">
-                <div class="form-group">
-                  <label class="form-label" for="setCompanyName">Your company name</label>
-                  <input type="text" id="setCompanyName" class="form-control" maxlength="120" required />
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="cwAutoSend">Send automatically</label>
-                  <select id="cwAutoSend" class="form-control">
-                    <option value="true">On: send the welcome when a visitor is saved</option>
-                    <option value="false">Off: only add visitors as contacts</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="cwInboxSelect">WhatsApp inbox</label>
-                  <select id="cwInboxSelect" class="form-control"><option value="">Connect Chatwoot first</option></select>
-                </div>
-                <p class="field-hint">Which message each visitor gets is set in <b>Welcome messages</b> below, and per exhibition.</p>
-                <button type="submit" class="btn btn-primary" id="cwSaveSettingsBtn">Save</button>
-              </form>
-            </div>
-          </div>
-
+        <!-- WhatsApp templates -->
+        <section id="view-wa-templates" class="hidden">
           <div class="card">
             <div class="card-header">
               <div>
                 <h3 class="card-title">Welcome messages</h3>
-                <div class="card-sub">WhatsApp templates visitors can get when they are saved. The default is used unless an exhibition chooses another.</div>
+                <div class="card-sub">WhatsApp templates a visitor can get when they are saved. The default is used unless an exhibition chooses another.</div>
               </div>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="wtRefreshBtn">Refresh from Meta</button>
@@ -403,19 +341,139 @@
               </table>
             </div>
           </div>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">All templates at Meta</h3>
+                <div class="card-sub">Every template of your WhatsApp Business account. Approved ones can be sent from any WhatsApp conversation, also after the 24-hour window.</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="table table-no-sticky table-wa-all">
+                <thead><tr><th>Template</th><th>Language</th><th>Category</th><th>Status</th><th>Text</th></tr></thead>
+                <tbody id="waAllTemplatesBody"><tr><td colspan="5" class="empty-state">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Email templates -->
+        <section id="view-email-templates" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Welcome emails</h3>
+                <div class="card-sub">Sent from the company mailbox when a visitor with an email address is saved. The default is used unless an exhibition chooses another.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="etAddBtn">Add welcome email</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Name</th><th>Subject</th><th>Used by</th><th></th></tr></thead>
+                <tbody id="etTableBody"><tr><td colspan="4" class="empty-state">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Saved replies and labels -->
+
+        <!-- Channel settings -->
+        <section id="view-integrations" class="hidden">
+          <div class="integration-grid">
+            <div class="card">
+              <div class="card-header">
+                <div class="integration-title">
+                  <span class="channel-mark channel-mark-wa" data-kpi-icon="whatsapp"></span>
+                  <div>
+                    <h3 class="card-title">WhatsApp</h3>
+                    <div class="card-sub">WhatsApp Cloud API, connected directly to Meta</div>
+                  </div>
+                </div>
+                <span class="badge badge-gray" id="waStatusBadge">Checking…</span>
+              </div>
+              <div class="card-body">
+                <dl class="kv-list" id="waStatusList"></dl>
+                <div class="alert-box hidden" id="waProblems"></div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-secondary btn-sm" id="waSyncTemplatesBtn">Refresh templates from Meta</button>
+                </div>
+                <p class="field-hint">Phone number, token and secrets are set in the server's <code>.env</code> file (WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_WABA_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN).</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="integration-title">
+                  <span class="channel-mark channel-mark-mail" data-kpi-icon="mail"></span>
+                  <div>
+                    <h3 class="card-title">Email</h3>
+                    <div class="card-sub">One shared company mailbox: sends with SMTP, reads replies with IMAP</div>
+                  </div>
+                </div>
+                <span class="badge badge-gray" id="emailStatusBadge">Checking…</span>
+              </div>
+              <div class="card-body">
+                <dl class="kv-list" id="emailStatusList"></dl>
+                <div class="toolbar-group">
+                  <input type="email" id="emailTestTo" class="form-control form-control-sm" placeholder="Send a test to…" aria-label="Test email address" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="emailTestBtn">Send test email</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="emailPollBtn">Check for replies now</button>
+                </div>
+                <p class="field-hint">Mailbox details are set in <code>.env</code> (EMAIL_SMTP_HOST, EMAIL_IMAP_HOST, EMAIL_USER, EMAIL_PASSWORD, EMAIL_FROM_NAME). For Gmail, use an app password.</p>
+              </div>
+            </div>
+          </div>
 
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Chatwoot logins</h3>
-                <div class="card-sub">Each LISCO user gets a Chatwoot login. Visitors' chats are assigned to the salesperson who captured them.</div>
+                <h3 class="card-title">Company name in messages</h3>
+                <div class="card-sub">Used in welcome messages, emails and quotations. Whether a welcome is sent, and which one, is set on each exhibition.</div>
               </div>
             </div>
-            <div class="table-wrap">
-              <table class="table">
-                <thead><tr><th>User</th><th>Role in LISCO</th><th>Role in Chatwoot</th><th>Status</th></tr></thead>
-                <tbody id="cwUsersTableBody"></tbody>
-              </table>
+            <form id="channelSettingsForm" class="card-body">
+              <div class="channel-company-row">
+                <div class="form-group">
+                  <label class="form-label" for="setCompanyName">Your company name</label>
+                  <input type="text" id="setCompanyName" class="form-control" maxlength="120" required />
+                </div>
+                <button type="submit" class="btn btn-primary" id="channelSaveBtn">Save</button>
+              </div>
+            </form>
+          </div>
+
+          <h2 class="settings-section-title">Saved replies &amp; labels</h2>
+          <div class="grid-2" id="savedRepliesSection">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Saved replies</h3>
+                  <div class="card-sub">Type <b>/</b> in a reply to insert one. Everyone can use them; only admins edit them.</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="cannedAddBtn">Add saved reply</button>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Short code</th><th>Text</th><th></th></tr></thead>
+                  <tbody id="cannedTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Labels</h3>
+                  <div class="card-sub">Tag conversations (hot, warm, quotation sent…) and filter the inbox by them.</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="labelAddBtn">Add label</button>
+              </div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Label</th><th>Used on</th><th></th></tr></thead>
+                  <tbody id="labelTableBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
@@ -448,7 +506,7 @@
           </div>
           <div class="card">
             <div class="table-wrap">
-              <table class="table" id="documentsTable">
+              <table class="table table-compact" id="documentsTable">
                 <thead><tr><th>Number</th><th>Customer</th><th>Enquiry</th><th>Salesperson</th><th class="num">Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
                 <tbody id="documentsTbody"></tbody>
               </table>
@@ -744,8 +802,11 @@
     </div>
   </div>
 
+  <script src="/js/unsaved.js" defer></script>
+  <script src="/js/dropdown.js" defer></script>
   <script src="/js/icons.js" defer></script>
   <script src="/js/documents.js" defer></script>
+  <script src="/js/inbox.js" defer></script>
   <script src="/js/admin.js" defer></script>
 </body>
 </html>

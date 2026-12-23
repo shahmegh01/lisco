@@ -15,7 +15,9 @@ const db = require('../server/db');
 const { createApp } = require('../server/index');
 const http = require('node:http');
 const config = require('../server/config');
-const chatwoot = require('../server/utils/chatwoot');
+const welcome = require('../server/utils/welcome');
+const email = require('../server/utils/email');
+const { startFakeMeta, useFakeMeta, template } = require('./helpers/fakeMeta');
 
 let server;
 let baseUrl;
@@ -271,7 +273,7 @@ test('P0-4: Concurrent enquiry submissions, idempotency replay, duplicate detect
   assert.equal(histData.enquiry.products[0].sku, 'APX-HMI-10T');
 });
 
-test('P0-5: Chatwoot truthfulness: never claims a welcome was sent, refuses unapproved templates, keeps the enquiry when Chatwoot fails', async () => {
+test('P0-5: welcome truthfulness: never claims a welcome was sent, refuses unapproved templates, keeps the enquiry when WhatsApp or email fails', async () => {
   let seq = 0;
   const createEnquiry = async (overrides = {}) => {
     seq += 1;
@@ -291,101 +293,97 @@ test('P0-5: Chatwoot truthfulness: never claims a welcome was sent, refuses unap
     assert.equal(r.status, 201);
     return r.json();
   };
-  const statusOf = async (id) => db.get('SELECT chatwoot_status, chatwoot_error, chatwoot_contact_id, chatwoot_conversation_id FROM enquiries WHERE id = ?', [id]);
-  const settle = () => new Promise((r) => setTimeout(r, 150));
+  const statusOf = async (id) => db.get('SELECT wa_status, wa_error, wa_message_id, email_status, email_error, email_message_id, salesperson_id FROM enquiries WHERE id = ?', [id]);
+  const settle = () => new Promise((r) => setTimeout(r, 200));
 
-  // 1. Chatwoot not connected: the enquiry saves, and is marked not_connected (never "sent").
-  const saved = config.chatwoot;
-  config.chatwoot = { ...saved, url: '', platformToken: '' };
-  const plain = await createEnquiry({ company_name: 'No Chatwoot Corp' });
-  assert.equal(plain.chatwoot.status, 'pending');
+  // 1. Nothing set up: the enquiry saves; the welcome is "skipped" with the reason, never "sent".
+  const plain = await createEnquiry({ company_name: 'No Channels Corp', email: 'buyer@nochannels.test' });
+  assert.equal(plain.welcome.whatsapp.status, 'pending');
   await settle();
-  assert.equal((await statusOf(plain.enquiry.id)).chatwoot_status, 'not_connected');
+  let st = await statusOf(plain.enquiry.id);
+  assert.equal(st.wa_status, 'skipped');
+  assert.match(st.wa_error, /not set up/i);
+  assert.equal(st.email_status, 'skipped');
+  assert.match(st.email_error, /not set up/i);
 
-  // 2. A fake Chatwoot that records what LISCO sends.
-  let templateStatus = 'PENDING';
-  let failContacts = false;
-  const conversations = [];
-  const fake = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => { body += c; });
-    req.on('end', () => {
-      const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-      assert.equal(req.headers['api-access-token'], 'fake-token');
-      const p = req.url.replace('/api/v1/accounts/1', '');
-      if (failContacts && p.startsWith('/contacts')) return send(500, { error: 'boom' });
-      if (p.startsWith('/contacts/search')) return send(200, { payload: [] });
-      if (req.method === 'POST' && p === '/contacts') return send(200, { payload: { contact: { id: 501 } } });
-      if (p.startsWith('/contacts/')) return send(200, { payload: [] });
-      if (p === '/inboxes/9') {
-        return send(200, { id: 9, message_templates: [{ name: 'welcome_tpl', language: 'en', status: templateStatus, category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi {{1}}, thanks for visiting {{2}} at {{3}}.' }] }] });
-      }
-      if (req.method === 'POST' && p === '/conversations') { conversations.push(JSON.parse(body)); return send(200, { id: 777 + conversations.length }); }
-      return send(404, { error: 'not found' });
-    });
-  });
-  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
-  config.chatwoot = { ...saved, url: `http://127.0.0.1:${fake.address().port}`, platformToken: 'platform-fake' };
-  await chatwoot.setSetting('chatwoot_account_id', '1');
-  await chatwoot.setSetting('chatwoot_api_token', 'fake-token');
-  await chatwoot.setSetting('chatwoot_whatsapp_inbox_id', '9');
-  await chatwoot.setSetting('chatwoot_welcome_template', 'welcome_tpl');
-  await chatwoot.setSetting('chatwoot_welcome_language', 'en');
-  await chatwoot.setSetting('chatwoot_auto_send', 'true');
-  await chatwoot.setSetting('chatwoot_welcome_params', 'customer_name,company_name,exhibition_name');
-  await db.run("UPDATE users SET chatwoot_user_id = 31 WHERE username = 'rahul'");
+  // 2. A fake Meta that records what LISCO sends, and a recording mailbox.
+  const fake = await startFakeMeta({ templates: [template('welcome_tpl', 'Hi {{1}}, thanks for visiting {{2}} at {{3}}.', { status: 'PENDING' })] });
+  const restore = useFakeMeta(config, fake);
+  const savedEmail = { ...config.email };
+  Object.assign(config.email, { transport: 'json', fromAddress: 'sales@lisco.test', fromName: 'LISCO Sales' });
+  await db.run('DELETE FROM welcome_templates');
+  await db.run("INSERT INTO welcome_templates (label, template_name, language, params, is_default) VALUES ('Std', 'welcome_tpl', 'en', 'customer_name,company_name,exhibition_name', 1)");
+  await db.run('UPDATE exhibitions SET welcome_template_id = NULL, email_template_id = NULL');
+  await db.run('UPDATE exhibitions SET wa_welcome_enabled = 1, email_welcome_enabled = 1');
 
   try {
-    // 3. Template still pending at Meta: contact is created, no conversation, status welcome_failed with the reason.
+    // 3. Template still pending at Meta: nothing goes out, status failed with the reason.
     const pending = await createEnquiry({ company_name: 'Pending Template Corp' });
     await settle();
-    let st = await statusOf(pending.enquiry.id);
-    assert.equal(st.chatwoot_status, 'welcome_failed');
-    assert.equal(st.chatwoot_contact_id, 501);
-    assert.equal(st.chatwoot_conversation_id, null);
-    assert.match(st.chatwoot_error, /pending/i);
-    assert.equal(conversations.length, 0);
+    st = await statusOf(pending.enquiry.id);
+    assert.equal(st.wa_status, 'failed');
+    assert.match(st.wa_error, /pending/i);
+    assert.equal(fake.sends().length, 0);
 
-    // 4. No consent: contact only, no message, and not an error.
-    const noConsent = await createEnquiry({ company_name: 'No Consent Corp', whatsapp_consent: false });
+    // 4. No consent: nothing is sent on either channel, and it is not an error.
+    const noConsent = await createEnquiry({ company_name: 'No Consent Corp', whatsapp_consent: false, email: 'no@consent.test' });
     await settle();
     st = await statusOf(noConsent.enquiry.id);
-    assert.equal(st.chatwoot_status, 'contact_synced');
-    assert.match(st.chatwoot_error, /did not agree/i);
-    assert.equal(conversations.length, 0);
+    assert.equal(st.wa_status, 'skipped');
+    assert.match(st.wa_error, /did not agree/i);
+    assert.equal(st.email_status, 'skipped');
+    assert.equal(fake.sends().length, 0);
+    assert.equal(email.recorded.filter((m) => m.to === 'no@consent.test').length, 0);
 
-    // 5. Approved template: one conversation, assigned to the salesperson, with the filled-in template.
-    templateStatus = 'APPROVED';
-    const approved = await createEnquiry({ company_name: 'Approved Corp', contact_name: 'Asha Verma' });
+    // 5. Approved template: one message to the visitor, with the filled-in template, in a
+    //    conversation assigned to the salesperson who captured them. The email goes out too.
+    fake.state.templates[0].status = 'APPROVED';
+    await fetch(`${baseUrl}/api/welcome-templates/refresh`, { method: 'POST', headers: { Authorization: `Bearer ${adminToken}` } });
+    const approved = await createEnquiry({ company_name: 'Approved Corp', contact_name: 'Asha Verma', email: 'asha@approved.test' });
     await settle();
     st = await statusOf(approved.enquiry.id);
-    assert.equal(st.chatwoot_status, 'welcome_sent');
-    assert.equal(st.chatwoot_conversation_id, 778);
-    assert.equal(conversations.length, 1);
-    const conv = conversations[0];
-    assert.equal(conv.inbox_id, 9);
-    assert.equal(conv.contact_id, 501);
-    assert.equal(conv.assignee_id, 31);
-    assert.equal(conv.message.template_params.name, 'welcome_tpl');
-    assert.equal(conv.message.template_params.processed_params.body['1'], 'Asha Verma');
-    assert.match(conv.message.content, /^Hi Asha Verma, thanks for visiting /);
+    assert.equal(st.wa_status, 'sent');
+    assert.ok(st.wa_message_id);
+    const sends = fake.sends();
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].to, `91${approved.enquiry.mobile.slice(-10)}`);
+    assert.equal(sends[0].template.name, 'welcome_tpl');
+    assert.equal(sends[0].template.components[0].parameters[0].text, 'Asha Verma');
+    const conv = await db.get("SELECT * FROM conversations WHERE enquiry_id = ? AND channel = 'whatsapp'", [approved.enquiry.id]);
+    assert.equal(Number(conv.assignee_id), Number(st.salesperson_id));
+    const msg = await db.get('SELECT * FROM messages WHERE id = ?', [st.wa_message_id]);
+    assert.match(msg.body, /^Hi Asha Verma, thanks for visiting /);
+    assert.equal(st.email_status, 'sent');
+    const mail = email.recorded.find((m) => m.to === 'asha@approved.test');
+    assert.ok(mail, 'welcome email recorded');
+    assert.match(mail.text, /Asha Verma/);
 
-    // 6. A re-sync never sends the welcome twice.
-    await chatwoot.syncEnquiry(approved.enquiry.id, { sendWelcomeMessage: true });
-    assert.equal(conversations.length, 1);
-    assert.equal((await statusOf(approved.enquiry.id)).chatwoot_status, 'welcome_sent');
+    // 6. Sending again never sends the welcome twice.
+    await welcome.sendWelcome(approved.enquiry.id, { force: true });
+    assert.equal(fake.sends().length, 1);
+    assert.equal(email.recorded.filter((m) => m.to === 'asha@approved.test').length, 1);
+    const again = await fetch(`${baseUrl}/api/channels/enquiries/${approved.enquiry.id}/welcome`, {
+      method: 'POST', headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: 'whatsapp' }),
+    });
+    assert.equal(again.status, 400);
 
-    // 7. Chatwoot errors: the enquiry is still saved (201) and marked failed.
-    failContacts = true;
-    const broken = await createEnquiry({ company_name: 'Broken Chatwoot Corp' });
+    // 7. Meta refuses the send: the enquiry is still saved (201) and marked failed with Meta's reason.
+    fake.state.failNext = { status: 400, code: 131031, message: 'Business Account locked' };
+    const broken = await createEnquiry({ company_name: 'Broken WhatsApp Corp' });
     await settle();
     st = await statusOf(broken.enquiry.id);
-    assert.equal(st.chatwoot_status, 'failed');
-    assert.ok(st.chatwoot_error.length > 0);
+    assert.equal(st.wa_status, 'failed');
+    assert.match(st.wa_error, /locked/i);
+
+    // 8. Retrying from the enquiry works once Meta accepts again.
+    const retry = await fetch(`${baseUrl}/api/channels/enquiries/${broken.enquiry.id}/welcome`, {
+      method: 'POST', headers: { Authorization: `Bearer ${rahulToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: 'whatsapp' }),
+    });
+    assert.equal(retry.status, 200);
+    assert.equal((await retry.json()).welcome.whatsapp.status, 'sent');
   } finally {
-    config.chatwoot = saved;
-    await chatwoot.setSetting('chatwoot_api_token', '');
-    await chatwoot.setSetting('chatwoot_account_id', '');
-    await new Promise((r) => fake.close(r));
+    restore();
+    Object.assign(config.email, savedEmail);
+    await fake.close();
   }
 });

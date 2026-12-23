@@ -84,9 +84,9 @@ test('H-2: Enquiries enforce max limit=100, pagination metadata, and admin-only 
   const enqJson = await enqRes.json();
   assert.equal(enqJson.pagination.limit, 100);
 
-  // Chatwoot admin routes: unauthenticated 401, salesperson 403
-  assert.equal((await fetch(`${baseUrl}/api/chatwoot/status`)).status, 401);
-  assert.equal((await fetch(`${baseUrl}/api/chatwoot/status`, {
+  // Channel settings: unauthenticated 401, salesperson 403
+  assert.equal((await fetch(`${baseUrl}/api/channels/status`)).status, 401);
+  assert.equal((await fetch(`${baseUrl}/api/channels/status`, {
     headers: { Authorization: `Bearer ${rahulToken}` },
   })).status, 403);
 });
@@ -124,46 +124,53 @@ test('H-3: Express trust proxy enables per-client-IP login rate limiting from tr
   assert.equal(otherClient.status, 200);
 });
 
-test('H-4: Chatwoot webhook HMAC verifies exact raw request bytes and rejects invalid, tampered or stale payloads', async () => {
-  const chatwoot = require('../server/utils/chatwoot');
-  const secret = 'cw-webhook-test-secret-2026';
-  await chatwoot.setSetting('chatwoot_webhook_secret', secret);
-  const en = await db.get('SELECT id FROM enquiries ORDER BY id LIMIT 1');
-  await db.run("UPDATE enquiries SET chatwoot_conversation_id = 4242, chatwoot_status = 'welcome_sent' WHERE id = ?", [en.id]);
+test('H-4: WhatsApp webhook HMAC verifies exact raw request bytes and rejects unsigned or tampered payloads', async () => {
+  const inbox = require('../server/utils/inbox');
+  const secret = 'meta-app-secret-test-2026';
+  const savedSecret = config.whatsapp.appSecret;
+  config.whatsapp.appSecret = secret;
+  try {
+    const en = await db.get("SELECT id FROM enquiries WHERE mobile IS NOT NULL AND mobile <> '' ORDER BY id LIMIT 1");
+    const conv = await inbox.conversationForEnquiry(en.id, 'whatsapp');
+    const msgId = await inbox.addMessage({ conversationId: conv.id, direction: "out", kind: "template", body: "Welcome", externalId: "wamid.HARDEN1", status: "sent" });
+    await db.run("UPDATE enquiries SET wa_message_id = ?, wa_status = 'sent', wa_error = '' WHERE id = ?", [msgId, en.id]);
 
-  // Pretty-printed JSON: whitespace differs from JSON.stringify(req.body), so only raw bytes verify.
-  const rawBody = `{\n  "event": "message_updated",\n  "message_type": "outgoing",\n  "status": "failed",\n  "content_attributes": { "external_error": "(#131030) Recipient phone number not in allowed list" },\n  "additional_attributes": { "template_params": { "name": "exhibition_visitor_welcome" } },\n  "conversation": { "display_id": 4242 }\n}`;
-  const sign = (body, ts) => 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
-  const now = String(Math.floor(Date.now() / 1000));
-  const send = (body, headers) => fetch(`${baseUrl}/api/chatwoot/webhook`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body,
-  });
+    const statusBody = (status, errors) => `{\n  "object": "whatsapp_business_account",\n  "entry": [{ "id": "1", "changes": [{ "field": "messages", "value": {\n    "statuses": [{ "id": "wamid.HARDEN1", "status": "${status}"${errors ? `, "errors": ${errors}` : ''} }]\n  } }] }]\n}`;
+    // Pretty-printed JSON: whitespace differs from JSON.stringify(req.body), so only raw bytes verify.
+    const rawBody = statusBody('failed', '[{ "code": 131030, "title": "Recipient phone number not in allowed list", "message": "Recipient phone number not in allowed list" }]');
+    const sign = (body) => 'sha256=' + crypto.createHmac('sha256', secret).update(body).digest('hex');
+    const send = (body, headers) => fetch(`${baseUrl}/api/whatsapp/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body,
+    });
 
-  // 1. Valid signature -> 200, and the failed welcome is recorded on the enquiry
-  const okRes = await send(rawBody, { 'X-Chatwoot-Timestamp': now, 'X-Chatwoot-Signature': sign(rawBody, now) });
-  assert.equal(okRes.status, 200);
-  const row = await db.get('SELECT chatwoot_status, chatwoot_error FROM enquiries WHERE id = ?', [en.id]);
-  assert.equal(row.chatwoot_status, 'welcome_failed');
-  assert.match(row.chatwoot_error, /131030/);
+    // 1. Valid signature -> 200, and the failed welcome is recorded on the enquiry
+    const okRes = await send(rawBody, { 'X-Hub-Signature-256': sign(rawBody) });
+    assert.equal(okRes.status, 200);
+    const row = await db.get('SELECT wa_status, wa_error FROM enquiries WHERE id = ?', [en.id]);
+    assert.equal(row.wa_status, 'failed');
+    assert.match(row.wa_error, /131030/);
 
-  // 2. Wrong signature -> 401
-  assert.equal((await send(rawBody, { 'X-Chatwoot-Timestamp': now, 'X-Chatwoot-Signature': 'sha256=' + '0'.repeat(64) })).status, 401);
+    // 2. No signature, or a wrong one -> 401
+    assert.equal((await send(rawBody, {})).status, 401);
+    assert.equal((await send(rawBody, { 'X-Hub-Signature-256': 'sha256=' + '0'.repeat(64) })).status, 401);
 
-  // 3. Tampered body with the original signature -> 401
-  const tampered = rawBody.replace('"failed"', '"read"');
-  assert.equal((await send(tampered, { 'X-Chatwoot-Timestamp': now, 'X-Chatwoot-Signature': sign(rawBody, now) })).status, 401);
+    // 3. Tampered body with the original signature -> 401
+    const tampered = rawBody.replace('"failed"', '"read"');
+    assert.equal((await send(tampered, { 'X-Hub-Signature-256': sign(rawBody) })).status, 401);
 
-  // 4. Correctly signed but older than 5 minutes (replay) -> 401
-  const old = String(Math.floor(Date.now() / 1000) - 600);
-  assert.equal((await send(rawBody, { 'X-Chatwoot-Timestamp': old, 'X-Chatwoot-Signature': sign(rawBody, old) })).status, 401);
+    // 4. A later signed "read" update marks the welcome as read
+    const readBody = statusBody('read');
+    assert.equal((await send(readBody, { 'X-Hub-Signature-256': sign(readBody) })).status, 200);
+    assert.equal((await db.get('SELECT wa_status FROM enquiries WHERE id = ?', [en.id])).wa_status, 'read');
 
-  // 5. A later "read" update marks the welcome as sent again
-  const readBody = rawBody.replace('"failed"', '"read"');
-  const ts2 = String(Math.floor(Date.now() / 1000));
-  assert.equal((await send(readBody, { 'X-Chatwoot-Timestamp': ts2, 'X-Chatwoot-Signature': sign(readBody, ts2) })).status, 200);
-  assert.equal((await db.get('SELECT chatwoot_status FROM enquiries WHERE id = ?', [en.id])).chatwoot_status, 'welcome_sent');
+    // 5. Without an app secret configured, every delivery is refused
+    config.whatsapp.appSecret = '';
+    assert.equal((await send(readBody, { 'X-Hub-Signature-256': sign(readBody) })).status, 401);
+  } finally {
+    config.whatsapp.appSecret = savedSecret;
+  }
 });
 
 test('H-5: /api/health verifies SELECT 1 and returns safe 503 without secret/internal leak when DB fails', async () => {
