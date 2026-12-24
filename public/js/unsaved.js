@@ -62,7 +62,10 @@
   }
 
   // --- the pop-up ---------------------------------------------------------------------------
-  function ask() {
+  // `copy` changes the wording (title, text, leave, keep), can name an `icon` to use in place of the
+  // "!", and adds a close button in the corner. With it, the answer is true for the leave
+  // button, 'keep' for the keep button and false when the pop-up is just dismissed.
+  function ask(copy) {
     if (asking) return asking;
     asking = new Promise((resolve) => {
       const prevFocus = document.activeElement;
@@ -79,6 +82,25 @@
           </div>
         </div>`;
       document.body.appendChild(wrap);
+      if (copy) {
+        wrap.querySelector('h3').textContent = copy.title;
+        wrap.querySelector('p').textContent = copy.text;
+        wrap.querySelector('[data-leave]').textContent = copy.leave;
+        wrap.querySelector('[data-keep]').textContent = copy.keep;
+        const svg = window.LeadProIcon || (() => '');
+        if (copy.icon) {
+          const badge = wrap.querySelector('.unsaved-icon');
+          badge.classList.add('is-danger');
+          badge.innerHTML = svg(copy.icon);
+        }
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'unsaved-x';
+        x.dataset.close = '';
+        x.setAttribute('aria-label', 'Close');
+        x.innerHTML = svg('x');
+        wrap.querySelector('.unsaved-card').appendChild(x);
+      }
       requestAnimationFrame(() => wrap.classList.add('open'));
       const keepBtn = wrap.querySelector('[data-keep]');
       keepBtn.focus();
@@ -91,17 +113,18 @@
       };
       const onKey = (e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
-        if (e.key === 'Tab') { // keep focus inside the two buttons
-          const btns = [wrap.querySelector('[data-leave]'), keepBtn];
+        if (e.key === 'Tab') { // keep focus inside the pop-up
+          const btns = [...wrap.querySelectorAll('button')];
           const i = btns.indexOf(document.activeElement);
           e.preventDefault();
-          btns[(i + 1) % 2].focus();
+          btns[(i + (e.shiftKey ? btns.length - 1 : 1)) % btns.length].focus();
         }
       };
       document.addEventListener('keydown', onKey, true);
       wrap.addEventListener('click', (e) => {
         if (e.target.closest('[data-leave]')) done(true);
-        else if (e.target.closest('[data-keep]') || e.target === wrap) done(false);
+        else if (e.target.closest('[data-keep]')) done(copy ? 'keep' : false);
+        else if (e.target === wrap || e.target.closest('[data-close]')) done(false);
       });
     });
     return asking;
@@ -118,12 +141,12 @@
 
   // --- clicks that leave the current edit ------------------------------------------------------
   // Navigation: only when something is edited somewhere on the page.
-  const NAV = '.side-link, .pwa-nav-btn, #adminLogoutBtn, #logoutBtn, .lx-item, #lxBack, [data-guard-nav]';
+  const NAV = '.side-link, .pwa-nav-btn, .pwa-bell, #adminLogoutBtn, #logoutBtn, .lx-item, #lxBack, [data-guard-nav]';
   // Closing a container: only when the edit is inside that container.
   const CLOSERS = [
     { close: '#modalCloseBtn', box: '#modalBackdrop', backdrop: '#modalBackdrop' },
     { close: '#drawerCloseBtn', box: '#drawerBackdrop', backdrop: '#drawerBackdrop' },
-    { close: '#spDetailModalClose', box: '#spDetailModalBackdrop', backdrop: '#spDetailModalBackdrop' },
+    { close: '#spDetailModalClose, [data-crumb-root]', box: '#spDetailModalBackdrop', backdrop: '#spDetailModalBackdrop' },
     { close: '.docs-overlay [data-act="close"]', box: '.docs-overlay', backdrop: '.docs-overlay' },
     // Cancel buttons that throw a form's changes away: the edit must be in the same form.
     { close: '[data-guard-close]', box: 'form, .docs-sheet, #modalBackdrop, #drawerBackdrop, #spDetailModalBackdrop', backdrop: null },

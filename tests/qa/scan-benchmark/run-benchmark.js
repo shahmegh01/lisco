@@ -195,7 +195,7 @@ async function ocrUpload(c, token, file, prepared) {
   // ---------- QR: decode in the browser at desktop and phone speed, then parse on the server ----------
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(`${base}/app`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/app`, { waitUntil: 'load' });
   const cdp = await ctx.newCDPSession(page);
   const setCpu = (rate) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
 
@@ -323,7 +323,7 @@ async function ocrUpload(c, token, file, prepared) {
     const p = await ectx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
-    await p.goto(`${base}/app`, { waitUntil: 'networkidle' });
+    await p.goto(`${base}/app`, { waitUntil: 'load' });
     if (await p.locator('#loginForm').isVisible().catch(() => false)) {
       await p.fill('#loginIdentifier', 'rahul');
       await p.fill('#loginPassword', qa.SALES_PASSWORD);
@@ -363,20 +363,17 @@ async function ocrUpload(c, token, file, prepared) {
         return c.captureStream(15);
       };
     }, { src, w, h, frac });
-    await p.goto(`${base}/app`, { waitUntil: 'networkidle' });
+    await p.goto(`${base}/app`, { waitUntil: 'load' });
     if (await p.locator('#loginForm').isVisible().catch(() => false)) {
       await p.fill('#loginIdentifier', 'rahul');
       await p.fill('#loginPassword', qa.SALES_PASSWORD);
       await p.click('#loginSubmitBtn');
     }
     await p.waitForSelector('#homeScreenPane:not(.hidden)');
-    await p.click('.pwa-nav-btn[data-tab="capture"]');
-    await p.waitForSelector('#stepScanPane:not(.hidden)');
-    await p.click('.scan-mode-btn[data-mode="qr"]');
     const pcdp = await ectx.newCDPSession(p);
     await pcdp.send('Emulation.setCPUThrottlingRate', { rate: PHONE_CPU_SLOWDOWN });
     const t0 = Date.now();
-    await p.click('#startCameraBtn');
+    await p.click('#homeScanQrBtn'); // opens the camera straight away
     let ok = true;
     await p.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 30000 }).catch(() => { ok = false; });
     const name = ok ? await p.inputValue('#vContactName') : '';

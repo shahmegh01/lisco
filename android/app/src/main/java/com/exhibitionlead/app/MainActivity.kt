@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -53,7 +54,14 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = true
         }
 
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            // Call links open the phone's dialler; the web view cannot load tel: addresses itself.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.scheme != "tel") return false
+                startActivity(Intent(Intent.ACTION_DIAL, request.url))
+                return true
+            }
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.grant(request.resources)

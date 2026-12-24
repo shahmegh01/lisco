@@ -4,8 +4,8 @@
   "description": "Digital Exhibition Lead Management & Business Card Scanner PWA",
   "start_url": "/app",
   "display": "standalone",
-  "background_color": "#FFFFFF",
-  "theme_color": "#B3261E",
+  "background_color": "#F6F7F9",
+  "theme_color": "#F6F7F9",
   "icons": [
     {
       "src": "/assets/icon-192.svg",

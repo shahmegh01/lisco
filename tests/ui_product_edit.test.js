@@ -199,7 +199,7 @@ test('UI PROD20: the rep app edits product lines on their own enquiry', async ()
   await page.click('#repProdAddBtn');
   await page.waitForFunction(() => document.querySelectorAll('.rep-prod-line').length === 2);
   await page.click('#saveRepProdBtn');
-  await page.waitForFunction(() => /Selected Products|Products on/.test(document.querySelector('#spDetailModalTitle')?.textContent || ''));
+  await page.waitForFunction(() => /^ENQ-/.test(document.querySelector('#spDetailModalTitle [aria-current]')?.textContent || ''));
   await page.waitForFunction(() => /Products updated/.test(document.querySelector('#toastContainer')?.textContent || ''));
 
   const stored = await fetchEnquiry();

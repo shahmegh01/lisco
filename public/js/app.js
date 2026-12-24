@@ -13,6 +13,8 @@
     { id: 'vAddress', key: 'address', label: 'Address' },
   ];
 
+  const SCAN_LABEL = { ocr: 'From card', qr: 'From QR', manual: 'Entered manually' };
+
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   // Indian mobile numbers are 10 digits, 11 with a leading 0, 12-13 with the country code.
@@ -90,6 +92,33 @@
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  const icon = (name) => (typeof window.LeadProIcon === 'function' ? window.LeadProIcon(name) : '');
+
+  // The server stores times in UTC ("2026-12-24 05:01:23"); show them, and decide what counts as
+  // "today", by the phone's own clock.
+  function toLocalDate(value) {
+    const d = new Date(`${String(value || '').replace(' ', 'T')}Z`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function isToday(value) {
+    const d = toLocalDate(value);
+    return Boolean(d) && d.toDateString() === new Date().toDateString();
+  }
+  function fmtWhen(value) {
+    const d = toLocalDate(value);
+    if (!d) return '';
+    if (isToday(value)) return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    const opts = { day: 'numeric', month: 'short' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString('en-IN', opts);
+  }
+  function telHref(number) {
+    return `tel:${String(number || '').replace(/[^\d+]/g, '')}`;
   }
 
   function generateIdempotencyKey() {
@@ -241,7 +270,9 @@
     }
   }
 
+  let captureRun = 0; // a scan still being read when the enquiry is cleared must not fill in the next one
   function clearDraft() {
+    captureRun += 1;
     if (state.user) sessionStorage.removeItem(draftKey());
     TRACKED_FIELDS.forEach((f) => {
       $(f.id).value = '';
@@ -254,7 +285,6 @@
     $('scanStatusBox').classList.add('hidden');
     $('rawScanSummaryBox').classList.add('hidden');
     $('reviewValidationAlert').classList.add('hidden');
-    $('manualQrTextInput').value = '';
     state.selectedProducts.clear();
     state.scanMethodUsed = 'manual';
     state.rawScanText = '';
@@ -323,6 +353,7 @@
     const el = $(f.id);
     el.addEventListener('input', () => {
       const val = el.value.trim();
+      el.removeAttribute('aria-invalid');
       if (val) {
         // User edit turns Extracted or blank into Manual (requires explicit Verify)
         state.fieldSources[f.key] = 'manual';
@@ -398,7 +429,6 @@
     $('workspaceView').classList.add('hidden');
     document.documentElement.classList.remove('auth-pending');
     $('bottomNav').classList.add('hidden');
-    $('logoutBtn').classList.add('hidden');
     $('adminLink').classList.remove('hidden');
     $('headerSub').textContent = 'Salesperson Mobile Portal';
   }
@@ -459,12 +489,14 @@
     $('loginErrorBox').classList.add('hidden');
     $('workspaceView').classList.remove('hidden');
     $('bottomNav').classList.remove('hidden');
-    $('logoutBtn').classList.remove('hidden');
     $('adminLink').classList.toggle('hidden', !state.user || state.user.role !== 'admin');
 
-    $('headerSub').textContent = `${state.companyName} • Stall App`;
+    $('headerSub').textContent = state.companyName;
     $('salespersonNameBadge').textContent = state.user.name;
-    $('homeSalespersonMeta').textContent = `${state.user.email || state.user.username} • Role: Salesperson`;
+    $('homeSalespersonMeta').textContent = state.user.email || state.user.username;
+    const hour = new Date().getHours();
+    const firstName = String(state.user.name || '').trim().split(/\s+/)[0];
+    $('homeGreeting').textContent = `Good ${hour < 12 ? 'morning' : (hour < 17 ? 'afternoon' : 'evening')}, ${firstName}`;
 
     startChats();
     populateExhibitionSelectors();
@@ -479,7 +511,7 @@
     const activeSel = $('activeExhibitionSelect');
     const filterSel = $('historyExhibitionFilter');
     activeSel.innerHTML = '';
-    filterSel.innerHTML = '<option value="">All Assigned Exhibitions</option>';
+    filterSel.innerHTML = '<option value="">All events</option>';
 
     if (state.exhibitions.length === 0) {
       const opt = document.createElement('option');
@@ -490,7 +522,7 @@
       state.exhibitions.forEach((ex) => {
         const opt = document.createElement('option');
         opt.value = ex.id;
-        opt.textContent = `${ex.name} (${ex.city || ex.code}) [${String(ex.status || 'active').toUpperCase()}]`;
+        opt.textContent = ex.status === 'active' ? ex.name : `${ex.name} (${ex.status})`;
         if (ex.id === state.user.assigned_exhibition_id) opt.selected = true;
         activeSel.appendChild(opt);
 
@@ -535,7 +567,7 @@
   function renderAssignedExhibitionsList() {
     const wrap = $('assignedExhibitionsList');
     if (state.exhibitions.length === 0) {
-      wrap.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No exhibitions assigned to your account.</div>';
+      wrap.innerHTML = '<div class="app-rows-empty">No exhibitions assigned to your account.</div>';
       return;
     }
     wrap.innerHTML = state.exhibitions
@@ -543,10 +575,10 @@
         const badgeCls = ex.status === 'active' ? 'badge-green' : (ex.status === 'upcoming' ? 'badge-blue' : 'badge-gray');
         const loc = [ex.hall_stall, ex.venue, ex.city].filter(Boolean).join(' • ');
         return `
-          <div style="padding:8px 0; border-bottom:1px solid var(--border-subtle); display:flex; align-items:center; justify-content:space-between; gap:8px;">
-            <div>
-              <div style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(ex.name)}</div>
-              <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(loc || ex.code)} &bull; ${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</div>
+          <div class="app-row">
+            <div class="app-row-main">
+              <b>${escapeHtml(ex.name)}</b><br />
+              <small>${escapeHtml(loc || ex.code)}<br />${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</small>
             </div>
             <span class="badge ${badgeCls}">${escapeHtml(ex.status)}</span>
           </div>
@@ -594,11 +626,21 @@
       showToast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Sign In to Stall App';
+      btn.textContent = 'Sign in';
     }
   });
 
   $('logoutBtn').addEventListener('click', async () => {
+    const answer = await window.LiscoUnsaved.ask({
+      icon: 'logout',
+      title: 'Sign out?',
+      text: hasNonEmptyDraftData()
+        ? 'You have an enquiry that is not saved yet. Save it first, or it may be lost.'
+        : 'You will need your password to sign in again.',
+      leave: 'Sign out',
+      keep: 'Stay signed in',
+    });
+    if (answer !== true) return;
     try {
       if (state.token) await api('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -611,7 +653,7 @@
   });
 
   // URL routing: each tab has its own address under /app, so refresh and Back stay on it.
-  const TAB_ROUTES = { home: '', capture: 'new', history: 'enquiries', chats: 'chats', notifications: 'notifications' };
+  const TAB_ROUTES = { home: '', capture: 'new', history: 'enquiries', chats: 'chats', notifications: 'notifications', account: 'account' };
   const ROUTE_TABS = Object.fromEntries(Object.entries(TAB_ROUTES).map(([t, r]) => [r, t]));
 
   function tabPath(tab, chatId) {
@@ -619,12 +661,14 @@
   }
 
   function setAppUrl(path, mode) {
+    if (mode) state.appPath = path;
     if (!mode || path === window.location.pathname) return;
     if (mode === 'replace') window.history.replaceState(null, '', path + window.location.hash);
     else window.history.pushState(null, '', path + window.location.hash);
   }
 
   function applyAppRoute() {
+    state.appPath = window.location.pathname;
     const parts = window.location.pathname.replace(/^\/(app|sales)\/?/, '').replace(/\/+$/, '').split('/').filter(Boolean);
     const tab = ROUTE_TABS[parts[0] || ''] || 'home';
     switchTab(tab, { url: null });
@@ -635,11 +679,56 @@
     }
   }
 
-  window.addEventListener('popstate', () => { if (state.user) applyAppRoute(); });
+  // Phone Back button: close whatever is open on top (quotation form, then enquiry details) before
+  // leaving the screen underneath. The details sheet adds its own history entry for this.
+  let skipNextPop = false;
+  const sheetOpen = () => $('spDetailModalBackdrop').classList.contains('open');
+
+  function closeDetailSheet() {
+    if (!sheetOpen()) return;
+    $('spDetailModalBackdrop').classList.remove('open');
+    if (window.history.state?.sheet) {
+      skipNextPop = true;
+      window.history.back();
+    }
+  }
+
+  window.addEventListener('popstate', () => {
+    if (skipNextPop) { skipNextPop = false; return; }
+    if (!state.user) return;
+    if (loaderOpen()) { // Back while a scan is being read cancels the scan and stays on this screen
+      window.history.pushState(null, '', state.appPath || window.location.pathname);
+      cancelScan();
+      return;
+    }
+    const overlays = document.querySelectorAll('.docs-overlay');
+    const closeOverlay = overlays.length && overlays[overlays.length - 1].querySelector('[data-act="close"]');
+    if (closeOverlay) {
+      window.history.pushState(sheetOpen() ? { sheet: true } : null, '', state.appPath || window.location.pathname);
+      closeOverlay.click();
+      return;
+    }
+    if (sheetOpen()) {
+      $('spDetailModalBackdrop').classList.remove('open');
+      if (window.location.pathname === state.appPath) return; // same screen underneath: keep its scroll position
+    }
+    applyAppRoute();
+  });
 
   // Top-level Navigation Tabs (Home / New Enquiry / My Enquiries)
   function switchTab(tabName, opts = {}) {
-    const url = opts.url === undefined ? 'push' : opts.url;
+    let url = opts.url === undefined ? 'push' : opts.url;
+    if (url === 'push') {
+      // The bars stay in reach while an enquiry or a quotation is open: using them closes it.
+      document.querySelectorAll('.docs-overlay [data-act="close"]').forEach((b) => b.click());
+      if (sheetOpen()) {
+        if (tabPath(tabName) === window.location.pathname) closeDetailSheet();
+        else {
+          $('spDetailModalBackdrop').classList.remove('open');
+          if (window.history.state?.sheet) url = 'replace'; // take over its history step, so Back works as usual
+        }
+      }
+    }
     if (url) setAppUrl(tabPath(tabName), url);
     state.activeTab = tabName;
     document.querySelectorAll('.pwa-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
@@ -648,6 +737,7 @@
     $('historyScreenPane').classList.toggle('hidden', tabName !== 'history');
     $('chatsScreenPane').classList.toggle('hidden', tabName !== 'chats');
     $('notifScreenPane').classList.toggle('hidden', tabName !== 'notifications');
+    $('accountScreenPane').classList.toggle('hidden', tabName !== 'account');
     document.body.classList.toggle('app-chats-active', tabName === 'chats');
     syncChromeSizes();
 
@@ -670,19 +760,52 @@
   }
 
   document.querySelectorAll('.pwa-nav-btn[data-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('click', () => (btn.dataset.tab === 'capture' ? newEnquiry() : switchTab(btn.dataset.tab)));
   });
+  $('homeStatToday').addEventListener('click', () => { resetHistoryFilters(); setTodayOnly(true); switchTab('history'); });
+  $('homeStatTotal').addEventListener('click', () => { resetHistoryFilters(); switchTab('history'); });
+  $('homeStatChats').addEventListener('click', () => switchTab('chats'));
   $('notifBtn').addEventListener('click', () => switchTab('notifications'));
 
-  $('startNewEnquiryBtn').addEventListener('click', () => {
+  // Every "new enquiry" button starts clean at Scan. An unfinished visitor is only cleared after asking.
+  // Card and QR open with the camera on; "manual" goes straight to the form without touching it.
+  async function newEnquiry(mode = 'ocr') {
+    if (state.isSubmitting) {
+      showToast('Please wait, the enquiry is being saved');
+      return false;
+    }
+    if (hasNonEmptyDraftData()) {
+      const vals = readFormVisitorValues();
+      const who = [vals.contactName, vals.companyName].filter((v) => (v || '').trim()).join(', ');
+      const answer = await window.LiscoUnsaved.ask({
+        title: 'Unfinished enquiry',
+        text: `${who ? `${who} is` : 'The last enquiry is'} not saved yet. Continue with it, or clear it and start a new one?`,
+        leave: 'Start new',
+        keep: 'Continue',
+      });
+      if (answer === 'keep') switchTab('capture');
+      if (answer !== true) return false;
+    }
+    clearDraft();
+    stopCamera();
+    setScanMode(mode === 'qr' ? 'qr' : 'ocr');
+    if (mode === 'manual') state.currentCaptureStep = 4;
+    switchTab('capture');
+    return true;
+  }
+
+  // Home shortcuts: straight to the card scan, the QR scan or the form.
+  async function startCapture(mode) {
     const ex = getSelectedExhibition();
     if (!ex || ex.status !== 'active') {
       showToast('Please select an active assigned exhibition first', true);
       return;
     }
-    state.currentCaptureStep = 3;
-    switchTab('capture');
-  });
+    await newEnquiry(mode);
+  }
+  $('startNewEnquiryBtn').addEventListener('click', () => startCapture('ocr'));
+  $('homeScanQrBtn').addEventListener('click', () => startCapture('qr'));
+  $('homeTypeBtn').addEventListener('click', () => startCapture('manual'));
 
   $('resumeDraftBtn').addEventListener('click', () => switchTab('capture'));
   $('discardDraftBtn').addEventListener('click', () => {
@@ -708,28 +831,45 @@
 
     if (stepNum !== 3) {
       stopCamera();
+    } else if (state.scanMode === 'manual') {
+      setScanMode('ocr'); // "Manually" leads straight on to Visitor, so it is never the choice on this screen
     }
 
     const stepperBar = document.querySelector('.pwa-stepper');
-    if (stepperBar) {
-      stepperBar.classList.toggle('hidden', stepNum === 7);
-    }
+    stepperBar.classList.toggle('hidden', stepNum === 7);
+    // Details entered by hand never had a scan, so the stages start at Visitor instead of ticking Scan.
+    const noScan = stepNum !== 3 && state.scanMethodUsed === 'manual';
+    stepperBar.classList.toggle('no-scan', noScan);
+    $('backToScanBtn').textContent = noScan ? 'Scan instead' : 'Rescan';
 
     document.querySelectorAll('.pwa-step-btn').forEach((btn) => {
       const s = Number(btn.dataset.step);
-      btn.classList.remove('active', 'done');
-      if (s === stepNum) btn.classList.add('active');
-      else if (s < stepNum) btn.classList.add('done');
+      btn.querySelector('.step-num').textContent = s - (noScan ? 3 : 2);
+      // Going back keeps the tick on later stages that are already filled in.
+      const filled = (s === 4 && ['vContactName', 'vCompanyName', 'vMobile'].every((id) => $(id).value.trim()))
+        || (s === 5 && state.selectedProducts.size > 0);
+      btn.classList.toggle('active', s === stepNum);
+      btn.classList.toggle('done', s < stepNum || (s > stepNum && filled));
+      if (s === stepNum) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
     });
 
     if (stepNum === 4) {
-      $('scanMethodBadge').textContent = state.scanMethodUsed.toUpperCase();
+      $('scanMethodBadge').textContent = SCAN_LABEL[state.scanMethodUsed] || state.scanMethodUsed;
       renderAllProvenanceBadges();
+      // Verify only makes sense for what a scan filled in; hand-typed details skip it.
+      const scanned = Object.values(state.fieldSources).some((src) => src !== 'manual');
+      $('reviewCheckBar').classList.toggle('hidden', !scanned);
+      $('stepReviewPane').classList.toggle('typed-only', !scanned);
+      // Never hide something that was filled in and still needs checking.
+      if (['vDesignation', 'vWebsite', 'vAddress'].some((id) => $(id).value.trim())) $('moreVisitorFields').open = true;
     }
     if (stepNum === 6) {
       renderSummary();
     }
+    if (stepNum === 3) openCamera();
     if (stepNum !== 7) saveDraft();
+    document.querySelector('#captureScreenPane > .pwa-content').scrollTop = 0;
     window.scrollTo(0, 0);
   }
 
@@ -737,54 +877,70 @@
     btn.addEventListener('click', () => {
       const target = Number(btn.dataset.step);
       if (state.currentCaptureStep === 7) return;
-      if (target <= state.currentCaptureStep) goToStep(target);
+      if (target <= state.currentCaptureStep) {
+        goToStep(target);
+        return;
+      }
+      // Forward runs the same checks as the Next buttons and stops at the stage that needs something.
+      if (state.currentCaptureStep === 3) {
+        goToStep(4);
+        if (target > 4 && !hasNonEmptyDraftData()) {
+          showToast('Add the visitor details first');
+          return;
+        }
+      }
+      if (target > 4 && state.currentCaptureStep === 4) $('goToProductsBtn').click();
+      if (target > 5 && state.currentCaptureStep === 5) $('goToConfirmBtn').click();
     });
   });
+
+  function setScanMode(mode) {
+    state.scanMode = mode;
+    document.querySelectorAll('.scan-mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  }
 
   // SCREEN 3: Scanning & Extraction
   document.querySelectorAll('.scan-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.scan-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      state.scanMode = btn.dataset.mode;
+      setScanMode(btn.dataset.mode);
       if (state.scanMode === 'manual') {
         stopCamera();
         state.scanMethodUsed = 'manual';
         goToStep(4);
       } else if (state.cameraStream) {
+        showCameraHint();
         if (state.scanMode === 'qr') {
-          setScanStatus('Point camera at visitor QR code...');
           startQrScanLoop();
         } else {
           if (state.qrLoopTimer) {
             cancelAnimationFrame(state.qrLoopTimer);
             state.qrLoopTimer = null;
           }
-          setScanStatus('Frame business card clearly and tap Capture &amp; Extract.');
         }
+      } else {
+        openCamera();
       }
     });
   });
 
+  // The banner above the camera: what to do now, or what went wrong with the last scan.
   function setScanStatus(msg, tone = 'info') {
-    const box = $('scanStatusBox');
-    box.classList.remove('hidden');
-    if (tone === 'error') {
-      box.style.background = 'var(--status-danger-bg)';
-      box.style.color = 'var(--status-danger-text)';
-      box.style.borderColor = 'var(--status-danger-border)';
-    } else if (tone === 'warning') {
-      box.style.background = 'var(--status-warning-bg)';
-      box.style.color = 'var(--status-warning-text)';
-      box.style.borderColor = 'var(--status-warning-border)';
-    } else {
-      box.style.background = 'var(--bg-surface)';
-      box.style.color = 'var(--text-secondary)';
-      box.style.borderColor = 'var(--border-subtle)';
-    }
-    box.innerHTML = msg;
+    $('scanStatusBox').className = `scan-hint is-${tone}`;
+    if (tone === 'info') $('scanStatusIcon').innerHTML = icon(state.scanMode === 'qr' ? 'qr' : 'camera');
+    else $('scanStatusIcon').textContent = '!';
+    $('scanStatusText').innerHTML = msg;
   }
 
+  function showCameraHint() {
+    setScanStatus(state.scanMode === 'qr'
+      ? '<strong>Point the camera at the QR code</strong><small>It scans by itself</small>'
+      : '<strong>Fit the whole card in the frame</strong><small>Then tap Take photo</small>');
+  }
+
+  let cameraOpening = 0; // the request still waiting for the phone's answer
+  let cameraRequest = 0; // the phone can take seconds to answer; a stale answer must not leave the camera on
   function stopCamera() {
+    cameraRequest += 1;
     if (state.qrLoopTimer) {
       cancelAnimationFrame(state.qrLoopTimer);
       state.qrLoopTimer = null;
@@ -799,7 +955,8 @@
       $('cameraPlaceholder').classList.remove('hidden');
       applyFrameAspect(0, 0);
     }
-    $('startCameraBtn').textContent = 'Start Camera';
+    $('cameraPlaceholderText').textContent = 'The camera is off';
+    $('stepScanPane').classList.remove('camera-on');
   }
 
   // Grab the camera's own frame. The canvas is sized from the video track, never from the
@@ -819,12 +976,11 @@
   function applyFrameAspect(width, height) {
     const box = $('cameraBox');
     if (!box) return;
+    box.classList.toggle('has-frame', !!(width && height));
     if (width && height) {
-      box.style.aspectRatio = `${width} / ${height}`;
-      box.style.minHeight = '0';
+      box.style.setProperty('--frame', width / height);
     } else {
-      box.style.aspectRatio = '';
-      box.style.minHeight = '';
+      box.style.removeProperty('--frame');
     }
   }
 
@@ -833,11 +989,34 @@
     if (img.naturalWidth && img.naturalHeight) applyFrameAspect(img.naturalWidth, img.naturalHeight);
   });
 
-  $('startCameraBtn').addEventListener('click', async () => {
-    if (state.cameraStream) {
+  $('startCameraBtn').addEventListener('click', () => openCamera());
+
+  // Coming back to the app: phones pause the picture, or end it if another app used the camera.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !state.cameraStream) return;
+    if (state.cameraStream.getVideoTracks().some((t) => t.readyState === 'ended')) {
       stopCamera();
-      return;
+      openCamera();
+    } else {
+      $('cameraVideo').play().catch(() => {});
     }
+  });
+
+  // keepStatus: the message on screen says why the last scan failed, so leave it there.
+  async function openCamera({ keepStatus = false } = {}) {
+    if (state.cameraStream || (cameraOpening && cameraOpening === cameraRequest)) return;
+    cameraRequest += 1;
+    const request = cameraRequest;
+    cameraOpening = request;
+    // Show the camera's own buttons from the start, so the screen does not change shape when it opens.
+    $('stepScanPane').classList.add('camera-on');
+    $('captureOcrBtn').classList.remove('hidden');
+    $('captureOcrBtn').disabled = true;
+    $('previewImage').classList.add('hidden');
+    $('cameraPlaceholder').classList.remove('hidden');
+    $('cameraPlaceholderText').textContent = 'Opening the camera\u2026';
+    applyFrameAspect(0, 0);
+    if (!keepStatus) showCameraHint();
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Browser camera API unavailable');
@@ -847,29 +1026,30 @@
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } },
       });
+      if (request !== cameraRequest) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       state.cameraStream = stream;
       const video = $('cameraVideo');
       video.srcObject = stream;
       await video.play();
+      if (request !== cameraRequest) return;
+      cameraOpening = 0;
       if (video.videoWidth) applyFrameAspect(video.videoWidth, video.videoHeight);
       else video.addEventListener('loadedmetadata', () => applyFrameAspect(video.videoWidth, video.videoHeight), { once: true });
       $('cameraPlaceholder').classList.add('hidden');
       $('previewImage').classList.add('hidden');
       video.classList.remove('hidden');
-      $('startCameraBtn').textContent = 'Stop Camera';
-      $('captureOcrBtn').classList.remove('hidden');
+      $('captureOcrBtn').disabled = false;
 
-      if (state.scanMode === 'qr') {
-        setScanStatus('Point camera at visitor QR code...');
-        startQrScanLoop();
-      } else {
-        setScanStatus('Frame business card clearly and tap <strong>Capture &amp; Extract</strong>.');
-      }
+      if (state.scanMode === 'qr') startQrScanLoop();
     } catch {
-      showToast('Camera unavailable — upload an image or use Manual/Sample cards', true);
-      setScanStatus('Camera access unavailable or denied. Use <strong>Upload Image</strong> or enter QR/Card text manually below.', 'warning');
+      if (request !== cameraRequest) return;
+      stopCamera();
+      if (!keepStatus) setScanStatus('The camera did not open. Allow camera access for this site, or use <strong>Choose photo</strong> or <strong>Manually</strong>.', 'warning');
     }
-  });
+  }
 
   function startQrScanLoop() {
     const video = $('cameraVideo');
@@ -887,7 +1067,7 @@
 
     const tick = async (now) => {
       if (!state.cameraStream || state.scanMode !== 'qr') return;
-      if (now - lastCheck >= FRAME_INTERVAL_MS && video.readyState === video.HAVE_ENOUGH_DATA) {
+      if (!pickingPhoto && now - lastCheck >= FRAME_INTERVAL_MS && video.readyState === video.HAVE_ENOUGH_DATA) {
         lastCheck = now;
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -906,7 +1086,8 @@
         }
         let found = await detectQrNative(canvas);
         if (!state.cameraStream || state.scanMode !== 'qr') return;
-        if (!found && typeof window.jsQR === 'function') {
+        if (pickingPhoto) found = null;
+        else if (!found && typeof window.jsQR === 'function') {
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
             inversionAttempts: 'attemptBoth',
@@ -924,23 +1105,114 @@
     state.qrLoopTimer = requestAnimationFrame(tick);
   }
 
+  // Full-screen progress while a card or QR code is read, so nobody wonders whether the scan worked.
+  const loader = { timers: [], done: false, fromCode: false };
+  const loaderOpen = () => !$('scanLoader').classList.contains('hidden');
+  const nextPaint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); });
+
+  function showLoader(iconName, title, text) {
+    loader.timers.forEach(clearTimeout);
+    loader.done = false;
+    if (!loaderOpen()) document.activeElement?.blur?.(); // puts the phone keyboard away
+    $('toastContainer').replaceChildren(); // an older message must not cover the loader
+    $('scanLoader').classList.remove('hidden', 'is-done');
+    $('scanLoaderIcon').innerHTML = icon(iconName);
+    $('scanLoaderTitle').textContent = title;
+    $('scanLoaderText').textContent = text;
+    const later = (ms, msg) => setTimeout(() => { $('scanLoaderText').textContent = msg; }, ms);
+    loader.timers = [
+      later(7000, 'Still working. Please keep the app open.'),
+      later(20000, 'This is taking longer than usual. You can wait, or cancel and enter the details manually.'),
+    ];
+  }
+
+  function hideLoader() {
+    loader.timers.forEach(clearTimeout);
+    loader.timers = [];
+    $('scanLoader').classList.add('hidden');
+  }
+
+  // A tick with the visitor's name, long enough to notice, then on to Visitor details.
+  async function finishLoader() {
+    loader.timers.forEach(clearTimeout);
+    loader.done = true;
+    $('scanLoader').classList.add('is-done');
+    $('scanLoaderIcon').innerHTML = icon('check');
+    const who = [$('vContactName').value, $('vCompanyName').value].filter(Boolean).join(', ');
+    $('scanLoaderTitle').textContent = who ? 'Details found' : 'Scan finished';
+    $('scanLoaderText').textContent = who || 'No name was found. Please fill in what is missing.';
+    await new Promise((r) => { setTimeout(r, 900); });
+    hideLoader();
+  }
+
+  // After a scan that gave nothing, go back to the live camera. Not when a QR code was read but its
+  // details failed: the code is still in front of the phone and would be scanned again at once.
+  function retryScan() {
+    if (!loader.fromCode && state.activeTab === 'capture' && state.currentCaptureStep === 3) openCamera({ keepStatus: true });
+  }
+
+  function cancelScan() {
+    if (!loaderOpen() || loader.done) return;
+    captureRun += 1; // the answer is ignored if it still arrives
+    hideLoader();
+    setScanStatus('Scan cancelled. Try again, choose another photo, or tap <strong>Manually</strong>.');
+    retryScan();
+  }
+  $('scanLoaderCancel').addEventListener('click', cancelScan);
+
+  // Shared ending of every scan: show the result, open Visitor details, say what to do next.
+  async function finishScan(message) {
+    const run = captureRun;
+    const found = TRACKED_FIELDS.some((f) => $(f.id).value.trim());
+    if (found) await finishLoader();
+    else hideLoader();
+    if (run !== captureRun) return;
+    goToStep(4);
+    if (found) showToast(message);
+    else showToast('No details could be read. Please type them in.', true);
+  }
+
+  const cardLoader = () => (state.scanMode === 'qr'
+    ? showLoader('qr', 'Looking for the QR code', 'Checking your photo\u2026')
+    : showLoader('camera', 'Reading the card', 'Finding the name, company and phone number. This can take a few seconds.'));
+
   $('captureOcrBtn').addEventListener('click', async () => {
     const video = $('cameraVideo');
     const canvas = grabFullFrame(video);
     if (!canvas) return;
+    loader.fromCode = false;
+    cardLoader();
+    stopCamera(); // the picture is taken; this also stops the live QR check from answering twice
+    const run = captureRun;
+    await nextPaint(); // preparing a large photo blocks the screen for a moment, so show the loader first
+    if (run !== captureRun) return;
 
     const dataUrl = canvas.toDataURL('image/png');
     $('previewImage').src = dataUrl;
     $('previewImage').classList.remove('hidden');
+    $('cameraPlaceholder').classList.add('hidden');
     applyFrameAspect(canvas.width, canvas.height);
-    stopCamera();
 
     canvas.toBlob(async (blob) => {
-      if (blob) await runImageExtraction(blob);
+      if (run !== captureRun) return;
+      if (blob) {
+        await runImageExtraction(blob);
+      } else {
+        hideLoader();
+        setScanStatus('The photo could not be saved. Please take it again.', 'error');
+        retryScan();
+      }
     }, 'image/png');
   });
 
+  // While the phone's photo list is open the live QR check waits, so it cannot jump ahead of the choice.
+  let pickingPhoto = false;
+  $('cardFileInput').addEventListener('click', () => { pickingPhoto = true; });
+  $('cardFileInput').addEventListener('cancel', () => { pickingPhoto = false; });
+  document.addEventListener('pointerdown', () => { pickingPhoto = false; }, true); // older phones send no "cancel"
+
   $('cardFileInput').addEventListener('change', async (e) => {
+    pickingPhoto = false;
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
@@ -949,8 +1221,11 @@
       e.target.value = '';
       return;
     }
+    stopCamera();
+    const run = captureRun;
     const reader = new FileReader();
     reader.onload = () => {
+      if (run !== captureRun || state.cameraStream) return;
       $('previewImage').src = reader.result;
       $('previewImage').classList.remove('hidden');
       $('cameraPlaceholder').classList.add('hidden');
@@ -1027,26 +1302,35 @@
   }
 
   async function runImageExtraction(blobOrFile) {
+    loader.fromCode = false;
+    cardLoader();
     // Each mode does one job. QR mode reads only the code (and follows its link); Card OCR
     // reads only the printed text on the card, even when the card also carries a QR code.
     if (state.scanMode === 'qr') {
-      setScanStatus('Looking for a QR code in the image...');
+      const qrRun = captureRun;
       try {
+        await nextPaint();
         const qrText = await tryQrOnImage(blobOrFile);
+        if (qrRun !== captureRun) return;
         if (qrText) {
           await handleDecodedText(qrText, 'qr');
           return;
         }
-        setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, switch to <strong>Card OCR</strong>.', 'warning');
-        showToast('No QR code found. Try again or switch to Card OCR', true);
+        hideLoader();
+        setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, tap <strong>Card</strong>.', 'warning');
+        retryScan();
+        showToast('No QR code found. Try again, or tap Card', true);
       } catch (err) {
+        if (qrRun !== captureRun) return;
+        hideLoader();
         setScanStatus(`QR scan failed: ${escapeHtml(err.message)}`, 'error');
+        retryScan();
         showToast(err.message, true);
       }
       return;
     }
 
-    setScanStatus('Reading the text printed on the card...');
+    const run = captureRun;
     try {
 
       const formData = new FormData();
@@ -1058,6 +1342,7 @@
           prepared = null; // the photo is still sent as taken
         }
       }
+      if (run !== captureRun) return;
       const photo = prepared && prepared.resized ? prepared.resized : blobOrFile;
       formData.append('cardImage', photo, photo.type === 'image/jpeg' ? 'visiting-card.jpg' : 'visiting-card.png');
       if (prepared && prepared.blob) formData.append('cleanImage', prepared.blob, 'visiting-card-clean.png');
@@ -1065,6 +1350,7 @@
         method: 'POST',
         body: formData,
       });
+      if (run !== captureRun) return;
 
       state.scanMethodUsed = 'ocr';
       state.rawScanText = result.rawText || '';
@@ -1082,38 +1368,47 @@
       } else {
         setScanStatus(`<strong>OCR Extraction Complete${confNote}.</strong> Review & verify extracted details.`);
       }
-      showToast('Business card fields extracted (unverified)');
-      goToStep(4);
+      await finishScan(result.lowConfidence || flagged
+        ? 'Some details were hard to read. Please check them.'
+        : 'Details filled in. Please check them.');
     } catch (err) {
-      setScanStatus(`Extraction failed: ${escapeHtml(err.message)}`, 'error');
+      if (run !== captureRun) return;
+      hideLoader();
+      setScanStatus(`The card could not be read: ${escapeHtml(err.message)}`, 'error');
+      retryScan();
       showToast(err.message, true);
     }
   }
 
   async function handleDecodedText(rawText, method) {
-    state.scanMethodUsed = method;
-    state.rawScanText = rawText;
-    setScanStatus(`Parsing ${method.toUpperCase()} payload...`);
+    loader.fromCode = true;
+    if (/^\s*(https?:\/\/|www\.)/i.test(rawText)) showLoader('globe', 'QR code scanned', 'Getting the details from the website in the code. This can take a few seconds.');
+    else showLoader('qr', 'QR code scanned', 'Getting the details\u2026');
+    const run = captureRun;
+    let message = 'Details filled in. Please check them.';
     try {
       const result = await api('/api/scan/parse-text', {
         method: 'POST',
         body: JSON.stringify({ rawText, mode: method }),
       });
-      applyExtractedFields(result.fields || {}, method, rawText, result);
+      if (run !== captureRun) return;
+      state.rawScanText = rawText;
+      applyExtractedFields(result.fields || {}, method, rawText, result); // also records how it was scanned
       markFieldWarnings(result.fieldWarnings);
       if (result.crawled) {
         setScanStatus(`<strong>QR URL Crawled (${escapeHtml(result.sourceType)}).</strong> Review extracted company details.`);
-        showToast('Public company details fetched (unverified)');
+        message = 'Company details filled in from the website. Please check them.';
       } else if (result.crawlWarning) {
         setScanStatus(escapeHtml(result.crawlWarning), 'warning');
-        showToast('QR scanned — verify or enter remaining fields');
+        message = 'QR code scanned. Please fill in the missing details.';
       } else {
         setScanStatus(`<strong>${escapeHtml((result.qrFormat || method).toUpperCase())} parsed.</strong> Please review and verify.`);
-        showToast('Visitor fields extracted (unverified)');
       }
-      goToStep(4);
+      await finishScan(message);
     } catch (err) {
-      setScanStatus(`Parse error: ${escapeHtml(err.message)}`, 'error');
+      if (run !== captureRun) return;
+      hideLoader();
+      setScanStatus(`The QR code could not be read: ${escapeHtml(err.message)}`, 'error');
       showToast(err.message, true);
     }
   }
@@ -1185,64 +1480,6 @@
     saveDraft();
   }
 
-  $('demoOcrCardBtn').addEventListener('click', async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 960;
-    canvas.height = 540;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#B3261E';
-    ctx.fillRect(0, 0, 28, canvas.height);
-    ctx.fillStyle = '#1F1E1C';
-    ctx.font = 'bold 40px Arial';
-    ctx.fillText('VORTEX PRECISION INDUSTRIES PVT LTD', 60, 95);
-    ctx.fillStyle = '#B3261E';
-    ctx.font = 'bold 34px Arial';
-    ctx.fillText('Rohan Kulkarni', 60, 185);
-    ctx.fillStyle = '#44413C';
-    ctx.font = '26px Arial';
-    ctx.fillText('Head of Procurement', 60, 230);
-    ctx.fillStyle = '#1F1E1C';
-    ctx.font = '26px Arial';
-    ctx.fillText('Mobile: +91 9820554321', 60, 305);
-    ctx.fillText('Email: rohan.kulkarni@vortexind.in', 60, 350);
-    ctx.fillText('Web: www.vortexind.in', 60, 395);
-    ctx.fillText('Plot 44, Chakan MIDC Phase 2, Pune 410501', 60, 450);
-
-    $('previewImage').src = canvas.toDataURL('image/png');
-    $('previewImage').classList.remove('hidden');
-    $('cameraPlaceholder').classList.add('hidden');
-    canvas.toBlob(async (blob) => {
-      if (blob) await runImageExtraction(blob);
-    }, 'image/png');
-  });
-
-  $('demoQrCardBtn').addEventListener('click', async () => {
-    const sampleVCard = [
-      'BEGIN:VCARD',
-      'VERSION:3.0',
-      'FN:Sneha Deshpande',
-      'ORG:Mechatronix Automation Systems',
-      'TITLE:Director of Engineering',
-      'TEL;TYPE=CELL:+919845112299',
-      'EMAIL:sneha@mechatronix.co.in',
-      'URL:https://mechatronix.co.in',
-      'ADR:;;Unit 12, Electronic City Phase 1;Bengaluru;Karnataka;560100;India',
-      'END:VCARD',
-    ].join('\n');
-    await handleDecodedText(sampleVCard, 'qr');
-  });
-
-  $('parseManualQrBtn').addEventListener('click', async () => {
-    const raw = $('manualQrTextInput').value.trim();
-    if (!raw) {
-      showToast('Paste a QR payload, vCard, phone, email, or URL first', true);
-      return;
-    }
-    await handleDecodedText(raw, 'qr');
-  });
-
   $('fetchWebsiteBtn').addEventListener('click', async () => {
     const rawUrl = $('vWebsite').value.trim();
     if (!rawUrl) {
@@ -1306,11 +1543,26 @@
   });
 
   $('goToVisitorReviewBtn').addEventListener('click', () => goToStep(4));
-  $('backToScanBtn').addEventListener('click', () => goToStep(3));
+  $('backToScanBtn').addEventListener('click', async () => {
+    // "Scan instead": a scan replaces what was entered by hand, so ask first, then start clean.
+    if (state.scanMethodUsed === 'manual' && hasNonEmptyDraftData()) {
+      const answer = await window.LiscoUnsaved.ask({
+        title: 'Discard these details?',
+        text: 'To scan instead, the details and products you entered for this visitor will be cleared.',
+        leave: 'Discard',
+        keep: 'Stay',
+      });
+      if (answer !== true) return;
+      clearDraft();
+      setScanMode('ocr');
+    }
+    goToStep(3);
+  });
 
   $('goToProductsBtn').addEventListener('click', () => {
     const errBox = $('reviewValidationAlert');
     errBox.classList.add('hidden');
+    TRACKED_FIELDS.forEach((f) => $(f.id).removeAttribute('aria-invalid'));
     const errs = [];
 
     const name = $('vContactName').value.trim();
@@ -1333,6 +1585,12 @@
       errBox.textContent = errs.join(' ');
       errBox.classList.remove('hidden');
       showToast(errs[0], true);
+      const wrong = [
+        [!name, 'vContactName'], [!company, 'vCompanyName'], [mobileIssue, 'vMobile'],
+        [waIssue, 'vWhatsappNumber'], [email && !EMAIL_RE.test(email), 'vEmail'],
+      ].filter(([bad]) => bad).map(([, id]) => id);
+      wrong.forEach((id) => $(id).setAttribute('aria-invalid', 'true'));
+      $(wrong[0]).focus();
       return;
     }
     goToStep(5);
@@ -1417,29 +1675,28 @@
 
       card.innerHTML = `
         <img src="${safeImgUrl(p.image_url)}" class="pwa-prod-thumb" alt="${escapeHtml(p.name)}" />
-        <div style="flex:1; min-width:0;">
-          <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
-            <div>
-              <div style="font-weight:700; font-size:13.5px; color:var(--text-primary);">${escapeHtml(p.name)}</div>
-              <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(p.category_name || 'General')} &bull; SKU: ${escapeHtml(p.sku)} &bull; ${priceText}</div>
-            </div>
-            <button type="button" class="btn btn-sm ${sel ? 'btn-primary' : 'btn-secondary'} toggle-prod-btn">
-              ${sel ? 'Selected' : 'Select'}
-            </button>
-          </div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">${escapeHtml(p.description || '')}</div>
-          ${sel ? `
-            <div style="display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;">
-              <span style="font-size:11.5px; font-weight:600; color:var(--text-secondary);">Qty:</span>
-              <button type="button" class="btn btn-secondary btn-sm qty-dec" style="min-width:28px;">-</button>
-              <input type="number" min="1" value="${sel.quantity}" class="form-control qty-input" style="width:62px; padding:4px 6px; text-align:center;" />
-              <button type="button" class="btn btn-secondary btn-sm qty-inc" style="min-width:28px;">+</button>
-              <input type="text" placeholder="Requirement note..." value="${escapeHtml(sel.requirement_notes)}" class="form-control req-input" style="flex:1; min-width:130px; padding:5px 8px; font-size:12px;" />
-            </div>
-          ` : ''}
+        <div class="prod-pick">
+          <b class="clamp-2">${escapeHtml(p.name)}</b>
+          <span class="prod-price">${priceText}</span>
+          <small>${escapeHtml(p.category_name || 'General')} &bull; ${escapeHtml(p.sku)}</small>
         </div>
+        <button type="button" class="btn btn-sm ${sel ? 'btn-primary' : 'btn-secondary'} toggle-prod-btn" aria-pressed="${sel ? 'true' : 'false'}" aria-label="${sel ? 'Remove' : 'Add'} ${escapeHtml(p.name)}">
+          ${sel ? 'Added' : 'Add'}
+        </button>
+        ${sel ? `
+          <div class="prod-extra">
+            <button type="button" class="rep-qty-btn qty-dec" aria-label="Decrease quantity">&minus;</button>
+            <input type="number" inputmode="numeric" min="1" value="${sel.quantity}" class="form-control qty-input" aria-label="Quantity" />
+            <button type="button" class="rep-qty-btn qty-inc" aria-label="Increase quantity">+</button>
+            <input type="text" placeholder="Note, e.g. size or colour" value="${escapeHtml(sel.requirement_notes)}" class="form-control req-input" aria-label="Note for this product" />
+          </div>
+        ` : ''}
       `;
 
+      // Tapping the picture or name adds the product too; only the button takes it off again.
+      card.querySelectorAll('.prod-pick, .pwa-prod-thumb').forEach((el) => el.addEventListener('click', () => {
+        if (!state.selectedProducts.has(p.id)) card.querySelector('.toggle-prod-btn').click();
+      }));
       card.querySelector('.toggle-prod-btn').addEventListener('click', () => {
         if (state.selectedProducts.has(p.id)) {
           state.selectedProducts.delete(p.id);
@@ -1481,14 +1738,13 @@
 
   function updateSelectedSummary() {
     const items = Array.from(state.selectedProducts.values());
-    $('selectedCountBadge').textContent = items.length;
     const totalQty = items.reduce((sum, i) => sum + Number(i.quantity || 1), 0);
     if (items.length === 0) {
-      $('selectedProductsSummary').innerHTML = '<span style="color:var(--text-muted);">No products selected yet</span>';
+      $('selectedProductsSummary').innerHTML = '<span>Add at least one product</span>';
     } else {
       $('selectedProductsSummary').innerHTML = `
-        <span><strong>${items.length}</strong> product${items.length === 1 ? '' : 's'} selected</span>
-        <span class="badge badge-gray">${totalQty} total unit${totalQty === 1 ? '' : 's'}</span>
+        <span><strong id="selectedCountBadge">${items.length}</strong> product${items.length === 1 ? '' : 's'} selected</span>
+        <span>${totalQty} unit${totalQty === 1 ? '' : 's'}</span>
       `;
     }
   }
@@ -1520,6 +1776,8 @@
 
     $('summaryProvenanceBadge').textContent = `${verifiedCount} Verified • ${extractedCount} Extracted • ${manualCount} Manual`;
 
+    $('summaryProvenanceBadge').classList.toggle('hidden', !verifiedCount && !extractedCount);
+
     $('summaryVisitorBox').innerHTML = `
       <div><strong>${escapeHtml($('vContactName').value.trim())}</strong>${$('vDesignation').value.trim() ? ` &bull; ${escapeHtml($('vDesignation').value.trim())}` : ''}</div>
       <div style="font-weight:700; color:var(--brand-600); margin-top:2px;">${escapeHtml($('vCompanyName').value.trim())}</div>
@@ -1546,10 +1804,8 @@
       .join('');
 
     $('summaryMetaBox').innerHTML = `
-      <div>Exhibition: <strong>${escapeHtml(ex ? `${ex.name} (${ex.code})` : 'None selected')}</strong></div>
-      <div>Salesperson: <strong>${escapeHtml(state.user?.name || '')}</strong></div>
-      <div>Capture Source: <strong>${escapeHtml(state.scanMethodUsed.toUpperCase())}</strong></div>
-      <div>WhatsApp Recipient: <strong>${escapeHtml(waNum)}</strong> &bull; Consent: <strong>${$('vWhatsappConsent').checked ? 'Granted' : 'Declined'}</strong></div>
+      <div>Exhibition: <strong>${escapeHtml(ex ? ex.name : 'None selected')}</strong></div>
+      <div>Welcome message: <strong>${$('vWhatsappConsent').checked ? 'Yes, visitor agreed' : 'No'}</strong></div>
     `;
   }
 
@@ -1558,7 +1814,7 @@
     const btn = $('submitEnquiryBtn');
     state.isSubmitting = true;
     btn.disabled = true;
-    btn.textContent = 'Submitting...';
+    btn.textContent = 'Saving...';
 
     if (!state.pendingIdempotencyKey) {
       state.pendingIdempotencyKey = generateIdempotencyKey();
@@ -1628,14 +1884,11 @@
     } finally {
       state.isSubmitting = false;
       btn.disabled = false;
-      btn.textContent = 'Submit Enquiry';
+      btn.textContent = 'Save enquiry';
     }
   });
 
-  $('newEnquiryBtn').addEventListener('click', () => {
-    clearDraft();
-    goToStep(3);
-  });
+  $('newEnquiryBtn').addEventListener('click', () => newEnquiry());
 
   $('viewMyEnquiriesAfterBtn').addEventListener('click', () => {
     clearDraft();
@@ -1650,11 +1903,9 @@
       try {
         const data = await api('/api/enquiries?limit=100');
         state.myEnquiries = data.enquiries || [];
-        const todayStr = new Date().toISOString().slice(0, 10);
-        const todayCnt = state.myEnquiries.filter((e) => (e.created_at || '').startsWith(todayStr)).length;
-        $('todayCountBadge').textContent = `${todayCnt} Today`;
-        $('homeTodayCount').textContent = todayCnt;
-        $('homeTotalCount').textContent = state.myEnquiries.length;
+        state.myTotal = Number(data.pagination?.total) || state.myEnquiries.length;
+        $('homeTodayCount').textContent = state.myEnquiries.filter((e) => isToday(e.created_at)).length;
+        $('homeTotalCount').textContent = state.myTotal;
         renderHomeRecentList();
         renderMyEnquiriesList();
       } catch {
@@ -1670,21 +1921,26 @@
     const wrap = $('homeRecentList');
     const recent = state.myEnquiries.slice(0, 3);
     if (recent.length === 0) {
-      wrap.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No enquiries captured yet.</div>';
+      wrap.innerHTML = '<div class="app-rows-empty">No visitors yet. Scan the first card to begin.</div>';
       return;
     }
     wrap.innerHTML = recent
       .map((e) => `
-        <div style="padding:8px 0; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; gap:8px; align-items:center;">
-          <div style="min-width:0;">
-            <div class="clamp-2" style="font-size:13px; font-weight:600; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
-            <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.created_at || '')}</div>
-          </div>
-          ${welcomeBadges(e)}
+        <div class="app-row">
+          <button type="button" class="app-row-main" data-open-enq="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">
+            <b class="clamp-2">${escapeHtml(e.contact_name)}</b>
+            <small class="clamp-2">${escapeHtml(e.company_name)} &bull; ${escapeHtml(fmtWhen(e.created_at))}</small>
+          </button>
+          <a class="round-btn" href="${escapeHtml(telHref(e.mobile))}" aria-label="Call ${escapeHtml(e.contact_name)}">${icon('phone')}</a>
         </div>
       `)
       .join('');
   }
+
+  $('homeRecentList').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-open-enq]');
+    if (btn) openMyEnquiryDetail(Number(btn.dataset.openEnq), btn.dataset.enqCode);
+  });
 
   // Chats: the built-in WhatsApp + email inbox, showing only this salesperson's visitors.
   const chatsUi = { mounted: false, bound: false };
@@ -1707,6 +1963,7 @@
       chatsUi.bound = true;
       window.LiscoInbox.live.on((sum) => {
         setBadge('navChatsBadge', sum.unread || 0);
+        $('homeUnreadCount').textContent = sum.unread || 0;
         setBadge('notifBadge', sum.notifications || 0);
       });
       window.LiscoInbox.live.onEvent((ev) => {
@@ -1742,7 +1999,11 @@
   }
 
   function openChat(id) {
-    $('spDetailModalBackdrop').classList.remove('open');
+    // The chat takes over the details sheet's history entry, so Back returns to the list.
+    if (sheetOpen()) {
+      $('spDetailModalBackdrop').classList.remove('open');
+      if (window.history.state?.sheet) setAppUrl(tabPath('chats'), 'replace');
+    }
     switchTab('chats');
     window.LiscoInbox.open(Number(id));
   }
@@ -1773,7 +2034,7 @@
   }
   function welcomeBadges(e) {
     const w = welcomeOf(e);
-    return `<div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex-shrink:0;">${welcomeBadge('WA', w.whatsapp)}${e?.email ? welcomeBadge('Email', w.email) : ''}</div>`;
+    return `${welcomeBadge('WhatsApp', w.whatsapp)}${e?.email ? welcomeBadge('Email', w.email) : ''}`;
   }
   function welcomeGroup(e) {
     const w = welcomeOf(e);
@@ -1784,7 +2045,7 @@
   }
 
   function welcomeLine(channel, label, contact, st, consent) {
-    const status = st?.status || 'not_sent';
+    const status = (contact && st?.status) || 'not_sent';
     let text;
     if (!contact) text = `No ${channel === 'email' ? 'email address' : 'number'}, so nothing was sent.`;
     else if (status === 'pending') text = consent ? 'Sending…' : 'Not sent: no consent.';
@@ -1825,12 +2086,12 @@
     const q = $('historySearchInput').value.trim().toLowerCase();
     const exId = $('historyExhibitionFilter').value;
     const welcomeFilter = $('historyWelcomeFilter').value;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    $('historyClearFiltersBtn').classList.toggle('hidden', !(q || exId || welcomeFilter || state.historyTodayOnly));
 
     const filtered = state.myEnquiries.filter((e) => {
       if (exId && String(e.exhibition_id) !== String(exId)) return false;
       if (welcomeFilter && welcomeGroup(e) !== welcomeFilter) return false;
-      if (state.historyTodayOnly && !(e.created_at || '').startsWith(todayStr)) return false;
+      if (state.historyTodayOnly && !isToday(e.created_at)) return false;
       if (q) {
         const hay = `${e.enquiry_code} ${e.company_name} ${e.contact_name} ${e.mobile} ${e.email}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -1838,7 +2099,11 @@
       return true;
     });
 
-    $('historyCountLabel').textContent = `${filtered.length} of ${state.myEnquiries.length} enquiries`;
+    const loaded = state.myEnquiries.length;
+    const pool = state.myTotal > loaded ? `the latest ${loaded} (${state.myTotal} in total)` : String(loaded);
+    $('historyCountLabel').textContent = filtered.length === loaded && state.myTotal <= loaded
+      ? `${loaded} enquir${loaded === 1 ? 'y' : 'ies'}`
+      : `${filtered.length} of ${pool}`;
     const list = $('myEnquiriesList');
 
     if (filtered.length === 0) {
@@ -1848,37 +2113,42 @@
 
     list.innerHTML = '';
     filtered.forEach((e) => {
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.style.marginBottom = '10px';
+      const card = document.createElement('article');
+      card.className = 'card enq-card';
+      const products = (e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ');
       card.innerHTML = `
-        <div class="card-body" style="padding:13px 14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
-            <span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span>
-            <div style="display:flex; gap:6px; align-items:center;">
-              <span class="badge badge-gray">${escapeHtml((e.scan_method || 'manual').toUpperCase())}</span>
-              ${welcomeBadges(e)}
-            </div>
-          </div>
-          <div class="clamp-2" style="font-weight:700; font-size:14.5px; color:var(--text-primary);">${escapeHtml(e.contact_name)} &bull; ${escapeHtml(e.company_name)}</div>
-          <div style="font-size:12px; color:var(--text-muted); margin:3px 0;">${escapeHtml(e.mobile)} &bull; ${escapeHtml(e.exhibition_name)} &bull; ${escapeHtml(e.created_at || '')}</div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:6px;">
-            <strong>Products:</strong> ${(e.products || []).map((p) => `${escapeHtml(p.product_name)} (${p.quantity})`).join(', ')}
-          </div>
-          <div style="margin-top:8px; display:flex; justify-content:flex-end;">
-            <button type="button" class="btn btn-secondary btn-sm inspect-my-enq-btn" data-enq-id="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">View details</button>
-          </div>
-        </div>
+        <button type="button" class="enq-open inspect-my-enq-btn" data-enq-id="${e.id}" data-enq-code="${escapeHtml(e.enquiry_code)}">
+          <span class="enq-top"><b class="clamp-2">${escapeHtml(e.contact_name)}</b><time>${escapeHtml(fmtWhen(e.created_at))}</time></span>
+          <span class="clamp-2">${escapeHtml(e.company_name)}</span>
+          <span class="enq-sub clamp-2">${escapeHtml(e.enquiry_code)} &bull; ${escapeHtml(e.exhibition_name)}</span>
+          ${products ? `<span class="enq-products clamp-2">${products}</span>` : ''}
+          <span class="enq-tags">${welcomeBadges(e)}</span>
+        </button>
+        ${quickActionsHtml(e)}
       `;
       list.appendChild(card);
     });
   }
 
+  // Call, chat and quote without opening the enquiry first.
+  function quickActionsHtml(e, extraClass = '') {
+    const who = escapeHtml(e.contact_name);
+    return `
+      <div class="quick-actions ${extraClass}">
+        <a href="${escapeHtml(telHref(e.mobile))}" aria-label="Call ${who}">${icon('phone')}Call</a>
+        <button type="button" class="sp-chat-btn" data-channel="whatsapp" data-enq-id="${e.id}" aria-label="WhatsApp ${who}">${icon('whatsapp')}WhatsApp</button>
+        ${extraClass && e.email ? `<button type="button" class="sp-chat-btn" data-channel="email" data-enq-id="${e.id}" aria-label="Email ${who}">${icon('mail')}Email</button>` : ''}
+        ${extraClass ? '' : `<button type="button" class="enq-quote-btn" data-enq-id="${e.id}" aria-label="Quotation for ${who}">${icon('file')}Quote</button>`}
+      </div>`;
+  }
+
   $('myEnquiriesList').addEventListener('click', (ev) => {
-    const btn = ev.target.closest('.inspect-my-enq-btn');
-    if (btn && btn.dataset.enqId) {
-      openMyEnquiryDetail(Number(btn.dataset.enqId), btn.dataset.enqCode);
-    }
+    const btn = ev.target.closest('button[data-enq-id]');
+    if (!btn) return;
+    const id = Number(btn.dataset.enqId);
+    if (btn.matches('.sp-chat-btn')) openEnquiryChat(id, btn.dataset.channel);
+    else if (btn.matches('.enq-quote-btn')) window.LiscoDocs.openComposer({ type: 'quotation', enquiryId: id });
+    else openMyEnquiryDetail(id, btn.dataset.enqCode);
   });
 
   const EDITABLE_ENQUIRY_FIELDS = [
@@ -1895,42 +2165,50 @@
 
   function enquiryDetailHtml(en) {
     const loc = [en.address, en.city, en.state, en.country, en.pincode].filter(Boolean).join(', ');
+    const site = String(en.website || '').trim();
+    const siteUrl = site && (/^https?:\/\//i.test(site) ? site : `https://${site}`);
+    const wa = en.whatsapp_number || en.mobile;
+    const row = (label, html) => `<div><dt>${label}</dt><dd>${html}</dd></div>`;
     return `
-      <div style="margin-bottom:12px;">
-        <div style="font-size:15px; font-weight:700;">${escapeHtml(en.contact_name)}</div>
-        <div style="font-size:13.5px; color:var(--brand-600); font-weight:600;">${escapeHtml(en.company_name)}</div>
-        <div style="font-size:12.5px; color:var(--text-muted); margin-top:2px;">${escapeHtml(en.designation || '')}</div>
+      <div class="detail-who">
+        <b>${escapeHtml(en.contact_name)}</b>
+        <span>${escapeHtml([en.designation, en.company_name].filter(Boolean).join(', '))}</span>
       </div>
-      <div style="font-size:13px; display:grid; gap:4px; margin-bottom:12px;">
-        <div>Mobile: <strong>${escapeHtml(en.mobile)}</strong></div>
-        <div>WhatsApp: <strong>${escapeHtml(en.whatsapp_number || en.mobile)}</strong></div>
-        ${en.email ? `<div>Email: ${escapeHtml(en.email)}</div>` : ''}
-        ${en.website ? `<div>Website: ${escapeHtml(en.website)}</div>` : ''}
-        ${loc ? `<div>Address: ${escapeHtml(loc)}</div>` : ''}
-        ${en.notes ? `<div>Notes: ${escapeHtml(en.notes)}</div>` : ''}
-      </div>
-      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Products</div>
-      <div style="margin-bottom:12px;">
-        ${(en.products || []).map((p) => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle); font-size:13px;"><strong>${escapeHtml(p.product_name)}</strong> &times; ${p.quantity}</div>`).join('')}
-      </div>
-      <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Chats</div>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        ${welcomeBadges(en)}
-        <button type="button" class="btn btn-secondary btn-sm sp-chat-btn" data-channel="whatsapp">WhatsApp chat</button>
-        ${en.email ? '<button type="button" class="btn btn-secondary btn-sm sp-chat-btn" data-channel="email">Email</button>' : ''}
-      </div>
+      ${quickActionsHtml(en, 'detail-actions')}
+      <div class="enq-tags">${welcomeBadges(en)}</div>
+      <div class="detail-head"><h4>Details</h4><button type="button" class="btn btn-ghost" id="editMyEnqBtn">Edit details</button></div>
+      <dl class="detail-list">
+        ${row('Mobile', `<a href="${escapeHtml(telHref(en.mobile))}">${escapeHtml(en.mobile)}</a>`)}
+        ${wa !== en.mobile ? row('WhatsApp', escapeHtml(wa)) : ''}
+        ${en.email ? row('Email', escapeHtml(en.email)) : ''}
+        ${site ? row('Website', `<a href="${escapeHtml(siteUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(site)}</a>`) : ''}
+        ${loc ? row('Address', `<a href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(loc)}" target="_blank" rel="noopener noreferrer">${escapeHtml(loc)}</a>`) : ''}
+        ${en.notes ? row('Notes', escapeHtml(en.notes)) : ''}
+      </dl>
+      <div class="detail-head"><h4>Products</h4><button type="button" class="btn btn-ghost" id="editMyEnqProductsBtn">Edit products</button></div>
+      ${(en.products || []).map((p) => `<div class="detail-line"><b>${escapeHtml(p.product_name)}</b><span>&times; ${p.quantity}</span></div>`).join('')}
     `;
   }
 
+  // Breadcrumb on the details sheet: the screen it was opened from, the enquiry, then what is being
+  // edited. Every step but the last can be tapped to go back to it.
+  function setDetailCrumbs(code, editing, backToEnquiry) {
+    const from = state.activeTab === 'home' ? 'Home' : 'Enquiries';
+    $('spDetailModalTitle').innerHTML = `<ol class="${editing ? 'is-deep' : ''}">
+      <li><button type="button" data-crumb-root aria-label="${from}"><span>${from}</span></button></li>
+      ${editing
+        ? `<li><button type="button" data-crumb-enquiry data-guard-close>${escapeHtml(code)}</button></li><li aria-current="page">Edit<span>&nbsp;${editing}</span></li>`
+        : `<li aria-current="page">${escapeHtml(code)}</li>`}
+    </ol>`;
+    $('spDetailModalTitle').querySelector('[data-crumb-root]').addEventListener('click', closeDetailSheet);
+    if (editing) $('spDetailModalTitle').querySelector('[data-crumb-enquiry]').addEventListener('click', backToEnquiry);
+  }
+
   function renderMyEnquiryDetail(en) {
-    $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code);
     const body = $('spDetailModalBody');
     body.innerHTML = `${enquiryDetailHtml(en)}
-      <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary btn-sm" id="editMyEnqBtn">Edit details</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="editMyEnqProductsBtn">Edit products</button>
-      </div>
-      <h4 class="sp-docs-title">Quotes &amp; invoices</h4>
+      <div class="detail-head"><h4>Quotes &amp; invoices</h4></div>
       <div id="spDocsPanel"></div>`;
     body.querySelector('#editMyEnqBtn').addEventListener('click', () => renderMyEnquiryEditForm(en));
     body.querySelector('#editMyEnqProductsBtn').addEventListener('click', () => renderMyEnquiryProductsForm(en));
@@ -1939,7 +2217,7 @@
   }
 
   function renderMyEnquiryEditForm(en) {
-    $('spDetailModalTitle').textContent = `Edit ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code, 'details', () => renderMyEnquiryDetail(en));
     const body = $('spDetailModalBody');
     body.innerHTML = `
       <form id="editEnqForm" novalidate>
@@ -1952,7 +2230,7 @@
               : `<input type="${f.type}" id="ed_${f.key}" class="form-control" placeholder="${f.placeholder || ''}" value="${escapeHtml(en[f.key] || '')}" />`}
             <div class="field-error hidden" id="err_${f.key}" style="font-size:11.5px; color:var(--status-danger-text); margin-top:3px;"></div>
           </div>`).join('')}
-        <div style="display:flex; gap:8px; margin-top:4px;">
+        <div class="sheet-save">
           <button type="submit" class="btn btn-primary" id="saveEnqEditsBtn">Save changes</button>
           <button type="button" class="btn btn-secondary" id="cancelEnqEditsBtn" data-guard-close>Cancel</button>
         </div>
@@ -2046,7 +2324,7 @@
           <button type="button" class="btn btn-secondary btn-sm" id="repProdAddBtn">Add</button>
         </div>
         <div class="prod-total" id="repProdTotal"></div>
-        <div style="display:flex; gap:8px; margin-top:10px;">
+        <div class="sheet-save">
           <button type="submit" class="btn btn-primary" id="saveRepProdBtn">Save products</button>
           <button type="button" class="btn btn-secondary" id="cancelRepProdBtn" data-guard-close>Cancel</button>
         </div>
@@ -2060,7 +2338,7 @@
   }
 
   function renderMyEnquiryProductsForm(en) {
-    $('spDetailModalTitle').textContent = `Products on ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code, 'products', () => renderMyEnquiryDetail(en));
     const body = $('spDetailModalBody');
     const lines = (en.products || []).map((p) => ({
       product_id: Number(p.product_id),
@@ -2191,9 +2469,11 @@
     const backdrop = $('spDetailModalBackdrop');
     const body = $('spDetailModalBody');
     // Name the record straight away so the sheet never shows the previous enquiry's code while loading.
-    $('spDetailModalTitle').textContent = code ? `Enquiry ${code}` : 'Enquiry Details';
+    setDetailCrumbs(code || 'Enquiry');
     body.innerHTML = '<div class="skeleton-line"></div><div class="skeleton-line" style="width:70%;"></div>';
+    if (!sheetOpen()) window.history.pushState({ sheet: true }, '', window.location.href);
     backdrop.classList.add('open');
+    body.scrollTop = 0;
     try {
       const { enquiry: en } = await api(`/api/enquiries/${id}`);
       renderMyEnquiryDetail(en);
@@ -2202,9 +2482,9 @@
     }
   }
 
-  $('spDetailModalClose').addEventListener('click', () => $('spDetailModalBackdrop').classList.remove('open'));
+  $('spDetailModalClose').addEventListener('click', closeDetailSheet);
   $('spDetailModalBackdrop').addEventListener('click', (e) => {
-    if (e.target === $('spDetailModalBackdrop')) $('spDetailModalBackdrop').classList.remove('open');
+    if (e.target === $('spDetailModalBackdrop')) closeDetailSheet();
   });
 
   $('historySearchInput').addEventListener('input', renderMyEnquiriesList);
@@ -2212,18 +2492,25 @@
     $(id).addEventListener('change', renderMyEnquiriesList);
   });
 
+  function setTodayOnly(on) {
+    state.historyTodayOnly = on;
+    $('historyTodayChip').classList.toggle('active', on);
+    $('historyTodayChip').setAttribute('aria-pressed', String(on));
+  }
+  function resetHistoryFilters() {
+    $('historySearchInput').value = '';
+    $('historyExhibitionFilter').value = '';
+    $('historyWelcomeFilter').value = '';
+    setTodayOnly(false);
+  }
+
   $('historyTodayChip').addEventListener('click', () => {
-    state.historyTodayOnly = !state.historyTodayOnly;
-    $('historyTodayChip').classList.toggle('active', state.historyTodayOnly);
+    setTodayOnly(!state.historyTodayOnly);
     renderMyEnquiriesList();
   });
 
   $('historyClearFiltersBtn').addEventListener('click', () => {
-    $('historySearchInput').value = '';
-    $('historyExhibitionFilter').value = '';
-    $('historyWelcomeFilter').value = '';
-    state.historyTodayOnly = false;
-    $('historyTodayChip').classList.remove('active');
+    resetHistoryFilters();
     renderMyEnquiriesList();
   });
 
