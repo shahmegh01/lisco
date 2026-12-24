@@ -17,7 +17,6 @@
     enqSortDir: 'DESC',
     enqQuickChip: 'all',
     inboxChannel: '',
-    liveSync: true,
     liveTimer: null,
     lastFocusedEl: null,
   };
@@ -218,7 +217,7 @@
     }
     const resp = await fetch(path, { ...options, headers });
     const data = await resp.json().catch(() => ({}));
-    if (resp.status === 401 && state.token && !path.includes('/api/auth/login')) {
+    if (resp.status === 401 && state.token && !path.includes('/api/auth/login') && !path.includes('/api/auth/change-password')) {
       state.token = '';
       localStorage.removeItem(TOKEN_KEY);
       stopLiveSync();
@@ -330,14 +329,15 @@
     }
   });
 
-  // Live Sync
+  // The dashboard refreshes itself every 15 seconds while it is on screen
+  // and the browser tab is visible.
   function startLiveSync() {
     stopLiveSync();
-    if (!state.liveSync) return;
     state.liveTimer = setInterval(() => {
       if (
         state.token &&
         state.currentView === 'dashboard' &&
+        document.visibilityState === 'visible' &&
         !$('modalBackdrop').classList.contains('open') &&
         !$('drawerBackdrop').classList.contains('open')
       ) {
@@ -353,15 +353,9 @@
     }
   }
 
-  $('autoSyncToggleBtn').addEventListener('click', () => {
-    state.liveSync = !state.liveSync;
-    $('autoSyncToggleBtn').textContent = state.liveSync ? 'Live Sync: ON' : 'Live Sync: OFF';
-    if (state.liveSync) {
-      startLiveSync();
-      showToast('Live dashboard sync enabled (15s)');
-    } else {
-      stopLiveSync();
-      showToast('Live sync paused');
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.token && state.currentView === 'dashboard') {
+      loadDashboard().catch(() => {});
     }
   });
 
@@ -385,6 +379,11 @@
 
   function showLogin() {
     stopLiveSync();
+    closeTopPops();
+    clearTimeout(bell.timer);
+    bell.items = [];
+    bell.unread = 0;
+    paintBellCount();
     if (window.LiscoInbox) stopConversations();
     $('adminLoginView').classList.remove('hidden');
     $('adminWorkspace').classList.add('hidden');
@@ -435,11 +434,12 @@
     state.user = data.user;
     $('adminLoginView').classList.add('hidden');
     $('adminWorkspace').classList.remove('hidden');
-    $('adminNameLabel').textContent = data.user.name;
-    $('adminEmailLabel').textContent = data.user.email;
-    $('adminAvatar').textContent = String(data.user.name || 'A').trim().charAt(0).toUpperCase();
+    state.companyName = data.companyName || '';
     $('companyBrandLabel').textContent = data.companyName || 'Exhibition portal';
+    renderAccountChrome();
+    loadCompanyLogo();
     startConversations();
+    startBell();
     await preloadLookups();
     await applyRoute();
     document.documentElement.classList.remove('auth-pending');
@@ -482,6 +482,287 @@
     }
   });
 
+  // ---- Top bar: notifications bell and profile menu ------------------------------------------
+  function initials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return 'A';
+    return ((parts[0][0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+  const ROLE_LABEL = { admin: 'Admin', salesperson: 'Salesperson' };
+
+  function renderAccountChrome() {
+    const u = state.user || {};
+    const ini = initials(u.name);
+    $('adminAvatar').textContent = ini;
+    $('pmAvatar').textContent = ini;
+    $('adminNameLabel').textContent = u.name || '';
+    $('adminEmailLabel').textContent = u.email || '';
+    $('pmRole').textContent = ROLE_LABEL[u.role] || 'User';
+    $('pmCompany').textContent = state.companyName || 'Your company';
+    $('profileBtn').title = u.name || 'Your profile';
+  }
+
+  // The company logo (Settings > Company & bank) in the profile menu and on the profile page.
+  async function loadCompanyLogo() {
+    if (state.logoUrl) { URL.revokeObjectURL(state.logoUrl); state.logoUrl = ''; }
+    try {
+      const resp = await fetch('/api/documents/settings/branding/logo?optional=1', { headers: { Authorization: `Bearer ${state.token}` } });
+      if (resp.status === 200) state.logoUrl = URL.createObjectURL(await resp.blob());
+    } catch { /* no logo */ }
+    paintLogos();
+  }
+  function paintLogos() {
+    const fallback = `<span>${escapeHtml(initials(state.companyName || 'LP'))}</span>`;
+    const img = state.logoUrl ? `<img src="${state.logoUrl}" alt="">` : '';
+    $('pmLogo').innerHTML = img || fallback;
+    $('pmLogo').classList.toggle('has-img', Boolean(img));
+    const pf = $('pfLogo');
+    if (pf) { pf.innerHTML = img || '<span>No logo</span>'; pf.classList.toggle('has-img', Boolean(img)); }
+  }
+
+  const tbPops = { notifPanel: 'notifBtn', profileMenu: 'profileBtn' };
+  function closeTopPops(except) {
+    Object.entries(tbPops).forEach(([pop, btn]) => {
+      if (pop === except) return;
+      $(pop).classList.add('hidden');
+      $(btn).setAttribute('aria-expanded', 'false');
+    });
+  }
+  function toggleTopPop(pop) {
+    const open = $(pop).classList.contains('hidden');
+    closeTopPops(pop);
+    $(pop).classList.toggle('hidden', !open);
+    $(tbPops[pop]).setAttribute('aria-expanded', String(open));
+    return open;
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.tb-pop-wrap')) closeTopPops();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const openPop = Object.keys(tbPops).find((p) => !$(p).classList.contains('hidden'));
+    if (openPop) { closeTopPops(); $(tbPops[openPop]).focus(); }
+  });
+  document.querySelectorAll('[data-tb-icon]').forEach((el) => {
+    if (typeof window.LeadProIcon === 'function') el.outerHTML = window.LeadProIcon(el.dataset.tbIcon, 'icon');
+  });
+
+  // The inbox fills the screen under the top bar, so it needs the bar's real height.
+  const topbarEl = document.querySelector('.topbar');
+  const syncTopbarHeight = () => document.documentElement.style.setProperty('--topbar-h', `${topbarEl.offsetHeight}px`);
+  if (window.ResizeObserver) new ResizeObserver(syncTopbarHeight).observe(topbarEl);
+  window.addEventListener('resize', syncTopbarHeight);
+
+  $('profileBtn').addEventListener('click', () => toggleTopPop('profileMenu'));
+  $('profileMenu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pm]');
+    if (!b) return;
+    closeTopPops();
+    if (b.dataset.pm === 'company') return switchView('billing');
+    switchView('profile');
+    if (b.dataset.pm === 'password') {
+      setTimeout(() => {
+        $('pfPasswordCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        $('pfPwCurrent').focus({ preventScroll: true });
+      }, 60);
+    }
+  });
+
+  // Notifications: new messages, assignments and mentions (from Conversations), plus new
+  // enquiries, welcome messages that failed and overdue invoices.
+  const bell = { tab: 'all', items: [], unread: 0, timer: null, bound: false };
+  const NOTE_ICONS = { message: 'chat', assigned: 'user', mention: 'note', snooze: 'clock', failed: 'x', account: 'whatsapp', enquiry: 'plus', welcome_failed: 'x', overdue: 'wallet' };
+  const NOTE_TONE = { welcome_failed: 'danger', failed: 'danger', overdue: 'warn', enquiry: 'good' };
+
+  function bellTime(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const mins = Math.round((Date.now() - d.getTime()) / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins} min ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `${hrs} h ago`;
+    const days = Math.round(hrs / 24);
+    if (days < 7) return `${days} d ago`;
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  }
+
+  function paintBellCount() {
+    const n = bell.unread;
+    $('notifBadge').textContent = n > 99 ? '99+' : String(n);
+    $('notifBadge').classList.toggle('hidden', !n);
+    $('notifBtn').setAttribute('aria-label', n ? `Notifications, ${n} unread` : 'Notifications');
+    $('notifCountLabel').textContent = n ? `${n} new` : '';
+    $('notifReadAll').disabled = !n;
+  }
+
+  function paintBellList() {
+    const list = bell.tab === 'unread' ? bell.items.filter((n) => !n.read) : bell.items;
+    $('notifList').innerHTML = list.length ? list.map((n) => `
+      <button type="button" class="notif-item${n.read ? '' : ' unread'}" data-nid="${n.id}">
+        <span class="notif-icon tone-${NOTE_TONE[n.type] || 'info'}">${window.LeadProIcon ? window.LeadProIcon(NOTE_ICONS[n.type] || 'bell', 'icon') : ''}</span>
+        <span class="notif-text"><span class="notif-body">${escapeHtml(n.body)}</span><span class="notif-time">${escapeHtml(bellTime(n.createdAt))}</span></span>
+        ${n.read ? '' : '<span class="notif-dot" aria-label="Unread"></span>'}
+      </button>`).join('')
+      : `<div class="notif-empty">${window.LeadProIcon ? window.LeadProIcon('bell', 'icon') : ''}<b>${bell.tab === 'unread' ? 'No unread notifications' : 'No notifications yet'}</b><span>New messages, new enquiries, failed welcome messages and overdue invoices show up here.</span></div>`;
+  }
+
+  async function loadBell() {
+    try {
+      const data = await api('/api/inbox/notifications?limit=30');
+      bell.items = data.notifications || [];
+      bell.unread = Number(data.unread || 0);
+      paintBellCount();
+      if (!$('notifPanel').classList.contains('hidden')) paintBellList();
+    } catch { /* offline: keep the last count */ }
+  }
+  function scheduleBell() {
+    clearTimeout(bell.timer);
+    bell.timer = setTimeout(loadBell, 300);
+  }
+
+  function startBell() {
+    loadBell();
+    if (!bell.bound && window.LiscoInbox) {
+      bell.bound = true;
+      window.LiscoInbox.live.on((ev) => { if (ev && (ev.type === 'notification' || ev.type === 'read')) scheduleBell(); });
+    }
+  }
+
+  $('notifBtn').addEventListener('click', () => {
+    if (toggleTopPop('notifPanel')) { paintBellList(); loadBell(); }
+  });
+  document.querySelectorAll('[data-notif-tab]').forEach((t) => t.addEventListener('click', () => {
+    bell.tab = t.dataset.notifTab;
+    document.querySelectorAll('[data-notif-tab]').forEach((x) => {
+      x.classList.toggle('active', x === t);
+      x.setAttribute('aria-selected', String(x === t));
+    });
+    paintBellList();
+  }));
+  $('notifReadAll').addEventListener('click', async () => {
+    try {
+      await api('/api/inbox/notifications/read', { method: 'POST', body: JSON.stringify({}) });
+      bell.items.forEach((n) => { n.read = true; });
+      bell.unread = 0;
+      paintBellCount();
+      paintBellList();
+    } catch (err) { showToast(err.message, true); }
+  });
+  $('notifList').addEventListener('click', async (e) => {
+    const b = e.target.closest('.notif-item');
+    if (!b) return;
+    const n = bell.items.find((x) => Number(x.id) === Number(b.dataset.nid));
+    if (!n) return;
+    closeTopPops();
+    if (!n.read) {
+      n.read = true;
+      bell.unread = Math.max(0, bell.unread - 1);
+      paintBellCount();
+      api('/api/inbox/notifications/read', { method: 'POST', body: JSON.stringify({ ids: [n.id] }) }).catch(() => {});
+    }
+    if (n.conversationId) return openConversation(n.conversationId);
+    if (n.link && n.link.startsWith('/admin')) {
+      window.history.pushState(null, '', n.link);
+      applyRoute();
+    }
+  });
+
+  // ---- My profile page ---------------------------------------------------------------------
+  function fmtProfileDate(v, withTime) {
+    if (!v) return '-';
+    const d = new Date(String(v).includes('T') ? v : `${String(v).replace(' ', 'T')}Z`);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return withTime
+      ? d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  }
+
+  async function loadProfile() {
+    const [me, br] = await Promise.all([
+      api('/api/auth/me'),
+      api('/api/sales-setup/branches').catch(() => ({ branches: [] })),
+    ]);
+    const u = me.user || {};
+    state.user = { ...state.user, ...u };
+    state.companyName = me.companyName || state.companyName;
+    renderAccountChrome();
+    $('pfAvatar').textContent = initials(u.name);
+    $('pfName').textContent = u.name || '';
+    $('pfRole').textContent = ROLE_LABEL[u.role] || 'User';
+    $('pfCompany').textContent = state.companyName || '-';
+    $('pfUsername').textContent = u.username || '-';
+    $('pfJoined').textContent = fmtProfileDate(u.created_at, false);
+    $('pfLastLogin').textContent = fmtProfileDate(u.last_login_at, true);
+    $('pfNameInput').value = u.name || '';
+    $('pfRoleInput').value = ROLE_LABEL[u.role] || '';
+    $('pfEmailInput').value = u.email || '';
+    $('pfPhoneInput').value = u.phone || '';
+    $('pfFormMsg').textContent = '';
+    $('pfPwSub').textContent = u.password_changed_at
+      ? `Last changed ${fmtProfileDate(u.password_changed_at, true)}. At least 10 characters, with a letter and a number.`
+      : 'At least 10 characters, with a letter and a number. You stay signed in on this device.';
+
+    const branch = (br.branches || []).find((b) => Number(b.is_default)) || (br.branches || [])[0] || null;
+    $('pfCompanyName').textContent = state.companyName || (branch && branch.name) || '-';
+    $('pfCompanyLegal').textContent = branch && branch.legal_name && branch.legal_name !== state.companyName ? branch.legal_name : '';
+    const rows = branch ? [
+      ['Main branch', branch.name], ['GSTIN', branch.gstin], ['State', branch.state],
+      ['Phone', branch.phone], ['Email', branch.email], ['Website', branch.website], ['Address', branch.address],
+    ] : [];
+    $('pfCompanyGrid').innerHTML = rows.length
+      ? rows.map(([k, v]) => `<div class="${k === 'Address' ? 'span-all' : ''}"><dt>${k}</dt><dd>${v ? escapeHtml(v) : '<span class="muted">Not set</span>'}</dd></div>`).join('')
+      : '<div class="span-all"><dd class="muted">No company details yet. Add them under Settings &gt; Company &amp; bank.</dd></div>';
+    paintLogos();
+  }
+
+  $('pfEditCompanyBtn').addEventListener('click', () => switchView('billing'));
+
+  $('pfForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('pfSaveBtn');
+    btn.disabled = true;
+    $('pfFormMsg').textContent = '';
+    try {
+      const data = await api('/api/auth/me', {
+        method: 'PUT',
+        body: JSON.stringify({ name: $('pfNameInput').value, email: $('pfEmailInput').value, phone: $('pfPhoneInput').value }),
+      });
+      state.user = { ...state.user, ...data.user };
+      renderAccountChrome();
+      $('pfAvatar').textContent = initials(data.user.name);
+      $('pfName').textContent = data.user.name;
+      $('pfForm').dataset.saved = '1';
+      showToast('Profile saved');
+    } catch (err) {
+      $('pfFormMsg').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('pfPwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cur = $('pfPwCurrent').value;
+    const next = $('pfPwNew').value;
+    const msg = $('pfPwMsg');
+    msg.textContent = '';
+    if (!cur || !next) { msg.textContent = 'Fill in your current and new password.'; return; }
+    if (next !== $('pfPwConfirm').value) { msg.textContent = 'The two new passwords do not match.'; return; }
+    const btn = $('pfPwBtn');
+    btn.disabled = true;
+    try {
+      await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: cur, new_password: next }) });
+      $('pfPwForm').reset();
+      showToast('Password changed');
+      loadProfile().catch(() => {});
+    } catch (err) {
+      msg.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('adminLogoutBtn').addEventListener('click', async () => {
     try {
       if (state.token) await api('/api/auth/logout', { method: 'POST' });
@@ -511,6 +792,7 @@
     currencies: ['Currencies', 'Currencies you can quote in, and their rate to the rupee'],
     'print-templates': ['Print templates', 'The HTML design of each quotation, invoice and receipt PDF'],
     integrations: ['Channels', 'WhatsApp and email connection, saved replies and labels'],
+    profile: ['My profile', 'Your account, password and company details'],
     'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
     'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
   };
@@ -525,6 +807,7 @@
     billing: 'settings/company', 'doc-settings': 'settings/documents', taxes: 'settings/gst', currencies: 'settings/currencies',
     'print-templates': 'settings/print-templates', integrations: 'settings/channels',
     'wa-templates': 'settings/whatsapp-templates', 'email-templates': 'settings/email-templates',
+    profile: 'profile',
   };
   const ROUTE_VIEWS = Object.fromEntries(Object.entries(ROUTES).map(([v, r]) => [r, v]));
   // Old addresses, kept so bookmarks still work.
@@ -762,11 +1045,6 @@
     $('mobileMenuBtn').setAttribute('aria-expanded', 'false');
   });
 
-  $('refreshCurrentViewBtn').addEventListener('click', () => {
-    loadViewData(state.currentView);
-    showToast('Refreshed');
-  });
-
   // Quick Actions
   $('qaAddSalespersonBtn').addEventListener('click', async () => {
     await preloadLookups();
@@ -855,6 +1133,7 @@
     if (view === 'currencies') return window.LiscoSalesAdmin.currencies();
     if (view === 'print-templates') return window.LiscoSalesAdmin.printTemplates();
     if (view === 'reports') return loadReports();
+    if (view === 'profile') return loadProfile();
   }
 
   // QUOTES & INVOICES
@@ -1009,6 +1288,7 @@
         await api(`/api/documents/settings/branding/${kind}`, { method: 'POST', body: fd });
         showToast(kind === 'logo' ? 'Logo uploaded' : 'Signature uploaded');
         loadBrandPreview(kind, true);
+        if (kind === 'logo') loadCompanyLogo();
       } catch (err) {
         showToast(err.message, true);
       }
@@ -1021,6 +1301,7 @@
         try {
           await api(`/api/documents/settings/branding/${kind}`, { method: 'DELETE' });
           loadBrandPreview(kind, false);
+          if (kind === 'logo') loadCompanyLogo();
         } catch (err) {
           showToast(err.message, true);
         }

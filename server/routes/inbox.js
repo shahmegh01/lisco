@@ -544,7 +544,7 @@ router.get('/notifications', requireAuth, async (req, res) => {
     res.json({
       notifications: rows.map((r) => ({
         id: Number(r.id), type: r.type, body: r.body, conversationId: r.conversation_id ? Number(r.conversation_id) : null,
-        channel: r.channel || null, read: Boolean(r.read_at), createdAt: inbox.toIso(r.created_at),
+        channel: r.channel || null, link: r.link || '', read: Boolean(r.read_at), createdAt: inbox.toIso(r.created_at),
       })),
       unread: Number(unread?.n || 0),
     });

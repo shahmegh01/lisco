@@ -127,6 +127,7 @@ async function startServer() {
   const inbox = require('./utils/inbox');
   if (email.startPolling()) console.log(`- Email replies:   checking ${config.email.fromAddress} every ${config.email.pollSeconds}s`);
   setInterval(() => inbox.wakeSnoozed().catch(() => {}), 60 * 1000).unref();
+  require('./utils/overdue').startOverdueChecks();
   const server = app.listen(config.port, () => {
     console.log(`Digital Exhibition Lead Management System running at http://localhost:${config.port}`);
     console.log(`- Portal:          http://localhost:${config.port}/`);

@@ -206,7 +206,11 @@ router.get('/settings/branding/:kind', requireAuth, requireAdmin, async (req, re
     const settings = await docs.getSettings();
     const fileName = settings[key];
     const file = fileName ? path.join(print.BRANDING_DIR, fileName) : '';
-    if (!file || !fs.existsSync(file)) return res.status(404).json({ error: 'No image yet' });
+    if (!file || !fs.existsSync(file)) {
+      // ?optional=1: "no image" is a normal answer (the profile menu asks on every page load).
+      if (req.query.optional === '1') return res.status(204).end();
+      return res.status(404).json({ error: 'No image yet' });
+    }
     res.setHeader('Content-Type', print.IMAGE_MIME[fileName.split('.').pop()]);
     res.setHeader('Cache-Control', 'private, no-store');
     return res.send(fs.readFileSync(file));

@@ -229,13 +229,36 @@ router.get('/me', requireAuth, async (req, res) => {
   try {
     const exhibitions = await getUserExhibitions(req.user);
     const companyRow = await db.get("SELECT setting_value FROM app_settings WHERE setting_key = 'company_name'");
+    const extra = await db.get('SELECT created_at, password_changed_at FROM users WHERE id = ?', [req.user.id]);
     res.json({
       companyName: companyRow ? companyRow.setting_value : config.companyName,
-      user: req.user,
+      user: { ...req.user, created_at: extra?.created_at || null, password_changed_at: extra?.password_changed_at || null },
       exhibitions,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Your own name, email and phone (the profile page). Username and role are not changed here.
+const PROFILE_EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
+router.put('/me', requireAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const phone = String(req.body?.phone ?? '').replace(/[^\d+ -]/g, '').trim();
+    if (name.length < 2 || name.length > 80) return res.status(400).json({ error: 'Enter your name (2 to 80 characters)' });
+    if (!PROFILE_EMAIL_RE.test(email) || email.length > 160) return res.status(400).json({ error: 'Enter a valid email address' });
+    if (phone.length > 20) return res.status(400).json({ error: 'The phone number is too long' });
+    const taken = await db.get('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?', [email, req.user.id]);
+    if (taken) return res.status(409).json({ error: 'Another user already has this email address' });
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    await db.run('UPDATE users SET name = ?, email = ?, phone = ?, updated_at = ? WHERE id = ?', [name, email, phone, now, req.user.id]);
+    await logActivity({ actorUserId: req.user.id, entityType: 'user', entityId: req.user.id, action: 'profile.update', ipAddress: req.ip || '' });
+    const user = await db.get('SELECT id, name, email, username, phone, role FROM users WHERE id = ?', [req.user.id]);
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not save your profile' });
   }
 });
 
