@@ -123,6 +123,20 @@ tests run on both.
 LISCO. On an empty database it creates every table and the starting data (GST rates, currencies,
 default PDF designs) by itself, from `database/schema.postgres.sql`.
 
+**PostgreSQL on your own computer, with Docker:** `docker-compose.yml` runs one PostgreSQL 17 for
+LISCO. Its data is kept in the `lisco-pgdata` Docker volume, and it starts by itself whenever Docker
+Desktop is open. LISCO itself still runs with `npm start`.
+
+1. In `.env` set `LISCO_PG_PASSWORD` to a long random password (`openssl rand -hex 24`). The port
+   is `LISCO_PG_PORT`, default 5435.
+2. Start it: `docker compose up -d`.
+3. In `.env` set `DB_CLIENT=postgres` and
+   `DATABASE_URL=postgres://lisco:<LISCO_PG_PASSWORD>@127.0.0.1:5435/lisco`.
+4. Start LISCO. To bring your SQLite data along, run the copy command below before this step.
+
+`docker compose stop` stops PostgreSQL and keeps the data; `docker compose down` removes the
+container and still keeps the data. Only `docker volume rm lisco-pgdata` deletes it.
+
 **Moving an existing SQLite installation, with its data:**
 
 1. Create an empty PostgreSQL database (on your server, or a hosted one such as Supabase, Neon or
@@ -141,6 +155,10 @@ default PDF designs) by itself, from `database/schema.postgres.sql`.
 Keep the SQLite file as your backup. Uploaded files (logos, signatures, attachments) stay in their
 folders and need no copying. To go back, set `DB_CLIENT=sqlite` again (anything saved in
 PostgreSQL after the move stays there).
+
+**Tests never use the database in `.env`.** Under `npm test` LISCO ignores `DB_CLIENT` and
+`DATABASE_URL` from `.env`, so the tests run on their own temporary SQLite files even when your
+`.env` points at PostgreSQL.
 
 **Running the tests against PostgreSQL:** point `TEST_DATABASE_URL` at a throwaway database whose
 name contains `test` (it is wiped) and run `npm test`; `tests/p17_postgres.test.js` then checks

@@ -1,5 +1,19 @@
 const path = require('node:path');
+
+// Automated tests must never open the real database named in .env (a test wipes and re-seeds its
+// database). Under `node --test` the database type and PostgreSQL address come only from what the
+// test itself sets; .env's values are ignored, so tests default to their own SQLite file.
+const DB_ENV = ['DB_CLIENT', 'DATABASE_URL'];
+const dbEnvBeforeDotenv = Object.fromEntries(DB_ENV.map((k) => [k, process.env[k]]));
+
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+
+if (process.env.NODE_TEST_CONTEXT) {
+  for (const k of DB_ENV) {
+    if (dbEnvBeforeDotenv[k] === undefined) delete process.env[k];
+    else process.env[k] = dbEnvBeforeDotenv[k];
+  }
+}
 
 // Automated tests (node --test sets NODE_TEST_CONTEXT) must never reach the real WhatsApp number or
 // mailbox configured in .env: that would message real people. Tests that need a channel point it at
