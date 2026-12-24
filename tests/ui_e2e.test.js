@@ -300,26 +300,29 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.match(await page.textContent('#categoriesTableBody'), /Industrial Automation/);
   await page.click('[data-prodtab="list"]');
 
-  // 6. Sidebar groups: Conversations (open by default) and Settings (closed until opened)
+  // 6. Sidebar: Sales and Conversations groups open by default; Settings is one link with its own menu
   assert.equal(await page.locator('#navConvGroup .side-group-toggle').getAttribute('aria-expanded'), 'true');
-  assert.equal(await page.locator('#navSettingsGroup .side-group-toggle').getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.isVisible('.side-link[data-view="integrations"]'), false, 'Settings starts folded');
-  await page.click('#navSettingsGroup .side-group-toggle');
-  await page.click('.side-link[data-view="integrations"]');
+  assert.equal(await page.locator('#navSalesGroup .side-group-toggle').getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('.sidebar .side-link[data-view="integrations"]').count(), 0, 'Channels lives inside Settings');
+  await page.click('.side-link[data-view="settings"]');
+  await page.click('[data-subnav-view="integrations"]');
   await page.waitForSelector('#view-integrations:not(.hidden)');
   assert.equal(new URL(page.url()).pathname, '/admin/settings/channels');
   await page.waitForFunction(() => (document.querySelector('#waStatusBadge')?.textContent || '') === 'Not set up');
   assert.equal(await page.textContent('#emailStatusBadge'), 'Not set up');
-  assert.ok(await page.isVisible('#channelSettingsForm'));
   await page.click('.side-link[data-view="inbox"][data-channel="whatsapp"]');
   await page.waitForSelector('#view-inbox:not(.hidden) .lx-list');
   assert.equal(await page.textContent('#pageTitle'), 'WhatsApp');
   assert.equal(await page.locator('#inboxMount .lx-tab').count(), 3, 'Admin gets Mine / Unassigned / All');
   assert.ok(await page.locator('.side-link[data-view="inbox"][data-channel="whatsapp"].active').count());
-  await page.click('.side-link[data-view="email-templates"]');
+  // Templates: one sidebar link, then the page's own menu.
+  assert.equal(await page.locator('.sidebar .side-link[data-view="email-templates"]').count(), 0, 'Email templates live under Templates');
+  await page.click('.side-link[data-view="templates"]');
+  await page.click('[data-subnav-view="email-templates"]');
   await page.waitForFunction(() => /Standard welcome email/.test(document.querySelector('#etTableBody').textContent));
-  assert.equal(await page.locator('.side-link[data-view="canned"]').count(), 0, 'Saved replies live in Channels');
-  await page.click('.side-link[data-view="integrations"]');
+  assert.equal(await page.locator('.side-link[data-view="canned"]').count(), 0, 'Saved replies live inside Settings');
+  await page.click('.side-link[data-view="settings"]');
+  await page.click('[data-subnav-view="canned"]');
   await page.waitForFunction(() => /hot/.test(document.querySelector('#labelTableBody').textContent));
   assert.ok(await page.isVisible('#savedRepliesSection'));
   assert.equal(await page.locator('#setWaAutoSend').count(), 0, 'No company-wide welcome switch');
@@ -327,7 +330,7 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   // Collapsing a group hides its links; the open page keeps the group marked
   await page.click('#navConvGroup .side-group-toggle');
   assert.equal(await page.isVisible('.side-link[data-view="inbox"][data-channel="email"]'), false);
-  assert.ok(await page.isVisible('.side-link[data-view="integrations"]'), 'Channels sits in Settings, not Conversations');
+  assert.ok(await page.isVisible('.side-link[data-view="settings"]'), 'Settings stays reachable with Conversations folded');
   await page.click('#navConvGroup .side-group-toggle');
   // Old addresses still land on the right page
   await page.goto(`${baseUrl}/admin/billing`);

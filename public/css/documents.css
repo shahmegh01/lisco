@@ -96,6 +96,8 @@ body.docs-open { overflow: hidden; }
 .docs-sheet-lg { max-width: 860px; }
 .docs-sheet-xl { max-width: 1040px; }
 .docs-sheet-full { max-width: none; width: calc(100vw - 32px); height: calc(100dvh - 32px); max-height: none; }
+/* Template design editor: the same size as the WhatsApp and Email template pop-ups */
+.docs-sheet-editor { max-width: none; width: min(1320px, calc(100vw - 48px)); height: min(880px, calc(100dvh - 48px)); max-height: none; align-self: center; }
 .docs-overlay-side { justify-content: flex-end; align-items: stretch; padding: 0; overflow: hidden; }
 .docs-overlay-side .docs-sheet { max-width: 640px; height: 100dvh; max-height: 100dvh; border-radius: 0; animation: docs-slide .18s ease-out; }
 @keyframes docs-slide { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
@@ -144,6 +146,6 @@ body.docs-open { overflow: hidden; }
 
 @media (max-width: 760px) {
   .docs-overlay-side .docs-sheet { max-width: none; }
-  .docs-sheet-full { width: 100vw; height: 100dvh; }
+  .docs-sheet-full, .docs-sheet-editor { width: 100vw; height: 100dvh; }
   .docs-actions .docs-btn { flex: 1 1 auto; }
 }

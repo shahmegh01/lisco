@@ -14,7 +14,7 @@
   // Typing here never counts as an edit: sign-in, password reset and search/filter controls.
   const SKIP = '#adminLoginForm, #loginForm, #forcePwForm, [data-no-guard], .lx-fpop-layer, .lx-list-head, .filter-bar, .filter-card, .lx-dd';
   // Where an edit lives: a form, the inbox reply box, the quotation composer.
-  const ROOTS = '.lx-composer, .docs-sheet, form, [data-guard]';
+  const ROOTS = '.lx-composer, .docs-sheet, form, [data-guard], [data-save-root]';
 
   function rootFor(el) {
     if (!el || !el.closest || el.closest(SKIP)) return null;
@@ -33,6 +33,9 @@
       const t = root.querySelector('textarea');
       return Boolean(t && t.value.trim());
     }
+    // Forms watched by save-state.js know when their values are back to how they started.
+    const s = window.LiscoSaveState ? window.LiscoSaveState.changed(root) : null;
+    if (s === false) return false;
     return true;
   }
 
@@ -52,6 +55,11 @@
   }, true);
 
   function clear() { dirty.clear(); }
+
+  // save-state.js reports changes made without an input event (switches, chips).
+  function markRoot(root) {
+    if (root && root.isConnected && !root.closest(SKIP)) dirty.add(root);
+  }
 
   // --- the pop-up ---------------------------------------------------------------------------
   // `copy` changes the wording (title, text, leave, keep), can name an `icon` to use in place of the
@@ -229,5 +237,5 @@
     e.returnValue = '';
   });
 
-  window.LiscoUnsaved = { isDirty: () => dirtyRoots().length > 0, clear, guard, ask };
+  window.LiscoUnsaved = { isDirty: () => dirtyRoots().length > 0, clear, guard, ask, mark: markRoot };
 })();

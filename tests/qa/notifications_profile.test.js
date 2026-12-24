@@ -61,7 +61,7 @@ test('NOTIF02 an issued invoice past its due date is announced to admins once', 
   assert.ok(hit);
   assert.match(hit.body, /Overdue Traders/);
   assert.match(hit.body, /10,000/);
-  assert.match(hit.link, /^\/admin\/quotes\?doc=\d+$/);
+  assert.match(hit.link, /^\/admin\/tax-invoices\?doc=\d+$/);
   // Paid invoices and quotations are never announced.
   await db.run(
     `INSERT INTO sales_documents (doc_type, doc_number, enquiry_id, created_by, stage, grand_total, amount_paid, payment_status, valid_until, public_token, created_at)
