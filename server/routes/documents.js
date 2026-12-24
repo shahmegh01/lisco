@@ -244,7 +244,7 @@ router.delete('/settings/branding/:kind', requireAuth, requireAdmin, async (req,
 // ---------------------------------------------------------------------------
 
 async function taxTemplates() {
-  const rows = await db.query('SELECT id, name, gst_rate, is_default, is_active FROM tax_templates ORDER BY gst_rate, name');
+  const rows = await db.query('SELECT id, name, gst_rate, is_default, is_active FROM tax_templates ORDER BY gst_rate, name, id');
   return rows.map((r) => ({ id: Number(r.id), name: r.name, rate: Number(r.gst_rate), isDefault: Boolean(Number(r.is_default)), isActive: Boolean(Number(r.is_active)) }));
 }
 
@@ -387,7 +387,7 @@ router.get('/draft', requireAuth, async (req, res) => {
     }
     if (terms === null) terms = termsKey ? settings[termsKey] : '';
     const products = await db.query(
-      "SELECT id, name, sku, unit_price, unit_label, COALESCE(hsn_code, '') AS hsn_code, COALESCE(gst_rate, 18) AS gst_rate, tax_template_id FROM products WHERE is_active = 1 ORDER BY name"
+      "SELECT id, name, sku, unit_price, unit_label, COALESCE(hsn_code, '') AS hsn_code, COALESCE(gst_rate, 18) AS gst_rate, tax_template_id FROM products WHERE is_active = 1 ORDER BY name, id"
     );
     const branchList = await branches.listBranches({ activeOnly: true });
     const bankList = await branches.listBanks({ activeOnly: true });
@@ -900,7 +900,7 @@ router.get('/:id', requireAuth, async (req, res) => {
     const items = await itemsOf(docRow.id);
     const rootId = docRow.revision_of_id || docRow.id;
     const brief = (r) => ({ id: r.id, type: r.doc_type, typeLabel: docs.DOC_TYPES[r.doc_type].label, number: r.doc_number, stage: r.stage, stageLabel: docs.STAGE_LABELS[r.stage], grand: Number(r.grand_total), currency: r.currency_code || 'INR', createdAt: r.created_at });
-    const family = await db.query('SELECT * FROM sales_documents WHERE id = ? OR revision_of_id = ? ORDER BY revision_no', [rootId, rootId]);
+    const family = await db.query('SELECT * FROM sales_documents WHERE id = ? OR revision_of_id = ? ORDER BY revision_no, id', [rootId, rootId]);
     const derived = await db.query('SELECT * FROM sales_documents WHERE source_document_id = ? ORDER BY id', [docRow.id]);
     const source = docRow.source_document_id ? await db.get('SELECT * FROM sales_documents WHERE id = ?', [docRow.source_document_id]) : null;
     const balance = ['proforma', 'invoice'].includes(docRow.doc_type) ? await sales.balanceOf(docRow) : null;

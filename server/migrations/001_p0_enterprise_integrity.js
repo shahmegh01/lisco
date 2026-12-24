@@ -11,6 +11,17 @@ async function columnExists(ctx, table, col) {
   return cols.some((c) => c.name === col);
 }
 
+async function tableExists(ctx, table) {
+  if (ctx.dbClient === 'mysql') {
+    const row = await ctx.get(
+      'SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+      [table]
+    );
+    return Boolean(row);
+  }
+  return Boolean(await ctx.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
+}
+
 async function addColumnIfMissing(ctx, table, col, definition) {
   const exists = await columnExists(ctx, table, col);
   if (!exists) {
@@ -130,9 +141,12 @@ module.exports = {
     await addColumnIfMissing(ctx, 'enquiry_products', 'unit_label', isMysql ? "VARCHAR(50) DEFAULT 'Unit'" : "TEXT DEFAULT 'Unit'");
     await addColumnIfMissing(ctx, 'enquiry_products', 'category_name', isMysql ? "VARCHAR(120) DEFAULT ''" : "TEXT DEFAULT ''");
 
-    await addColumnIfMissing(ctx, 'whatsapp_logs', 'retry_count', isMysql ? 'INT NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0');
-    await addColumnIfMissing(ctx, 'whatsapp_logs', 'last_retry_at', dtNull);
-    await addColumnIfMissing(ctx, 'whatsapp_logs', 'updated_at', dtNull);
+    // whatsapp_logs is only there on databases made before migration 013 removed it.
+    if (await tableExists(ctx, 'whatsapp_logs')) {
+      await addColumnIfMissing(ctx, 'whatsapp_logs', 'retry_count', isMysql ? 'INT NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0');
+      await addColumnIfMissing(ctx, 'whatsapp_logs', 'last_retry_at', dtNull);
+      await addColumnIfMissing(ctx, 'whatsapp_logs', 'updated_at', dtNull);
+    }
 
     // 3. Indexes
     await createIndexIfMissing(ctx, 'enquiries', 'idx_enquiries_idempotency', 'CREATE UNIQUE INDEX idx_enquiries_idempotency ON enquiries(idempotency_key)');

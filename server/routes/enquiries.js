@@ -126,14 +126,15 @@ async function buildEnquiryFilter(queryParams, user) {
 
   if (search && search.trim()) {
     // A search box is not a pattern box: % and _ typed by a person must match themselves.
-    const literal = search.trim().toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`);
+    // The escape character is '!', not a backslash: MySQL reads ESCAPE '\\' as an unfinished string.
+    const literal = search.trim().toLowerCase().replace(/[!%_]/g, (m) => `!${m}`);
     const q = `%${literal}%`;
     where += ` AND (
-      LOWER(en.enquiry_code) LIKE ? ESCAPE '\\' OR
-      LOWER(en.company_name) LIKE ? ESCAPE '\\' OR
-      LOWER(en.contact_name) LIKE ? ESCAPE '\\' OR
-      LOWER(en.mobile) LIKE ? ESCAPE '\\' OR
-      LOWER(en.email) LIKE ? ESCAPE '\\'
+      LOWER(en.enquiry_code) LIKE ? ESCAPE '!' OR
+      LOWER(en.company_name) LIKE ? ESCAPE '!' OR
+      LOWER(en.contact_name) LIKE ? ESCAPE '!' OR
+      LOWER(en.mobile) LIKE ? ESCAPE '!' OR
+      LOWER(en.email) LIKE ? ESCAPE '!'
     )`;
     params.push(q, q, q, q, q);
   }
@@ -157,7 +158,8 @@ async function hydrateEnquiries(rows, req = null) {
      FROM enquiry_products ep
      LEFT JOIN products p ON p.id = ep.product_id
      LEFT JOIN categories c ON c.id = p.category_id
-     WHERE ep.enquiry_id IN (${placeholders})`,
+     WHERE ep.enquiry_id IN (${placeholders})
+     ORDER BY ep.enquiry_id, ep.id`,
     ids
   );
 
@@ -434,7 +436,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     const phoneTail = normalizePhoneDigits(row.mobile);
     const sameExh = await db.query(
-      'SELECT id, enquiry_code, contact_name, company_name, mobile, email FROM enquiries WHERE exhibition_id = ? AND id != ?',
+      'SELECT id, enquiry_code, contact_name, company_name, mobile, email FROM enquiries WHERE exhibition_id = ? AND id != ? ORDER BY id',
       [row.exhibition_id, id]
     );
     row.duplicates = sameExh.filter((c) => {
@@ -454,7 +456,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 async function refreshConversations(enquiryId) {
   const en = await db.get('SELECT contact_name, company_name, mobile, whatsapp_number, email, salesperson_id FROM enquiries WHERE id = ?', [enquiryId]);
   if (!en) return;
-  const convs = await db.query('SELECT * FROM conversations WHERE enquiry_id = ?', [enquiryId]);
+  const convs = await db.query('SELECT * FROM conversations WHERE enquiry_id = ? ORDER BY id', [enquiryId]);
   for (const c of convs) {
     const phone = inbox.normalizePhone(en.whatsapp_number || en.mobile) || c.contact_phone;
     const email = inbox.normalizeEmail(en.email) || c.contact_email;
@@ -954,7 +956,7 @@ router.post('/', requireAuth, async (req, res) => {
     if (!confirm_duplicate) {
       const phoneTail = normalizePhoneDigits(mobile);
       const existingCandidates = await db.query(
-        'SELECT id, enquiry_code, company_name, contact_name, mobile, email, created_at FROM enquiries WHERE exhibition_id = ?',
+        'SELECT id, enquiry_code, company_name, contact_name, mobile, email, created_at FROM enquiries WHERE exhibition_id = ? ORDER BY id',
         [targetExhibitionId]
       );
       const duplicate = existingCandidates.find((c) => {
@@ -1034,10 +1036,11 @@ router.post('/', requireAuth, async (req, res) => {
         names.push(item.name);
       }
 
+      // The consent record: who captured it, when, for which number.
       await db.run(
-        `INSERT INTO customer_consents (enquiry_id, phone, consent_granted, consent_source, captured_by, captured_at)
-         VALUES (?, ?, ?, 'stall_form', ?, ?)`,
-        [newId, waPhone, consent, req.user.id, createdAt]
+        `INSERT INTO activity_logs (actor_user_id, entity_type, entity_id, action, details_json, ip_address, created_at)
+         VALUES (?, 'enquiry', ?, 'consent.recorded', ?, ?, ?)`,
+        [req.user.id, newId, JSON.stringify({ phone: waPhone, granted: Number(consent) === 1, source: 'stall_form' }), req.ip || '', createdAt]
       );
 
       return { enquiryId: newId, enquiryCode: finalCode, productNames: names };

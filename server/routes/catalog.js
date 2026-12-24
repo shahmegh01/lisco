@@ -12,7 +12,7 @@ const router = express.Router();
 function catalogError(res, err, uniqueMsg) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
   if (isUniqueViolation(err)) return res.status(409).json({ error: uniqueMsg });
-  if (String(err && err.message).includes('FOREIGN KEY')) return res.status(400).json({ error: 'The selected category does not exist' });
+  if (String(err && err.message).includes('FOREIGN KEY') || (err && err.code === '23503')) return res.status(400).json({ error: 'The selected category does not exist' });
   return res.status(400).json({ error: err.message });
 }
 
@@ -318,7 +318,8 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
     const sku = textOr(req.body?.sku, existing.sku, 'SKU', { max: 60, required: true });
     const description = textOr(req.body?.description, existing.description, 'Description', { max: 2000 });
     const unitLabel = textOr(req.body?.unit_label, existing.unit_label, 'Unit label', { max: 40 }) || 'Unit';
-    const parsedPrice = unit_price !== undefined ? Number(unit_price) : existing.unit_price;
+    // MySQL hands DECIMAL columns back as text ("1250.00"), so the stored price is converted too.
+    const parsedPrice = Number(unit_price !== undefined ? unit_price : existing.unit_price);
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
@@ -383,10 +384,15 @@ router.delete('/products/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const existing = await db.get('SELECT id FROM products WHERE id = ?', [id]);
     if (!existing) return res.status(404).json({ error: 'Product not found' });
-    const used = await db.get('SELECT COUNT(*) AS cnt FROM enquiry_products WHERE product_id = ?', [id]);
-    if (used && used.cnt > 0) {
+    // A product on an enquiry, quotation or invoice is only switched off, so those keep pointing at it.
+    const used = await db.get(
+      `SELECT (SELECT COUNT(*) FROM enquiry_products WHERE product_id = ?)
+            + (SELECT COUNT(*) FROM sales_document_items WHERE product_id = ?) AS cnt`,
+      [id, id]
+    );
+    if (used && Number(used.cnt) > 0) {
       await db.run('UPDATE products SET is_active = 0 WHERE id = ?', [id]);
-      return res.json({ success: true, deactivated: true, message: 'Product has existing enquiries so it was deactivated from active catalog.' });
+      return res.json({ success: true, deactivated: true, message: 'Product is used on enquiries or sales documents, so it was deactivated from the active catalog.' });
     }
     await db.run('DELETE FROM products WHERE id = ?', [id]);
     res.json({ success: true, deactivated: false });

@@ -238,7 +238,10 @@ test('P13-4: placeholders written by name become Meta\'s numbered form; bad bodi
   assert.throws(() => numberPlaceholders('Hi {{1}} there'), /field buttons/);
 });
 
-test('P13-5: the welcome template chosen before the library existed becomes its default entry', async () => {
+// Migration 007 only ever runs on SQLite: a PostgreSQL database starts from database/schema.postgres.sql.
+test('P13-5: the welcome template chosen before the library existed becomes its default entry', {
+  skip: config.dbClient !== 'sqlite' && 'migration 007 is SQLite history; PostgreSQL starts after it',
+}, async () => {
   const ctx = { query: db.query, get: db.get, run: db.run, execRaw: db.execRaw, dbClient: 'sqlite' };
   await db.run('UPDATE exhibitions SET welcome_template_id = NULL');
   await db.run('DELETE FROM welcome_templates');

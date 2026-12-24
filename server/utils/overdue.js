@@ -26,7 +26,8 @@ async function checkOverdueInvoices(today = new Date()) {
     `SELECT id, doc_number, customer_company, customer_name, grand_total, amount_paid, currency_code, valid_until
      FROM sales_documents
      WHERE doc_type = 'invoice' AND stage = 'issued' AND payment_status IN ('unpaid', 'partial')
-       AND valid_until IS NOT NULL AND valid_until <> '' AND valid_until < ? AND overdue_notified_at IS NULL`,
+       AND valid_until IS NOT NULL AND valid_until <> '' AND valid_until < ? AND overdue_notified_at IS NULL
+     ORDER BY id`,
     [ymd]
   );
   for (const r of rows) {

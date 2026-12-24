@@ -103,7 +103,7 @@ async function listTemplates({ docType, activeOnly = false } = {}) {
   if (activeOnly) where.push('is_active = 1');
   return db.query(
     `SELECT id, name, doc_type, is_default, is_active, is_system, updated_at, created_at FROM print_templates
-     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY doc_type, is_default DESC, name`,
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY doc_type, is_default DESC, name, id`,
     params
   );
 }

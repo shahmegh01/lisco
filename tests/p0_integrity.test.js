@@ -57,10 +57,11 @@ test.after(async () => {
   }
 });
 
-test('P0-1: Additive migrations, schema_migrations, roles, and idempotent initDb', async () => {
+test('P0-1: Additive migrations, schema_migrations, user roles, and idempotent initDb', async () => {
   const migs = await db.query('SELECT * FROM schema_migrations');
   assert.ok(migs.some((m) => m.version === '001'));
-  const roles = await db.query('SELECT name FROM roles ORDER BY name');
+  // Roles live on users.role (the unused roles table was removed in migration 013).
+  const roles = await db.query('SELECT DISTINCT role AS name FROM users ORDER BY role');
   assert.deepEqual(roles.map((r) => r.name), ['admin', 'salesperson']);
   // Re-running initDb must be safe and non-destructive
   await db.initDb();

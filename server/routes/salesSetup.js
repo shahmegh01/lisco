@@ -47,7 +47,7 @@ function parseTax(b, existing = {}) {
 
 router.get('/taxes', requireAuth, async (req, res) => {
   try {
-    const rows = await db.query('SELECT * FROM tax_templates ORDER BY gst_rate, name');
+    const rows = await db.query('SELECT * FROM tax_templates ORDER BY gst_rate, name, id');
     const out = [];
     for (const r of rows) out.push(await taxView(r));
     res.json({ taxes: req.user.role === 'admin' ? out : out.filter((t) => t.isActive) });

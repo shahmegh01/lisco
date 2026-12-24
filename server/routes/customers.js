@@ -84,7 +84,7 @@ router.get('/', requireAuth, async (req, res) => {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 500));
     const rows = await db.query(
       `SELECT c.*, u.name AS owner_name FROM customers c LEFT JOIN users u ON u.id = c.owner_id ${where}
-       ORDER BY c.company_name, c.contact_name LIMIT ${limit}`,
+       ORDER BY c.company_name, c.contact_name, c.id LIMIT ${limit}`,
       params
     );
     const stats = await statsFor(rows.map((r) => Number(r.id)));

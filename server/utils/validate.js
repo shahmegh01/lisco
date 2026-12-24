@@ -54,7 +54,8 @@ function passwordProblem(pw) {
 
 function isUniqueViolation(err) {
   const msg = String(err && err.message || '');
-  return msg.includes('UNIQUE') || (err && err.code === 'ER_DUP_ENTRY');
+  // SQLite says "UNIQUE constraint failed"; PostgreSQL uses error code 23505.
+  return msg.includes('UNIQUE') || (err && err.code === '23505');
 }
 
 // Query strings can arrive as arrays (?search=a&search=b); only a single string is a usable filter.

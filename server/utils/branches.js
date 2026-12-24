@@ -28,10 +28,10 @@ const bankView = (k) => ({
 });
 
 async function listBranches({ activeOnly = false } = {}) {
-  return (await db.query(`SELECT * FROM company_branches ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY is_default DESC, name`)).map(branchView);
+  return (await db.query(`SELECT * FROM company_branches ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY is_default DESC, name, id`)).map(branchView);
 }
 async function listBanks({ activeOnly = false } = {}) {
-  return (await db.query(`SELECT * FROM bank_accounts ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY is_default DESC, label`)).map(bankView);
+  return (await db.query(`SELECT * FROM bank_accounts ${activeOnly ? 'WHERE is_active = 1' : ''} ORDER BY is_default DESC, label, id`)).map(bankView);
 }
 
 async function saveSetting(key, value) {

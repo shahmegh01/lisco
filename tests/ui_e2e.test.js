@@ -235,7 +235,8 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   await page.click('#adminLoginBtn');
   await page.waitForSelector('#adminWorkspace:not(.hidden)');
 
-  // 1. Dashboard KPIs & Quick Actions
+  // 1. Dashboard KPIs & Quick Actions (wait for the figures to load, not the placeholder)
+  await page.waitForFunction(() => Number(document.querySelector('#kpiTotalEnquiries')?.textContent) > 0);
   const totalEnq = Number(await page.textContent('#kpiTotalEnquiries'));
   assert.ok(totalEnq >= 8);
   assert.ok(await page.isVisible('#qaAddSalespersonBtn'));

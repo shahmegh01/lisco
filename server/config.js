@@ -38,6 +38,19 @@ if (nodeEnv === 'production') {
   }
 }
 
+// Which database LISCO uses: 'sqlite' (one file, the default) or 'postgres' (DATABASE_URL).
+const dbClient = (process.env.DB_CLIENT || 'sqlite').trim().toLowerCase();
+if (dbClient === 'mysql') {
+  throw new Error('MySQL is no longer supported. Set DB_CLIENT=postgres with a DATABASE_URL, or DB_CLIENT=sqlite. See README.md, "Moving to PostgreSQL".');
+}
+if (!['sqlite', 'postgres'].includes(dbClient)) {
+  throw new Error(`DB_CLIENT must be sqlite or postgres, not "${dbClient}".`);
+}
+const databaseUrl = String(process.env.DATABASE_URL || '').trim();
+if (dbClient === 'postgres' && !databaseUrl) {
+  throw new Error('DB_CLIENT=postgres needs DATABASE_URL, for example postgres://user:password@host:5432/lisco');
+}
+
 function parseTrustProxy(rawVal) {
   const raw = String(rawVal ?? 'loopback').trim();
   if (!raw || raw.toLowerCase() === 'false' || raw === '0') return false;
@@ -61,15 +74,12 @@ module.exports = {
   initialSalesPassword: process.env.INITIAL_SALES_PASSWORD || '',
   allowDemoSeed: String(process.env.ALLOW_DEMO_SEED || '').toLowerCase() === 'true',
   companyName: process.env.COMPANY_NAME || 'Apex Industrial Solutions',
-  dbClient: (process.env.DB_CLIENT || 'sqlite').toLowerCase(),
+  dbClient,
   sqlitePath: process.env.SQLITE_PATH || path.join(__dirname, '..', 'data', 'exhibition.db'),
-  mysql: {
-    host: process.env.MYSQL_HOST || '127.0.0.1',
-    port: Number(process.env.MYSQL_PORT || 3306),
-    user: process.env.MYSQL_USER || 'root',
-    password: process.env.MYSQL_PASSWORD || '',
-    database: process.env.MYSQL_DATABASE || 'exhibition_leads',
-  },
+  // PostgreSQL connection, e.g. postgres://user:password@host:5432/lisco. Hosted databases that
+  // need SSL take ?sslmode=require on the end.
+  databaseUrl,
+  pgPoolSize: Math.max(1, Number(env('PG_POOL_SIZE', '10')) || 10),
   // LISCO's own address on the internet (a tunnel or your domain). WhatsApp downloads quotation
   // and proforma PDFs from here, so it must be reachable from outside. Empty: PDFs can be
   // downloaded and sent inside an open chat, but not through a WhatsApp template.
