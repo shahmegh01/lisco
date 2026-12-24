@@ -864,7 +864,8 @@ router.get('/summary', requireAuth, async (req, res) => {
     const rows = await db.query(
       `SELECT d.doc_type, d.stage, d.payment_status, COUNT(*) AS n
        FROM sales_documents d JOIN enquiries en ON en.id = d.enquiry_id ${where}
-       GROUP BY d.doc_type, d.stage, d.payment_status`,
+       GROUP BY d.doc_type, d.stage, d.payment_status
+       ORDER BY d.doc_type, d.stage, d.payment_status`,
       params
     );
     const out = {};

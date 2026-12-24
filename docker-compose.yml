@@ -1,0 +1,35 @@
+# Local PostgreSQL for LISCO development.
+#
+#   docker compose up -d        start it (it also starts by itself whenever Docker Desktop opens)
+#   docker compose stop         stop it; the data is kept
+#   docker compose down         remove the container; the data is still kept in the lisco-pgdata volume
+#
+# Set LISCO_PG_PASSWORD in .env first (and optionally LISCO_PG_PORT, default 5435). LISCO itself
+# runs outside Docker with `npm start`; point it here with, in .env:
+#   DB_CLIENT=postgres
+#   DATABASE_URL=postgres://lisco:<LISCO_PG_PASSWORD>@127.0.0.1:5435/lisco
+name: lisco
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: lisco-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lisco
+      POSTGRES_PASSWORD: ${LISCO_PG_PASSWORD:?Set LISCO_PG_PASSWORD in .env}
+      POSTGRES_DB: lisco
+    ports:
+      # Only this Mac can connect, not other devices on the network.
+      - "127.0.0.1:${LISCO_PG_PORT:-5435}:5432"
+    volumes:
+      - lisco-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lisco -d lisco"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  lisco-pgdata:
+    name: lisco-pgdata
