@@ -115,19 +115,6 @@
         </div>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="user-chip">
-          <div class="user-avatar" id="adminAvatar" aria-hidden="true">A</div>
-          <div class="user-chip-text">
-            <div class="user-chip-name" id="adminNameLabel">Admin</div>
-            <div class="user-chip-sub" id="adminEmailLabel"></div>
-          </div>
-        </div>
-        <div class="sidebar-footer-actions">
-          <a href="/app" class="btn btn-sm btn-secondary">Stall app</a>
-          <button type="button" id="adminLogoutBtn" class="btn btn-sm btn-ghost">Sign out</button>
-        </div>
-      </div>
     </aside>
 
     <div class="main-area">
@@ -140,8 +127,53 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="btn btn-sm btn-secondary" id="autoSyncToggleBtn">Live Sync: ON</button>
-          <button type="button" class="btn btn-sm btn-secondary" id="refreshCurrentViewBtn">Refresh</button>
+          <div class="tb-pop-wrap">
+            <button type="button" class="tb-icon-btn" id="notifBtn" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notifPanel">
+              <span data-tb-icon="bell"></span><span class="tb-badge hidden" id="notifBadge">0</span>
+            </button>
+            <div class="tb-pop notif-pop hidden" id="notifPanel" role="dialog" aria-label="Notifications">
+              <div class="notif-pop-head">
+                <div class="notif-pop-title">Notifications <span class="notif-pop-count" id="notifCountLabel"></span></div>
+                <button type="button" class="tb-text-btn" id="notifReadAll">Mark all as read</button>
+              </div>
+              <div class="notif-pop-tabs" role="tablist">
+                <button type="button" class="notif-tab active" data-notif-tab="all" role="tab" aria-selected="true">All</button>
+                <button type="button" class="notif-tab" data-notif-tab="unread" role="tab" aria-selected="false">Unread</button>
+              </div>
+              <div class="notif-pop-list" id="notifList"></div>
+            </div>
+          </div>
+          <div class="tb-pop-wrap">
+            <button type="button" class="tb-avatar-btn" id="profileBtn" aria-label="Your profile and account" aria-haspopup="menu" aria-expanded="false" aria-controls="profileMenu">
+              <span id="adminAvatar">A</span>
+            </button>
+            <div class="tb-pop profile-pop hidden" id="profileMenu" role="menu" aria-label="Your account">
+              <div class="pm-company">
+                <div class="pm-logo" id="pmLogo"><span>LP</span></div>
+                <div class="pm-company-text">
+                  <div class="pm-company-name" id="pmCompany">Your company</div>
+                  <div class="pm-company-sub" id="pmCompanySub">Admin portal</div>
+                </div>
+              </div>
+              <div class="pm-user">
+                <div class="pm-avatar" id="pmAvatar">A</div>
+                <div class="pm-user-text">
+                  <div class="pm-name" id="adminNameLabel">Admin</div>
+                  <div class="pm-email" id="adminEmailLabel"></div>
+                </div>
+                <span class="pm-role" id="pmRole">Admin</span>
+              </div>
+              <div class="pm-links">
+                <button type="button" class="pm-link" role="menuitem" data-pm="profile"><span data-tb-icon="user"></span>My profile</button>
+                <button type="button" class="pm-link" role="menuitem" data-pm="company"><span data-tb-icon="building"></span>Company details</button>
+                <button type="button" class="pm-link" role="menuitem" data-pm="password"><span data-tb-icon="settings"></span>Change password</button>
+                <a href="/app" class="pm-link" role="menuitem"><span data-tb-icon="external"></span>Open stall app</a>
+              </div>
+              <div class="pm-foot">
+                <button type="button" class="pm-link pm-danger" role="menuitem" id="adminLogoutBtn"><span data-tb-icon="logout"></span>Sign out</button>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -514,6 +546,61 @@
               </table>
             </div>
             <div class="card-body docs-table-hint">To make a quotation or invoice, open an enquiry and go to <b>Quotes &amp; invoices</b>. Open a document to accept it, make the next document, record payments or cancel it.</div>
+          </div>
+        </section>
+
+        <!-- My profile -->
+        <section id="view-profile" class="hidden">
+          <div class="profile-grid">
+            <div class="card profile-card">
+              <div class="profile-hero">
+                <div class="profile-avatar" id="pfAvatar">A</div>
+                <div class="profile-name" id="pfName">Admin</div>
+                <span class="profile-role" id="pfRole">Admin</span>
+              </div>
+              <dl class="profile-facts">
+                <div><dt><span data-tb-icon="building"></span>Company</dt><dd id="pfCompany">-</dd></div>
+                <div><dt><span data-tb-icon="user"></span>Username</dt><dd id="pfUsername">-</dd></div>
+                <div><dt><span data-tb-icon="clock"></span>Joined</dt><dd id="pfJoined">-</dd></div>
+                <div><dt><span data-tb-icon="check"></span>Last sign-in</dt><dd id="pfLastLogin">-</dd></div>
+              </dl>
+            </div>
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Personal information</h3><div class="card-sub">Your name, email and phone, as your team and customers see them.</div></div></div>
+              <form class="card-body" id="pfForm" novalidate>
+                <div class="form-grid-2">
+                  <div class="form-group"><label class="form-label" for="pfNameInput">Full name</label><input class="form-control" id="pfNameInput" maxlength="80" autocomplete="name" required></div>
+                  <div class="form-group"><label class="form-label" for="pfRoleInput">Role</label><input class="form-control" id="pfRoleInput" disabled></div>
+                  <div class="form-group"><label class="form-label" for="pfEmailInput">Email address</label><input class="form-control" id="pfEmailInput" type="email" maxlength="160" autocomplete="email" required></div>
+                  <div class="form-group"><label class="form-label" for="pfPhoneInput">Phone</label><input class="form-control" id="pfPhoneInput" type="tel" maxlength="20" autocomplete="tel" placeholder="Optional"></div>
+                </div>
+                <div class="profile-form-foot"><span class="field-hint" id="pfFormMsg"></span><button type="submit" class="btn btn-primary btn-sm" id="pfSaveBtn">Save changes</button></div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card" id="pfPasswordCard">
+            <div class="card-header"><div><h3 class="card-title">Change password</h3><div class="card-sub" id="pfPwSub">At least 10 characters, with a letter and a number. You stay signed in on this device.</div></div></div>
+            <form class="card-body" id="pfPwForm" novalidate>
+              <div class="form-grid-3">
+                <div class="form-group"><label class="form-label" for="pfPwCurrent">Current password</label><input class="form-control" id="pfPwCurrent" type="password" autocomplete="current-password" required></div>
+                <div class="form-group"><label class="form-label" for="pfPwNew">New password</label><input class="form-control" id="pfPwNew" type="password" autocomplete="new-password" minlength="10" required></div>
+                <div class="form-group"><label class="form-label" for="pfPwConfirm">Repeat new password</label><input class="form-control" id="pfPwConfirm" type="password" autocomplete="new-password" minlength="10" required></div>
+              </div>
+              <div class="profile-form-foot"><span class="field-hint" id="pfPwMsg"></span><button type="submit" class="btn btn-primary btn-sm" id="pfPwBtn">Change password</button></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div><h3 class="card-title">Company details</h3><div class="card-sub">From your main branch. Printed on quotations and invoices.</div></div>
+              <button type="button" class="btn btn-secondary btn-sm" id="pfEditCompanyBtn">Edit company details</button></div>
+            <div class="card-body">
+              <div class="pf-company-top">
+                <div class="pf-logo" id="pfLogo"><span>No logo</span></div>
+                <div><div class="pf-company-name" id="pfCompanyName">-</div><div class="field-hint" id="pfCompanyLegal"></div></div>
+              </div>
+              <dl class="pf-company-grid" id="pfCompanyGrid"></dl>
+            </div>
           </div>
         </section>
 

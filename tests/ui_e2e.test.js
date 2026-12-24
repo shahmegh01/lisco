@@ -237,7 +237,7 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   const totalEnq = Number(await page.textContent('#kpiTotalEnquiries'));
   assert.ok(totalEnq >= 8);
   assert.ok(await page.isVisible('#qaAddSalespersonBtn'));
-  assert.ok(await page.isVisible('#autoSyncToggleBtn'));
+  assert.equal(await page.locator('#autoSyncToggleBtn, #refreshCurrentViewBtn').count(), 0);
   assert.ok(await page.isVisible('#kpiCardWelcomeFailed'));
   assert.ok(await page.isVisible('#kpiCardConversations'));
 

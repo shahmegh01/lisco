@@ -1057,6 +1057,22 @@ router.post('/', requireAuth, async (req, res) => {
     await db.run("UPDATE enquiries SET wa_status = 'pending', email_status = 'pending' WHERE id = ?", [enquiryId]);
     welcome.queueWelcome(enquiryId);
 
+    // Tell the admins (not the one who saved it) that a new visitor came in.
+    setImmediate(async () => {
+      try {
+        const row = await db.get(
+          `SELECT en.contact_name, en.company_name, en.mobile, u.name AS salesperson_name, ex.name AS exhibition_name
+           FROM enquiries en JOIN users u ON u.id = en.salesperson_id JOIN exhibitions ex ON ex.id = en.exhibition_id WHERE en.id = ?`,
+          [enquiryId]
+        );
+        if (!row) return;
+        const who = row.contact_name && row.company_name ? `${row.contact_name} (${row.company_name})` : (row.contact_name || row.company_name || row.mobile || 'a visitor');
+        await inbox.notifyAdmins('enquiry', `${row.salesperson_name} added ${who} at ${row.exhibition_name}`, `/admin/enquiries?enquiry=${enquiryId}`, { exceptUserId: req.user.id });
+      } catch (err) {
+        console.error('[enquiries] notify', err);
+      }
+    });
+
     const created = await db.get(
       `SELECT en.*, u.name AS salesperson_name, ex.name AS exhibition_name
        FROM enquiries en

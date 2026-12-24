@@ -88,6 +88,23 @@ async function resolveEmailTemplate(en) {
   return row || null;
 }
 
+function visitorLabel(en) {
+  const who = en.contact_name || en.company_name || en.mobile || en.email || 'a visitor';
+  return en.contact_name && en.company_name ? `${en.contact_name} (${en.company_name})` : who;
+}
+
+// A welcome that could not be sent is worth an admin's attention (a visitor that was skipped on
+// purpose, for example without consent, is not).
+async function alertFailed(en, channel, error) {
+  try {
+    const what = channel === 'email' ? 'Welcome email' : 'Welcome WhatsApp';
+    const why = String(error || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+    await inbox.notifyAdmins('welcome_failed', `${what} to ${visitorLabel(en)} could not be sent${why ? `: ${why}` : ''}`, `/admin/enquiries?enquiry=${en.id}`);
+  } catch (err) {
+    console.error('[welcome] alert', err);
+  }
+}
+
 async function mark(enquiryId, fields) {
   const keys = Object.keys(fields);
   if (!keys.length) return;
@@ -106,9 +123,11 @@ async function sendWhatsAppWelcome(en, companyName, { force = false } = {}) {
     const values = chosen.params.map((f) => templateValue(f, en, companyName));
     const res = await outbox.sendTemplate(null, conv, { name: chosen.name, language: chosen.language, params: values });
     await mark(en.id, { wa_status: res.sent ? 'sent' : 'failed', wa_error: res.sent ? '' : String(res.error || '').slice(0, 500), wa_message_id: res.id });
+    if (!res.sent) await alertFailed(en, 'whatsapp', res.error);
   } catch (err) {
     if (!outbox.channelError(err)) console.error('[welcome] whatsapp', err);
     await mark(en.id, { wa_status: 'failed', wa_error: String(err.message || err).slice(0, 500) });
+    await alertFailed(en, 'whatsapp', err.message || err);
   }
 }
 
@@ -125,9 +144,11 @@ async function sendEmailWelcome(en, companyName, { force = false } = {}) {
     if (!conv.subject) await db.run('UPDATE conversations SET subject = ? WHERE id = ?', [subject, conv.id]);
     const res = await outbox.sendSystemEmail(conv, { subject, text: fillFields(tpl.body, en, companyName), userId: en.salesperson_id });
     await mark(en.id, { email_status: res.sent ? 'sent' : 'failed', email_error: res.sent ? '' : String(res.error || '').slice(0, 500), email_message_id: res.id });
+    if (!res.sent) await alertFailed(en, 'email', res.error);
   } catch (err) {
     if (!outbox.channelError(err)) console.error('[welcome] email', err);
     await mark(en.id, { email_status: 'failed', email_error: String(err.message || err).slice(0, 500) });
+    await alertFailed(en, 'email', err.message || err);
   }
 }
 

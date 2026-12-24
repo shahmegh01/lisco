@@ -1,4 +1,4 @@
-const CACHE_NAME = 'exhibition-leadpro-v10';
+const CACHE_NAME = 'exhibition-leadpro-v12';
 const ASSETS = ['/app', '/css/theme.css', '/js/boot.js', '/js/unsaved.js', '/js/app.js', '/js/scan-prep.js', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

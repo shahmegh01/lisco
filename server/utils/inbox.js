@@ -319,6 +319,21 @@ async function notify(userIds, type, conv, messageId, body) {
   }
 }
 
+// Alerts every active admin about something that is not a conversation (a new enquiry, a welcome
+// message that failed, an overdue invoice). `link` is the admin address the alert opens.
+async function notifyAdmins(type, body, link, { exceptUserId = null } = {}) {
+  const admins = await db.query("SELECT id FROM users WHERE role = 'admin' AND is_active = 1");
+  for (const a of admins) {
+    const uid = Number(a.id);
+    if (exceptUserId && uid === Number(exceptUserId)) continue;
+    const res = await db.run(
+      'INSERT INTO notifications (user_id, type, conversation_id, message_id, body, link, created_at) VALUES (?, ?, NULL, NULL, ?, ?, ?)',
+      [uid, type, String(body || '').slice(0, 300), String(link || '').slice(0, 300), nowStr()]
+    );
+    bus.emit('event', { type: 'notification', userId: uid, notificationId: Number(res.lastInsertRowid), conversationId: null });
+  }
+}
+
 // "@username" in a private note alerts that person, if they can open the conversation.
 async function notifyMentions(conv, messageId, body, author) {
   const names = Array.from(new Set((String(body || '').match(/@([a-z0-9._-]{2,40})/gi) || []).map((m) => m.slice(1).toLowerCase())));
@@ -404,6 +419,7 @@ function replyWindow(conv) {
 
 module.exports = {
   bus,
+  notifyAdmins,
   InboxError,
   nowStr,
   toDate,
