@@ -72,7 +72,7 @@ router.get('/', requireAuth, async (req, res) => {
       params.push(req.user.assigned_exhibition_id || 0, req.user.id);
     }
 
-    sql += " ORDER BY CASE WHEN e.status = 'active' THEN 0 WHEN e.status = 'upcoming' THEN 1 ELSE 2 END, e.start_date DESC";
+    sql += " ORDER BY CASE WHEN e.status = 'active' THEN 0 WHEN e.status = 'upcoming' THEN 1 ELSE 2 END, e.start_date DESC, e.id DESC";
     const exhibitions = await db.query(sql, params);
 
     if (req.user.role === 'admin') {
@@ -81,7 +81,8 @@ router.get('/', requireAuth, async (req, res) => {
           `SELECT u.id, u.name, u.username, u.is_active
            FROM exhibition_salespeople es
            JOIN users u ON u.id = es.user_id
-           WHERE es.exhibition_id = ?`,
+           WHERE es.exhibition_id = ?
+           ORDER BY u.id`,
           [ex.id]
         );
       }

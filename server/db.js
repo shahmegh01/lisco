@@ -6,8 +6,108 @@ const bcrypt = require('bcryptjs');
 const config = require('./config');
 
 let sqliteDb = null;
-let mysqlPool = null;
+let pgPool = null;
 const txStorage = new AsyncLocalStorage();
+
+const isPostgres = () => config.dbClient === 'postgres';
+
+// ---------------------------------------------------------------------------
+// PostgreSQL
+//
+// The app writes its SQL once, in the form SQLite understands. For PostgreSQL it is adjusted here,
+// so no route or helper needs to know which database is in use:
+//   * `?` placeholders become $1, $2, ...
+//   * LIKE becomes ILIKE: SQLite's LIKE ignores upper and lower case, PostgreSQL's does not.
+//   * an INSERT returns its new row, so run() can report the new id like SQLite does.
+// Text in quotes and comments is left exactly as written.
+// ---------------------------------------------------------------------------
+const pgSqlCache = new Map();
+
+function toPostgresSql(sql) {
+  const cached = pgSqlCache.get(sql);
+  if (cached) return cached;
+  let out = '';
+  let n = 0;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql[j] === ch) {
+          if (sql[j + 1] === ch) { j += 2; continue; }
+          break;
+        }
+        j += 1;
+      }
+      out += sql.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === '-' && sql[i + 1] === '-') {
+      const end = sql.indexOf('\n', i) === -1 ? sql.length : sql.indexOf('\n', i);
+      out += sql.slice(i, end);
+      i = end;
+    } else if (ch === '/' && sql[i + 1] === '*') {
+      const close = sql.indexOf('*/', i + 2);
+      const end = close === -1 ? sql.length : close + 2;
+      out += sql.slice(i, end);
+      i = end;
+    } else if (ch === '?') {
+      n += 1;
+      out += `$${n}`;
+      i += 1;
+    } else if (/[A-Za-z_]/.test(ch)) {
+      let j = i + 1;
+      while (j < sql.length && /[A-Za-z0-9_$]/.test(sql[j])) j += 1;
+      const word = sql.slice(i, j);
+      out += word.toUpperCase() === 'LIKE' ? 'ILIKE' : word;
+      i = j;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  if (/^\s*INSERT\s/i.test(out) && !/\bRETURNING\b/i.test(out)) {
+    out = `${out.replace(/[\s;]+$/, '')} RETURNING *`;
+  }
+  if (pgSqlCache.size > 2000) pgSqlCache.clear();
+  pgSqlCache.set(sql, out);
+  return out;
+}
+
+// Numbers come back as numbers (PostgreSQL sends 64-bit integers and NUMERIC as text), and any
+// date or time stays text, the same as SQLite.
+const PG_TEXT_TYPES = new Set([1082, 1083, 1114, 1184, 1266]);
+const pgTypes = {
+  getTypeParser(oid, format) {
+    if (oid === 20 || oid === 1700) return (v) => (v === null ? null : Number(v));
+    if (PG_TEXT_TYPES.has(oid)) return (v) => v;
+    return require('pg').types.getTypeParser(oid, format);
+  },
+};
+
+function pgConn() {
+  return txStorage.getStore()?.pgClient || pgPool;
+}
+
+async function createPostgresSchema() {
+  const client = await pgPool.connect();
+  try {
+    await client.query('BEGIN');
+    // Two copies of LISCO starting at once: only one creates the tables.
+    await client.query('SELECT pg_advisory_xact_lock(7311001)');
+    const { rows } = await client.query("SELECT to_regclass('schema_migrations') AS t");
+    if (!rows[0].t) {
+      const schemaPath = path.join(__dirname, '..', 'database', 'schema.postgres.sql');
+      await client.query(fs.readFileSync(schemaPath, 'utf8'));
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 function ensureDir(dirPath) {
   if (!fs.existsSync(dirPath)) {
@@ -132,9 +232,8 @@ function getSqliteSchema() {
 }
 
 async function query(sql, params = []) {
-  if (config.dbClient === 'mysql') {
-    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
-    const [rows] = await conn.execute(sql, params);
+  if (isPostgres()) {
+    const { rows } = await pgConn().query(toPostgresSql(sql), params);
     return rows;
   }
   const stmt = sqliteDb.prepare(sql);
@@ -147,12 +246,12 @@ async function get(sql, params = []) {
 }
 
 async function run(sql, params = []) {
-  if (config.dbClient === 'mysql') {
-    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
-    const [result] = await conn.execute(sql, params);
+  if (isPostgres()) {
+    const result = await pgConn().query(toPostgresSql(sql), params);
+    const last = result.rows && result.rows.length ? result.rows[result.rows.length - 1] : null;
     return {
-      lastInsertRowid: result.insertId,
-      changes: result.affectedRows,
+      lastInsertRowid: last && last.id != null ? Number(last.id) : undefined,
+      changes: Number(result.rowCount || 0),
     };
   }
   const stmt = sqliteDb.prepare(sql);
@@ -164,34 +263,35 @@ async function run(sql, params = []) {
 }
 
 async function execRaw(sql) {
-  if (config.dbClient === 'mysql') {
-    const conn = txStorage.getStore()?.mysqlConn || mysqlPool;
-    await conn.query(sql);
+  if (isPostgres()) {
+    await pgConn().query(sql);
     return;
   }
   sqliteDb.exec(sql);
 }
 
 async function transaction(fn) {
-  if (config.dbClient === 'mysql') {
-    const existing = txStorage.getStore();
-    if (existing?.mysqlConn) return fn();
-    const conn = await mysqlPool.getConnection();
-    await conn.beginTransaction();
+  const existing = txStorage.getStore();
+  if (isPostgres()) {
+    if (existing?.pgClient) return fn();
+    const client = await pgPool.connect();
     try {
-      const result = await txStorage.run({ mysqlConn: conn }, fn);
-      await conn.commit();
+      await client.query('BEGIN');
+      // One write transaction at a time, as with SQLite (BEGIN IMMEDIATE), so code that reads a
+      // number and then saves the next one behaves exactly the same.
+      await client.query('SELECT pg_advisory_xact_lock(7311002)');
+      const result = await txStorage.run({ pgClient: client }, fn);
+      await client.query('COMMIT');
       return result;
     } catch (err) {
-      await conn.rollback().catch(() => {});
+      await client.query('ROLLBACK').catch(() => {});
       throw err;
     } finally {
-      conn.release();
+      client.release();
     }
   }
 
   // SQLite transaction (serialize nested calls cleanly)
-  const existing = txStorage.getStore();
   if (existing?.sqliteTx) return fn();
   sqliteDb.exec('BEGIN IMMEDIATE');
   try {
@@ -211,25 +311,12 @@ async function transaction(fn) {
 async function initDb(options = {}) {
   // Starting again (tests do) closes the previous connection first, so no pool is left open.
   await closeDb();
-  if (config.dbClient === 'mysql') {
-    const mysql = require('mysql2/promise');
-    mysqlPool = mysql.createPool({
-      host: config.mysql.host,
-      port: config.mysql.port,
-      user: config.mysql.user,
-      password: config.mysql.password,
-      database: config.mysql.database,
-      waitForConnections: true,
-      connectionLimit: 10,
-      multipleStatements: true,
-      // Return values the way SQLite does, which is what the rest of LISCO expects: dates and
-      // times as text ('2026-12-24', '2026-12-24 10:00:00') and DECIMAL money columns as numbers.
-      dateStrings: true,
-      decimalNumbers: true,
-    });
-    const schemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
-    const schemaSql = fs.readFileSync(schemaPath, 'utf8');
-    await mysqlPool.query(schemaSql);
+  if (isPostgres()) {
+    const { Pool } = require('pg');
+    pgPool = new Pool({ connectionString: config.databaseUrl, max: config.pgPoolSize, types: pgTypes });
+    // A dropped connection must not crash LISCO; the pool replaces it.
+    pgPool.on('error', (err) => console.error('[db] PostgreSQL connection error:', err.message));
+    await createPostgresSchema();
   } else {
     const { DatabaseSync } = require('node:sqlite');
     ensureDir(path.dirname(config.sqlitePath));
@@ -693,9 +780,10 @@ async function closeDb() {
     sqliteDb.close();
     sqliteDb = null;
   }
-  if (mysqlPool) {
-    await mysqlPool.end();
-    mysqlPool = null;
+  if (pgPool) {
+    const pool = pgPool;
+    pgPool = null;
+    await pool.end();
   }
 }
 
@@ -708,4 +796,5 @@ module.exports = {
   run,
   execRaw,
   transaction,
+  toPostgresSql,
 };

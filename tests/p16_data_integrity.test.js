@@ -1,7 +1,7 @@
 // Database structure and data integrity: the clean-up in migration 013, consent records in the
 // activity log, a salesperson's main exhibition staying on their exhibition list, products used on
 // sales documents, and a whole-database consistency check after a full sales flow.
-// The queries are plain SQL, so the file also runs against MySQL (DB_CLIENT=mysql).
+// The queries are plain SQL, so the file also runs against PostgreSQL (DB_CLIENT=postgres).
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -41,23 +41,27 @@ const login = async (identifier, password) => (await (await fetch(`${baseUrl}/ap
 const today = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 const item = (over = {}) => ({ name: 'Centrifugal pump', hsn_code: '8413', quantity: 2, unit_label: 'Nos', unit_price: 10000, discount_pct: 0, gst_rate: 18, ...over });
 const customer = { name: 'Asha Menon', company: 'Menon Agro', state: 'Maharashtra', phone: '+919833445566' };
-const mysql = () => config.dbClient === 'mysql';
+const pg = () => config.dbClient === 'postgres';
 
 async function tableNames() {
-  const rows = mysql()
-    ? await db.query('SELECT TABLE_NAME AS name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE()')
+  const rows = pg()
+    ? await db.query('SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()')
     : await db.query("SELECT name FROM sqlite_master WHERE type = 'table'");
   return rows.map((r) => r.name);
 }
 async function columnNames(table) {
-  const rows = mysql()
-    ? await db.query('SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])
+  const rows = pg()
+    ? await db.query('SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?', [table])
     : await db.query(`PRAGMA table_info(${table})`);
   return rows.map((r) => r.name);
 }
 async function indexColumns(table, index) {
-  const rows = mysql()
-    ? await db.query('SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?', [table, index])
+  const rows = pg()
+    ? await db.query(`SELECT a.attname AS name FROM pg_index i
+        JOIN pg_class ix ON ix.oid = i.indexrelid
+        JOIN pg_class t ON t.oid = i.indrelid
+        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(i.indkey)
+        WHERE t.relname = ? AND ix.relname = ?`, [table, index])
     : await db.query(`PRAGMA index_info(${index})`);
   return rows.map((r) => r.name);
 }

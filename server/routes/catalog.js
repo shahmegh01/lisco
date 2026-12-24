@@ -12,7 +12,7 @@ const router = express.Router();
 function catalogError(res, err, uniqueMsg) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
   if (isUniqueViolation(err)) return res.status(409).json({ error: uniqueMsg });
-  if (String(err && err.message).includes('FOREIGN KEY')) return res.status(400).json({ error: 'The selected category does not exist' });
+  if (String(err && err.message).includes('FOREIGN KEY') || (err && err.code === '23503')) return res.status(400).json({ error: 'The selected category does not exist' });
   return res.status(400).json({ error: err.message });
 }
 

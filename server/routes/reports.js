@@ -80,7 +80,7 @@ async function computeAggregates(query) {
      LEFT JOIN enquiries en ON en.salesperson_id = u.id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
      WHERE u.role = 'salesperson'
      GROUP BY u.id, u.name, u.email, u.username, u.is_active, u.last_login_at
-     ORDER BY enquiry_count DESC, u.name ASC`,
+     ORDER BY enquiry_count DESC, u.name ASC, u.id`,
     [todayStr, ...f.params]
   );
 
@@ -94,7 +94,7 @@ async function computeAggregates(query) {
      LEFT JOIN enquiry_products ep ON ep.product_id = p.id
      LEFT JOIN enquiries en ON en.id = ep.enquiry_id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
      GROUP BY p.id, p.name, p.sku, c.name
-     ORDER BY enquiry_count DESC, total_quantity DESC, p.name ASC`,
+     ORDER BY enquiry_count DESC, total_quantity DESC, p.name ASC, p.id`,
     f.params
   );
 
@@ -106,7 +106,7 @@ async function computeAggregates(query) {
      LEFT JOIN enquiries en ON en.exhibition_id = ex.id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
      WHERE ex.archived_at IS NULL
      GROUP BY ex.id, ex.name, ex.code, ex.city, ex.status, ex.start_date, ex.end_date
-     ORDER BY enquiry_count DESC, ex.start_date DESC`,
+     ORDER BY enquiry_count DESC, ex.start_date DESC, ex.id DESC`,
     f.params
   );
 

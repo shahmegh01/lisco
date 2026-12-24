@@ -7,12 +7,13 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/ui_phone_app.test.js tests/p8_qa_fixes.test.js tests/p9_ocr_quality.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js tests/p13_welcome_templates.test.js tests/p14_native_inbox.test.js tests/p15_sales_suite.test.js tests/p16_data_integrity.test.js",
-    "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js tests/p13_welcome_templates.test.js tests/p14_native_inbox.test.js tests/p15_sales_suite.test.js tests/p16_data_integrity.test.js",
+    "test": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/ui_phone_app.test.js tests/p8_qa_fixes.test.js tests/p9_ocr_quality.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js tests/p13_welcome_templates.test.js tests/p14_native_inbox.test.js tests/p15_sales_suite.test.js tests/p16_data_integrity.test.js tests/p17_postgres.test.js",
+    "test:api": "node --test tests/api.test.js tests/security_and_backend.test.js tests/p0_integrity.test.js tests/p1_crm_and_reports.test.js tests/p2_salesperson_pwa.test.js tests/p3_qa_suite.test.js tests/hardening_predeploy.test.js tests/p4_input_hardening.test.js tests/p10_url_crawler.test.js tests/p11_company_name.test.js tests/p12_sales_documents.test.js tests/p13_welcome_templates.test.js tests/p14_native_inbox.test.js tests/p15_sales_suite.test.js tests/p16_data_integrity.test.js tests/p17_postgres.test.js",
     "test:ui": "node --test tests/ui_e2e.test.js tests/ui_destructive.test.js tests/ui_camera.test.js tests/ui_tables.test.js tests/ui_rep_edit.test.js tests/p5_enquiry_products.test.js tests/ui_product_edit.test.js tests/p6_credentials.test.js tests/ui_force_password.test.js tests/ui_sort.test.js tests/ui_phone_app.test.js tests/p8_qa_fixes.test.js",
     "test:qa": "node --test --test-concurrency=1 tests/qa/*.test.js",
     "bench:scan": "node tests/qa/scan-benchmark/run-benchmark.js",
-    "meta:setup": "node scripts/meta-whatsapp-setup.js"
+    "meta:setup": "node scripts/meta-whatsapp-setup.js",
+    "db:copy-to-postgres": "node scripts/copy-sqlite-to-postgres.js"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
@@ -26,9 +27,9 @@
     "jsqr": "^1.4.0",
     "mailparser": "^3.15.9",
     "multer": "^1.4.5-lts.1",
-    "mysql2": "^3.11.5",
     "nodemailer": "^6.10.1",
     "pdfkit": "^0.15.2",
+    "pg": "^8.23.1",
     "tesseract.js": "^5.1.1"
   },
   "optionalDependencies": {

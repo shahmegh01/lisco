@@ -204,7 +204,7 @@ router.get('/conversations/:id', requireAuth, async (req, res) => {
       `SELECT c.id, c.channel, c.status, c.last_message_at, c.created_at, c.assignee_id, c.last_message_preview FROM conversations c
        WHERE c.id <> ? AND ((c.contact_phone <> '' AND c.contact_phone = ?) OR (c.contact_email <> '' AND c.contact_email = ?)
          OR (c.enquiry_id IS NOT NULL AND c.enquiry_id = ?))
-       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC LIMIT 20`,
+       ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT 20`,
       [conv.id, conv.contact_phone || '-', conv.contact_email || '-', conv.enquiry_id || -1]
     );
     const previous = others.filter((o) => inbox.canSee(req.user, o)).map((o) => ({
@@ -212,7 +212,7 @@ router.get('/conversations/:id', requireAuth, async (req, res) => {
     }));
 
     const team = req.user.role === 'admin'
-      ? (await db.query('SELECT id, name, role FROM users WHERE is_active = 1 ORDER BY role, name')).map((t) => ({ id: Number(t.id), name: t.name, role: t.role }))
+      ? (await db.query('SELECT id, name, role FROM users WHERE is_active = 1 ORDER BY role, name, id')).map((t) => ({ id: Number(t.id), name: t.name, role: t.role }))
       : [];
     const documents = conv.enquiry_id
       ? (await db.query('SELECT id, doc_type, doc_number, status, grand_total FROM sales_documents WHERE enquiry_id = ? ORDER BY id DESC LIMIT 10', [conv.enquiry_id]))
@@ -401,7 +401,7 @@ router.get('/templates', requireAuth, async (req, res) => {
 
 router.get('/team', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const rows = await db.query('SELECT id, name, username, role FROM users WHERE is_active = 1 ORDER BY role, name');
+    const rows = await db.query('SELECT id, name, username, role FROM users WHERE is_active = 1 ORDER BY role, name, id');
     res.json({ team: rows.map((r) => ({ id: Number(r.id), name: r.name, username: r.username, role: r.role })) });
   } catch (err) {
     fail(res, err);
@@ -412,7 +412,7 @@ router.get('/team', requireAuth, requireAdmin, async (req, res) => {
 router.get('/conversations/:id/mentionable', requireAuth, async (req, res) => {
   try {
     const conv = await inbox.conversationFor(req.user, req.params.id);
-    const rows = await db.query('SELECT id, name, username, role FROM users WHERE is_active = 1 ORDER BY name');
+    const rows = await db.query('SELECT id, name, username, role FROM users WHERE is_active = 1 ORDER BY name, id');
     res.json({ people: rows.filter((u) => inbox.canSee(u, conv) && Number(u.id) !== Number(req.user.id)).map((u) => ({ name: u.name, username: u.username })) });
   } catch (err) {
     fail(res, err);

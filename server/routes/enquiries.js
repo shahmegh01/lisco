@@ -158,7 +158,8 @@ async function hydrateEnquiries(rows, req = null) {
      FROM enquiry_products ep
      LEFT JOIN products p ON p.id = ep.product_id
      LEFT JOIN categories c ON c.id = p.category_id
-     WHERE ep.enquiry_id IN (${placeholders})`,
+     WHERE ep.enquiry_id IN (${placeholders})
+     ORDER BY ep.enquiry_id, ep.id`,
     ids
   );
 
@@ -435,7 +436,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 
     const phoneTail = normalizePhoneDigits(row.mobile);
     const sameExh = await db.query(
-      'SELECT id, enquiry_code, contact_name, company_name, mobile, email FROM enquiries WHERE exhibition_id = ? AND id != ?',
+      'SELECT id, enquiry_code, contact_name, company_name, mobile, email FROM enquiries WHERE exhibition_id = ? AND id != ? ORDER BY id',
       [row.exhibition_id, id]
     );
     row.duplicates = sameExh.filter((c) => {
@@ -455,7 +456,7 @@ router.get('/:id', requireAuth, async (req, res) => {
 async function refreshConversations(enquiryId) {
   const en = await db.get('SELECT contact_name, company_name, mobile, whatsapp_number, email, salesperson_id FROM enquiries WHERE id = ?', [enquiryId]);
   if (!en) return;
-  const convs = await db.query('SELECT * FROM conversations WHERE enquiry_id = ?', [enquiryId]);
+  const convs = await db.query('SELECT * FROM conversations WHERE enquiry_id = ? ORDER BY id', [enquiryId]);
   for (const c of convs) {
     const phone = inbox.normalizePhone(en.whatsapp_number || en.mobile) || c.contact_phone;
     const email = inbox.normalizeEmail(en.email) || c.contact_email;
@@ -955,7 +956,7 @@ router.post('/', requireAuth, async (req, res) => {
     if (!confirm_duplicate) {
       const phoneTail = normalizePhoneDigits(mobile);
       const existingCandidates = await db.query(
-        'SELECT id, enquiry_code, company_name, contact_name, mobile, email, created_at FROM enquiries WHERE exhibition_id = ?',
+        'SELECT id, enquiry_code, company_name, contact_name, mobile, email, created_at FROM enquiries WHERE exhibition_id = ? ORDER BY id',
         [targetExhibitionId]
       );
       const duplicate = existingCandidates.find((c) => {

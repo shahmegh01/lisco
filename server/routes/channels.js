@@ -118,7 +118,7 @@ function checkFields(textValue) {
 async function listEmailTemplates() {
   const rows = await db.query(
     `SELECT t.*, (SELECT COUNT(*) FROM exhibitions e WHERE e.email_template_id = t.id AND e.archived_at IS NULL) AS exhibition_count
-     FROM email_templates t ORDER BY t.is_default DESC, t.label`
+     FROM email_templates t ORDER BY t.is_default DESC, t.label, t.id`
   );
   return rows.map((r) => ({
     id: Number(r.id), label: r.label, subject: r.subject, body: r.body, isDefault: Boolean(Number(r.is_default)),

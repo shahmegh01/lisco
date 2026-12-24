@@ -53,7 +53,7 @@ function present(row, usage) {
 }
 
 async function listAll() {
-  const rows = await db.query('SELECT * FROM welcome_templates ORDER BY is_default DESC, label');
+  const rows = await db.query('SELECT * FROM welcome_templates ORDER BY is_default DESC, label, id');
   const counts = await db.query('SELECT welcome_template_id AS id, COUNT(*) AS n FROM exhibitions WHERE welcome_template_id IS NOT NULL AND archived_at IS NULL GROUP BY welcome_template_id');
   const usage = Object.fromEntries(counts.map((c) => [c.id, Number(c.n)]));
   return rows.map((r) => present(r, usage));

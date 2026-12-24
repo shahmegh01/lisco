@@ -1,6 +1,6 @@
 # LeadPro — Digital Exhibition Lead Management System
 
-An enterprise exhibition and trade-fair enquiry capture platform built with **Node.js + Express**, **SQLite / MySQL 8.0+**, a **dark-slate enterprise Admin CRM Dashboard**, and a **7-screen mobile-first Salesperson PWA** featuring QR/OCR business card extraction, URL card crawling, WhatsApp Business API integration, CRM follow-ups, and Excel/CSV exports.
+An enterprise exhibition and trade-fair enquiry capture platform built with **Node.js + Express**, **SQLite or PostgreSQL**, a **dark-slate enterprise Admin CRM Dashboard**, and a **7-screen mobile-first Salesperson PWA** featuring QR/OCR business card extraction, URL card crawling, WhatsApp Business API integration, CRM follow-ups, and Excel/CSV exports.
 
 ---
 
@@ -25,7 +25,7 @@ An enterprise exhibition and trade-fair enquiry capture platform built with **No
 ```text
 ├── android/                  # Kotlin Android WebView wrapper source scaffold
 ├── database/
-│   └── schema.sql            # MySQL 8.0+ base schema
+│   └── schema.postgres.sql   # Starting tables for a new PostgreSQL database
 ├── public/
 │   ├── assets/               # App icons & SVG catalog graphics
 │   ├── css/theme.css         # Shared enterprise design system tokens & responsive styles
@@ -41,7 +41,7 @@ An enterprise exhibition and trade-fair enquiry capture platform built with **No
 │   ├── routes/               # auth, scan, exhibitions, salespeople, catalog, enquiries, whatsapp, reports
 │   ├── utils/                # cardParser, urlCrawler, py_crawler.py, whatsapp, activity
 │   ├── config.js             # Environment & security configuration
-│   ├── db.js                 # SQLite (node:sqlite) & MySQL (mysql2) dual adapter
+│   ├── db.js                 # SQLite (node:sqlite) & PostgreSQL (pg) adapter
 │   ├── index.js              # Express app, trust proxy, rawBody capture, /api/health
 │   └── seed.js               # Explicit CLI database seeder (npm run seed)
 ├── tests/                    # Automated API, security, CRM, OCR, accessibility & Playwright E2E suites
@@ -114,6 +114,44 @@ npm run test:ui    # Headless Chromium E2E tests (Portal, 7-Screen PWA, Admin CR
 
 ---
 
+## Moving to PostgreSQL
+
+LISCO runs on SQLite (one file) or PostgreSQL. Everything works the same on both; the automated
+tests run on both.
+
+**A new, empty installation:** set `DB_CLIENT=postgres` and `DATABASE_URL` in `.env` and start
+LISCO. On an empty database it creates every table and the starting data (GST rates, currencies,
+default PDF designs) by itself, from `database/schema.postgres.sql`.
+
+**Moving an existing SQLite installation, with its data:**
+
+1. Create an empty PostgreSQL database (on your server, or a hosted one such as Supabase, Neon or
+   AWS RDS) and note its connection address.
+2. Start LISCO once on the current version with SQLite, so the SQLite file is up to date, then
+   stop it. Nothing may be saved to SQLite while it copies.
+3. Copy the data. This only reads the SQLite file:
+   ```bash
+   DATABASE_URL=postgres://user:password@host:5432/lisco npm run db:copy-to-postgres
+   ```
+   It creates the tables, copies every row in one go, and compares every row and value with the
+   SQLite file before keeping anything. If anything differs, nothing is kept. It refuses to copy
+   into a database that already has LISCO data.
+4. In `.env` set `DB_CLIENT=postgres` and `DATABASE_URL=...`, and start LISCO.
+
+Keep the SQLite file as your backup. Uploaded files (logos, signatures, attachments) stay in their
+folders and need no copying. To go back, set `DB_CLIENT=sqlite` again (anything saved in
+PostgreSQL after the move stays there).
+
+**Running the tests against PostgreSQL:** point `TEST_DATABASE_URL` at a throwaway database whose
+name contains `test` (it is wiped) and run `npm test`; `tests/p17_postgres.test.js` then checks
+that a new PostgreSQL database has exactly the tables, columns, keys and starting rows SQLite has,
+and that the copy command works.
+
+**Writing a migration:** it must work on both databases. Use the helpers in
+`server/migrations/helpers.js` instead of SQLite-only `PRAGMA` queries.
+
+---
+
 ## Environment Variables & Production Notes
 
 | Variable | Description | Default / Production Guidance |
@@ -123,9 +161,10 @@ npm run test:ui    # Headless Chromium E2E tests (Portal, 7-Screen PWA, Admin CR
 | `JWT_SECRET` | JWT signing key | **Required** random secret (`>= 64` chars in production) |
 | `TRUST_PROXY` | Express proxy IP trust | `loopback` (use `1` or trusted CIDR if proxy isn't loopback) |
 | `AUTO_SEED` | Seed demo data on startup | `false` (keep `false` in production) |
-| `DB_CLIENT` | Database driver | `sqlite` or `mysql` |
+| `DB_CLIENT` | Database | `sqlite` (default) or `postgres` |
 | `SQLITE_PATH` | SQLite database path | `./data/exhibition.db` |
-| `MYSQL_*` | MySQL 8.0+ connection fields | Required when `DB_CLIENT=mysql` |
+| `DATABASE_URL` | PostgreSQL connection | Required when `DB_CLIENT=postgres`, e.g. `postgres://user:password@host:5432/lisco` (add `?sslmode=require` for hosted databases) |
+| `PG_POOL_SIZE` | PostgreSQL connections kept open | `10` |
 | `WHATSAPP_MODE` | Messaging transport | `sandbox` (local queue) or `cloud` (Meta Graph API) |
 | `WHATSAPP_PHONE_NUMBER_ID` | Meta Cloud phone ID | Required for `cloud` mode |
 | `WHATSAPP_ACCESS_TOKEN` | Meta Cloud System User token | Required for `cloud` mode (server-side only) |
@@ -134,7 +173,7 @@ npm run test:ui    # Headless Chromium E2E tests (Portal, 7-Screen PWA, Admin CR
 
 ### Before Deploying to Production
 1. **TLS / HTTPS Required for Mobile Camera:** Browsers block live embedded camera access (`getUserMedia`) on non-localhost HTTP URLs. Serve `/app` and `/admin` over HTTPS via Caddy or Nginx.
-2. **MySQL / Live Cloud WhatsApp / Android APK Status:** Live runtime execution on **MySQL 8.0+**, end-to-end **Meta WhatsApp Cloud API** delivery to handsets, and **Android APK** packaging (`android/`) remain unverified until configured and tested in their target environments.
+2. **Live Cloud WhatsApp / Android APK Status:** End-to-end **Meta WhatsApp Cloud API** delivery to handsets, and **Android APK** packaging (`android/`) remain unverified until configured and tested in their target environments.
 3. **GitHub Safety:** `.gitignore` already excludes `.env`, `node_modules/`, `data/`, `*.db`, `public/uploads/`, and `eng.traineddata` so local secrets and test databases are not committed.
 
 ---

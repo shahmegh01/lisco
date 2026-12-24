@@ -44,17 +44,16 @@ function changePwFailuresFor(userId) {
 
 async function getUserExhibitions(user) {
   if (user.role === 'admin') {
-    return db.query('SELECT * FROM exhibitions WHERE archived_at IS NULL ORDER BY start_date DESC');
+    return db.query('SELECT * FROM exhibitions WHERE archived_at IS NULL ORDER BY start_date DESC, id DESC');
   }
   // Strictly enforce exhibition-level assignment for salespeople (no unassigned fallback)
   return db.query(
-    `SELECT DISTINCT e.* FROM exhibitions e
-     LEFT JOIN exhibition_salespeople es ON es.exhibition_id = e.id
-     WHERE (es.user_id = ? OR e.id = ?)
+    `SELECT e.* FROM exhibitions e
+     WHERE (e.id = ? OR EXISTS (SELECT 1 FROM exhibition_salespeople es WHERE es.exhibition_id = e.id AND es.user_id = ?))
        AND e.archived_at IS NULL
        AND e.status IN ('active', 'upcoming')
-     ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END, e.start_date DESC`,
-    [user.id, user.assigned_exhibition_id || 0]
+     ORDER BY CASE WHEN e.status = 'active' THEN 0 ELSE 1 END, e.start_date DESC, e.id DESC`,
+    [user.assigned_exhibition_id || 0, user.id]
   );
 }
 

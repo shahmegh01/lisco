@@ -49,7 +49,7 @@ router.get('/', requireAuth, requireAdmin, async (req, res) => {
        FROM users u
        LEFT JOIN exhibitions e ON e.id = u.assigned_exhibition_id
        WHERE u.role = 'salesperson'
-       ORDER BY u.created_at DESC`,
+       ORDER BY u.created_at DESC, u.id DESC`,
       [todayStr]
     );
 
@@ -57,7 +57,8 @@ router.get('/', requireAuth, requireAdmin, async (req, res) => {
       sp.exhibitions = await db.query(
         `SELECT e.id, e.name, e.status FROM exhibition_salespeople es
          JOIN exhibitions e ON e.id = es.exhibition_id
-         WHERE es.user_id = ? AND e.archived_at IS NULL`,
+         WHERE es.user_id = ? AND e.archived_at IS NULL
+         ORDER BY e.id`,
         [sp.id]
       );
     }
@@ -86,7 +87,8 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
       `SELECT DISTINCT e.id, e.name, e.code, e.city, e.status
        FROM exhibitions e
        LEFT JOIN exhibition_salespeople es ON es.exhibition_id = e.id
-       WHERE (es.user_id = ? OR e.id = ?) AND e.archived_at IS NULL`,
+       WHERE (es.user_id = ? OR e.id = ?) AND e.archived_at IS NULL
+       ORDER BY e.id`,
       [id, sp.assigned_exhibition_id || 0]
     );
 
@@ -107,7 +109,7 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
        FROM enquiries en
        JOIN exhibitions ex ON ex.id = en.exhibition_id
        WHERE en.salesperson_id = ?
-       ORDER BY en.created_at DESC LIMIT 10`,
+       ORDER BY en.created_at DESC, en.id DESC LIMIT 10`,
       [id]
     );
 
@@ -115,7 +117,7 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
       `SELECT id, entity_type, entity_id, action, details_json, ip_address, created_at
        FROM activity_logs
        WHERE actor_user_id = ?
-       ORDER BY created_at DESC LIMIT 15`,
+       ORDER BY created_at DESC, id DESC LIMIT 15`,
       [id]
     );
 
