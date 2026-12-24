@@ -1134,7 +1134,7 @@
       const q = slash[2].toLowerCase();
       items = S.canned.filter((c) => c.shortCode.includes(q) || c.content.toLowerCase().includes(q)).slice(0, 8)
         .map((c) => ({ html: `<b>/${esc(c.shortCode)}</b><span>${esc(c.content.slice(0, 90))}</span>`, apply: () => replaceToken(ta, slash, c.content) }));
-      if (!items.length) items = [{ html: `<span>No saved reply matches. ${isAdmin() ? 'Add them under Conversations → Canned replies.' : 'Ask an admin to add saved replies.'}</span>`, apply: () => popup.classList.add('hidden') }];
+      if (!items.length) items = [{ html: `<span>No saved reply matches. ${isAdmin() ? 'Add them under Settings → Channels.' : 'Ask an admin to add saved replies.'}</span>`, apply: () => popup.classList.add('hidden') }];
     } else if (mention) {
       if (!S.people.length || S.peopleFor !== S.current) {
         try { S.people = (await api(`/api/inbox/conversations/${S.current}/mentionable`)).people; S.peopleFor = S.current; } catch { S.people = []; }
@@ -1198,7 +1198,7 @@
     }
     const usable = S.templates.filter((t) => t.headerFormat !== 'DOCUMENT' && t.headerFormat !== 'IMAGE' && t.headerFormat !== 'VIDEO');
     if (!usable.length) {
-      dialog('Send a template', `<p class="lx-hint">No approved WhatsApp templates yet. ${isAdmin() ? 'Create one under Conversations → WhatsApp templates, or in WhatsApp Manager, then click "Refresh from Meta".' : 'Ask an admin to add one.'}</p>`, null);
+      dialog('Send a template', `<p class="lx-hint">No approved WhatsApp templates yet. ${isAdmin() ? 'Create one under Templates → WhatsApp, or in WhatsApp Manager, then click "Refresh from Meta".' : 'Ask an admin to add one.'}</p>`, null);
       return;
     }
     const d = S.detail;

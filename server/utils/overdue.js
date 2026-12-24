@@ -35,7 +35,7 @@ async function checkOverdueInvoices(today = new Date()) {
     await inbox.notifyAdmins(
       'overdue',
       `Invoice ${r.doc_number} for ${who} is overdue: ${money(balance, r.currency_code)} was due on ${prettyDate(r.valid_until)}`,
-      `/admin/quotes?doc=${r.id}`
+      `/admin/tax-invoices?doc=${r.id}`
     );
     await db.run('UPDATE sales_documents SET overdue_notified_at = ? WHERE id = ?', [inbox.nowStr(), r.id]);
   }

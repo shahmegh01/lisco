@@ -127,6 +127,7 @@ const SETTING_LIMITS = {
   upi_id: 80, quotation_validity_days: 3, proforma_validity_days: 3, invoice_due_days: 3,
   quotation_terms: 4000, proforma_terms: 4000, invoice_terms: 4000,
   doc_quotation_template: 120, doc_proforma_template: 120, doc_invoice_template: 120, doc_credit_note_template: 120, doc_template_language: 10,
+  doc_quotation_template_language: 10, doc_proforma_template_language: 10, doc_invoice_template_language: 10, doc_credit_note_template_language: 10,
 };
 
 async function saveSetting(key, value) {
@@ -155,6 +156,9 @@ router.put('/settings', requireAuth, requireAdmin, async (req, res) => {
     }
     for (const k of ['doc_quotation_template', 'doc_proforma_template', 'doc_invoice_template', 'doc_credit_note_template']) {
       if (updates[k] && !/^[a-z0-9_]+$/.test(updates[k])) throw new InputError('Template names use lowercase letters, numbers and _ only');
+    }
+    for (const k of Object.keys(updates).filter((x) => x.endsWith('_language'))) {
+      if (updates[k] && !/^[a-z]{2,3}(_[A-Za-z]{2,4})?$/.test(updates[k])) throw new InputError('Language must be a WhatsApp language code, e.g. en, en_US, hi or gu');
     }
     for (const [k, v] of Object.entries(updates)) await saveSetting(k, v);
     await branches.syncDefaultsFromSettings(Object.keys(updates));
@@ -711,14 +715,14 @@ async function sendDocument(docRow, user, channel = 'whatsapp') {
       result = { ...(await outbox.sendWhatsAppDocument(user, conv, { buffer: pdf, fileName, caption })), via: 'attachment' };
     } else {
       const name = settings[`doc_${docRow.doc_type}_template`];
-      if (!name) throw new inbox.InboxError(`No WhatsApp template is set for ${type.plural.toLowerCase()} (Settings > Sales documents). The visitor has not messaged in the last 24 hours, so only a template can be sent. Send it by email or download it instead.`);
+      if (!name) throw new inbox.InboxError(`No WhatsApp template is set for ${type.plural.toLowerCase()} (Settings > Documents). The visitor has not messaged in the last 24 hours, so only a template can be sent. Send it by email or download it instead.`);
       const link = docs.publicPdfUrl(docRow);
       if (!link) throw new inbox.InboxError('LISCO has no public address (PUBLIC_BASE_URL), so WhatsApp cannot download the PDF. Download it and share it, or send it by email.');
       const [stored] = outbox.storeFiles([{ buffer: pdf, fileName, mime: 'application/pdf' }]);
       result = {
         ...(await outbox.sendTemplate(user, conv, {
           name,
-          language: settings.doc_template_language || 'en',
+          language: settings[`doc_${docRow.doc_type}_template_language`] || settings.doc_template_language || 'en',
           params: [customerName, docRow.doc_number, sellerName],
           headerDocument: { link, filename: fileName },
           attachment: stored,

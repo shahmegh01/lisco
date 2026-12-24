@@ -17,6 +17,8 @@
     enqSortDir: 'DESC',
     enqQuickChip: 'all',
     inboxChannel: '',
+    docType: 'quotation',
+    subnavLast: {},
     liveTimer: null,
     lastFocusedEl: null,
   };
@@ -130,7 +132,7 @@
   }
 
   function refreshSortableTables() {
-    document.querySelectorAll('table.table').forEach((table) => {
+    document.querySelectorAll('table.table:not(.fl-table)').forEach((table) => {
       decorateTableHead(table);
       applyTableSort(table);
     });
@@ -252,7 +254,9 @@
   // Accessible Modal & Slide-over Drawer
   function openModal(title, htmlContent, opts = {}) {
     state.lastFocusedEl = document.activeElement;
-    document.querySelector('#modalBackdrop .modal').classList.toggle('modal-wide', opts.size === 'wide');
+    const modalEl = document.querySelector('#modalBackdrop .modal');
+    modalEl.classList.toggle('modal-wide', opts.size === 'wide');
+    modalEl.classList.toggle('modal-editor', opts.size === 'editor');
     $('modalTitle').textContent = title;
     $('modalBody').innerHTML = htmlContent;
     $('modalBackdrop').classList.add('open');
@@ -315,6 +319,8 @@
   }
 
   $('modalCloseBtn').addEventListener('click', closeModal);
+  // A Cancel button inside a pop-up form closes it (the unsaved guard asks first when it has edits).
+  $('modalBody').addEventListener('click', (e) => { if (e.target.closest('[data-modal-cancel]')) closeModal(); });
   $('modalBackdrop').addEventListener('click', (e) => {
     if (e.target === $('modalBackdrop')) closeModal();
   });
@@ -558,7 +564,7 @@
     const b = e.target.closest('[data-pm]');
     if (!b) return;
     closeTopPops();
-    if (b.dataset.pm === 'company') return switchView('billing');
+    if (b.dataset.pm === 'company') return switchView('company');
     switchView('profile');
     if (b.dataset.pm === 'password') {
       setTimeout(() => {
@@ -699,6 +705,7 @@
     $('pfEmailInput').value = u.email || '';
     $('pfPhoneInput').value = u.phone || '';
     $('pfFormMsg').textContent = '';
+    window.LiscoSaveState?.reset($('pfForm'));
     $('pfPwSub').textContent = u.password_changed_at
       ? `Last changed ${fmtProfileDate(u.password_changed_at, true)}. At least 10 characters, with a letter and a number.`
       : 'At least 10 characters, with a letter and a number. You stay signed in on this device.';
@@ -716,7 +723,15 @@
     paintLogos();
   }
 
-  $('pfEditCompanyBtn').addEventListener('click', () => switchView('billing'));
+  $('pfEditCompanyBtn').addEventListener('click', () => switchView('company'));
+  $('pfDiscardBtn').addEventListener('click', () => {
+    const u = state.user || {};
+    $('pfNameInput').value = u.name || '';
+    $('pfEmailInput').value = u.email || '';
+    $('pfPhoneInput').value = u.phone || '';
+    $('pfFormMsg').textContent = '';
+    window.LiscoSaveState?.reset($('pfForm'));
+  });
 
   $('pfForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -733,6 +748,10 @@
       $('pfAvatar').textContent = initials(data.user.name);
       $('pfName').textContent = data.user.name;
       $('pfForm').dataset.saved = '1';
+      $('pfNameInput').value = data.user.name || '';
+      $('pfEmailInput').value = data.user.email || '';
+      $('pfPhoneInput').value = data.user.phone || '';
+      window.LiscoSaveState?.reset($('pfForm'));
       showToast('Profile saved');
     } catch (err) {
       $('pfFormMsg').textContent = err.message;
@@ -786,37 +805,66 @@
     exhibitions: ['Exhibitions', 'Trade fairs, halls, dates and the teams working them'],
     products: ['Products', 'Catalogue, SKUs, prices, GST rates and images shown in the stall app'],
     reports: ['Reports', 'Sales, enquiries and performance by exhibition, product and salesperson'],
-    billing: ['Company & bank', 'Your company, GSTIN, bank details, logo and signature on every document'],
-    'doc-settings': ['Sales documents', 'Validity, due days, terms and WhatsApp sending for each document type'],
+    company: ['Company profile', 'Your company name, head office details, logo and signature'],
+    billing: ['Branches & banks', 'Each branch prints its own GSTIN and address (its state decides CGST + SGST or IGST); bank accounts are printed on invoices'],
     taxes: ['GST rates', 'The tax rates products and document lines can use'],
     currencies: ['Currencies', 'Currencies you can quote in, and their rate to the rupee'],
-    'print-templates': ['Print templates', 'The HTML design of each quotation, invoice and receipt PDF'],
-    integrations: ['Channels', 'WhatsApp and email connection, saved replies and labels'],
+    'doc-defaults': ['Documents', 'What every new quotation and invoice starts with, and how they are sent on WhatsApp'],
+    integrations: ['Channels', 'WhatsApp and email connection'],
+    canned: ['Saved replies & labels', 'Type / in a reply to insert a saved reply. Labels tag conversations so the inbox can be filtered by them.'],
     profile: ['My profile', 'Your account, password and company details'],
     'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
     'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
+    'tpl-quotation': ['Quotation templates', 'How quotation PDFs look'],
+    'tpl-proforma': ['Proforma invoice templates', 'How proforma invoice PDFs look'],
+    'tpl-invoice': ['Tax invoice templates', 'How tax invoice PDFs look'],
+    'tpl-credit-note': ['Credit note templates', 'How credit note PDFs look'],
   };
+
+  // Pages with their own menu, in menu order. The sidebar has one link for each group, which opens
+  // the page used last in that group.
+  const SUBNAV_PAGES = {
+    templates: ['wa-templates', 'email-templates', 'tpl-quotation', 'tpl-proforma', 'tpl-invoice', 'tpl-credit-note'],
+    settings: ['company', 'billing', 'taxes', 'currencies', 'doc-defaults', 'integrations', 'canned'],
+  };
+  // Templates > Quotation / Proforma invoice / Tax invoice / Credit note: one page per document type.
+  const TEMPLATE_DOC_TYPES = { 'tpl-quotation': 'quotation', 'tpl-proforma': 'proforma', 'tpl-invoice': 'invoice', 'tpl-credit-note': 'credit_note' };
+  const subnavOf = (view) => Object.keys(SUBNAV_PAGES).find((g) => SUBNAV_PAGES[g].includes(view)) || '';
+
+  // Sales documents: one page per type (the sidebar's Sales group), all drawn by the documents view.
+  const DOC_PAGES = {
+    quotation: { path: 'quotations', title: ['Quotations', 'Price offers to visitors, with revisions and whether they were accepted'] },
+    proforma: { path: 'proforma-invoices', title: ['Proforma invoices', 'Advance bills before the tax invoice, and what is still due on them'] },
+    invoice: { path: 'tax-invoices', title: ['Tax invoices', 'Final GST invoices: locked once issued, with payments and what is due'] },
+    credit_note: { path: 'credit-notes', title: ['Credit notes', 'Corrections and refunds against issued tax invoices'] },
+  };
+  const DOC_PATHS = Object.fromEntries(Object.entries(DOC_PAGES).map(([type, p]) => [p.path, type]));
+  DOC_PATHS.quotes = 'quotation'; // the old combined "Quotes & invoices" address
 
   const CHANNEL_TITLES = { whatsapp: ['WhatsApp', 'WhatsApp chats with your visitors'], email: ['Email', 'Emails with your visitors, from the company mailbox'] };
 
   // URL routing: every page has its own address under /admin, so refresh, Back and shared links
   // land on the same page. An open conversation adds its id; an open enquiry adds ?enquiry=<id>.
   const ROUTES = {
-    dashboard: '', enquiries: 'enquiries', customers: 'customers', documents: 'quotes', payments: 'payments', inbox: 'conversations',
+    dashboard: '', enquiries: 'enquiries', customers: 'customers', documents: 'quotations', payments: 'payments', inbox: 'conversations',
     salespeople: 'salespeople', exhibitions: 'exhibitions', products: 'products', reports: 'reports',
-    billing: 'settings/company', 'doc-settings': 'settings/documents', taxes: 'settings/gst', currencies: 'settings/currencies',
-    'print-templates': 'settings/print-templates', integrations: 'settings/channels',
-    'wa-templates': 'settings/whatsapp-templates', 'email-templates': 'settings/email-templates',
+    company: 'settings/company', billing: 'settings/branches-banks', taxes: 'settings/gst', currencies: 'settings/currencies',
+    'doc-defaults': 'settings/documents', integrations: 'settings/channels', canned: 'settings/saved-replies',
+    'wa-templates': 'templates/whatsapp', 'email-templates': 'templates/email',
+    'tpl-quotation': 'templates/quotation', 'tpl-proforma': 'templates/proforma-invoice', 'tpl-invoice': 'templates/tax-invoice', 'tpl-credit-note': 'templates/credit-note',
     profile: 'profile',
   };
   const ROUTE_VIEWS = Object.fromEntries(Object.entries(ROUTES).map(([v, r]) => [r, v]));
   // Old addresses, kept so bookmarks still work.
   Object.assign(ROUTE_VIEWS, {
-    billing: 'billing', 'templates/whatsapp': 'wa-templates', 'templates/email': 'email-templates',
-    'channel-settings': 'integrations', 'saved-replies': 'integrations', settings: 'billing',
+    billing: 'billing', templates: 'wa-templates', 'settings/whatsapp-templates': 'wa-templates',
+    'settings/email-templates': 'email-templates', 'settings/print-templates': 'tpl-quotation',
+    'templates/print': 'tpl-quotation', 'templates/quotation-invoice': 'doc-defaults',
+    'channel-settings': 'integrations', 'saved-replies': 'canned', labels: 'canned', 'settings/labels': 'canned', settings: 'company',
   });
 
   function routePath(view, channel, convId) {
+    if (view === 'documents') return `/admin/${(DOC_PAGES[channel] || DOC_PAGES.quotation).path}`;
     let p = `/admin${ROUTES[view] ? `/${ROUTES[view]}` : ''}`;
     if (view === 'inbox') {
       if (channel) p += `/${channel}`;
@@ -834,6 +882,9 @@
       if (parts[i] === 'whatsapp' || parts[i] === 'email') out.channel = parts[i++];
       if (/^\d+$/.test(parts[i] || '')) out.conv = Number(parts[i]);
       if (!out.channel) out.channel = 'whatsapp'; // no "all" list in the admin: WhatsApp or Email
+    } else if (DOC_PATHS[parts[0]]) {
+      out.view = 'documents';
+      out.channel = DOC_PATHS[parts[0]];
     } else if (parts.length) {
       out.view = ROUTE_VIEWS[parts.slice(0, 2).join('/')] || ROUTE_VIEWS[parts[0]] || 'dashboard';
     }
@@ -841,9 +892,9 @@
   }
 
   // push: a new history entry (user navigation). replace: same entry (restoring, closing a drawer).
-  function setUrl(path, mode) {
+  function setUrl(path, mode, keepSearch = false) {
     if (!mode) return;
-    const url = path + window.location.hash;
+    const url = path + (keepSearch ? window.location.search : '') + window.location.hash;
     if (url === window.location.pathname + window.location.search + window.location.hash) return;
     if (mode === 'replace') window.history.replaceState(null, '', url);
     else window.history.pushState(null, '', url);
@@ -962,7 +1013,7 @@
     const r = parseRoute(window.location);
     const known = routePath(r.view, r.channel, r.conv) === window.location.pathname.replace(/\/+$/, '');
     // An unknown address (e.g. the removed /admin/notifications) shows the dashboard and fixes the URL.
-    switchView(r.view, r.channel, { url: known ? null : 'replace' });
+    switchView(r.view, r.channel, { url: known ? null : 'replace', keepSearch: true });
     if (r.view === 'inbox') {
       if (r.conv && Number(window.LiscoInbox.current) !== r.conv) window.LiscoInbox.open(r.conv);
       else if (!r.conv && window.LiscoInbox.current) window.LiscoInbox.close();
@@ -976,26 +1027,45 @@
   });
 
   function switchView(viewName, channel, opts = {}) {
+    if (SUBNAV_PAGES[viewName]) viewName = state.subnavLast[viewName] || SUBNAV_PAGES[viewName][0];
+    const subnav = subnavOf(viewName);
+    if (subnav) state.subnavLast[subnav] = viewName;
+    if (viewName === 'inbox') channel = channel || state.inboxChannel || 'whatsapp';
+    else if (viewName === 'documents') channel = DOC_PAGES[channel] ? channel : state.docType;
+    else channel = '';
     const url = opts.url === undefined ? 'push' : opts.url;
-    if (url) setUrl(routePath(viewName, viewName === 'inbox' ? (channel || state.inboxChannel || 'whatsapp') : '', viewName === 'inbox' ? opts.conv : null), url);
+    if (url) setUrl(routePath(viewName, channel, viewName === 'inbox' ? opts.conv : null), url, opts.keepSearch);
     state.currentView = viewName;
-    if (viewName === 'inbox') state.inboxChannel = channel || state.inboxChannel || 'whatsapp';
-    const [title, subtitle] = (viewName === 'inbox' && CHANNEL_TITLES[state.inboxChannel]) || viewMeta[viewName] || ['Admin', ''];
+    if (viewName === 'inbox') state.inboxChannel = channel;
+    if (viewName === 'documents') state.docType = channel;
+    const [title, subtitle] = (viewName === 'inbox' && CHANNEL_TITLES[channel])
+      || (viewName === 'documents' && DOC_PAGES[channel].title) || viewMeta[viewName] || ['Admin', ''];
     $('pageTitle').textContent = title;
     $('pageSubtitle').textContent = subtitle;
+    const navView = subnav || viewName;
     document.querySelectorAll('.side-link[data-view]').forEach((btn) => {
-      const on = btn.dataset.view === viewName && (viewName !== 'inbox' || (btn.dataset.channel || '') === state.inboxChannel);
+      const on = btn.dataset.view === navView && (!btn.dataset.channel || btn.dataset.channel === channel);
       btn.classList.toggle('active', on);
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
     document.querySelectorAll('.nav-group[data-group]').forEach((g) => {
-      const inGroup = Boolean(g.querySelector(`.side-sub [data-view="${viewName}"]`));
+      const inGroup = Boolean(g.querySelector(`.side-sub [data-view="${navView}"]`));
       if (inGroup) setNavGroupOpen(g, true);
       g.querySelector('.side-group-toggle').classList.toggle('has-active', inGroup);
     });
     Object.keys(viewMeta).forEach((v) => {
       $(`view-${v}`).classList.toggle('hidden', v !== viewName);
+    });
+    document.querySelectorAll('.subnav-shell').forEach((shell) => shell.classList.toggle('hidden', shell.dataset.subnav !== subnav));
+    document.querySelectorAll('[data-subnav-view]').forEach((btn) => {
+      const on = btn.dataset.subnavView === viewName;
+      btn.classList.toggle('active', on);
+      if (on) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+      // On narrow screens the menu is a row of tabs that scrolls sideways: bring the chosen one into view.
+      const row = btn.parentElement;
+      if (on && row.scrollWidth > row.clientWidth) row.scrollLeft += btn.getBoundingClientRect().left - row.getBoundingClientRect().left - 12;
     });
     document.body.classList.toggle('view-inbox-active', viewName === 'inbox');
     $('adminSidebar').classList.remove('open');
@@ -1013,13 +1083,17 @@
     token: () => state.token,
     toast: (msg, isError) => showToast(msg, isError),
     isAdmin: true,
-    openSettings: () => { closeDrawer(); switchView('billing'); },
+    openSettings: () => { closeDrawer(); switchView('company'); },
     openEnquiry: (id) => openEnquiryDrawer(id),
     openCustomer: (id) => { closeDrawer(); window.LiscoSalesAdmin.openCustomer(id); },
   });
 
   document.querySelectorAll('.side-link[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view, btn.dataset.channel));
+  });
+  // The own menus of the Templates and Settings pages.
+  document.querySelectorAll('[data-subnav-view]').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.subnavView));
   });
 
   // Collapsible sidebar groups (Conversations, Settings). Each remembers whether it was open.
@@ -1031,7 +1105,7 @@
   document.querySelectorAll('.nav-group[data-group]').forEach((g) => {
     g.querySelector('.side-group-toggle').addEventListener('click', () => setNavGroupOpen(g, !g.classList.contains('nav-group-open')));
     const saved = localStorage.getItem(`lisco_nav_${g.dataset.group}`);
-    setNavGroupOpen(g, saved ? saved === 'open' : g.dataset.group === 'conv');
+    setNavGroupOpen(g, saved ? saved === 'open' : ['sales', 'conv'].includes(g.dataset.group));
   });
 
   $('mobileMenuBtn').addEventListener('click', () => {
@@ -1124,106 +1198,144 @@
     if (view === 'inbox') return loadInbox(state.inboxChannel);
     if (view === 'wa-templates') return loadWaTemplatesView();
     if (view === 'email-templates') return loadEmailTemplates();
-    if (view === 'integrations') return Promise.all([loadIntegrations(), loadCannedAndLabels()]);
+    if (view === 'integrations') return loadIntegrations();
+    if (view === 'canned') return loadCannedAndLabels();
+    if (view === 'company') return loadCompanyProfile();
     if (view === 'documents') return loadDocuments();
-    if (view === 'billing' || view === 'doc-settings') return loadBilling();
+    if (view === 'billing') return loadBilling();
     if (view === 'customers') return window.LiscoSalesAdmin.customers();
     if (view === 'payments') return window.LiscoSalesAdmin.payments();
     if (view === 'taxes') return window.LiscoSalesAdmin.taxes();
     if (view === 'currencies') return window.LiscoSalesAdmin.currencies();
-    if (view === 'print-templates') return window.LiscoSalesAdmin.printTemplates();
+    if (view === 'doc-defaults') return window.LiscoSalesAdmin.docDefaults();
+    if (TEMPLATE_DOC_TYPES[view]) return window.LiscoSalesAdmin.docTemplates(TEMPLATE_DOC_TYPES[view]);
     if (view === 'reports') return loadReports();
     if (view === 'profile') return loadProfile();
   }
 
-  // QUOTES & INVOICES
-  const docState = { type: '', timer: null, byId: new Map(), bound: false };
+  // SALES DOCUMENTS: one list page per type (Quotations, Proforma invoices, Tax invoices, Credit notes),
+  // all drawn by this one list. Opening a row shows the usual document panel.
+  const docState = { list: null, type: '', byId: new Map() };
   const DOC_STAGES = {
-    '': [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['invoiced', 'Invoiced'], ['issued', 'Issued'], ['cancelled', 'Cancelled']],
     quotation: [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['revised', 'Revised']],
     proforma: [['open', 'Open'], ['invoiced', 'Invoiced'], ['revised', 'Revised'], ['cancelled', 'Cancelled']],
     invoice: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
     credit_note: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
   };
+  // Types that can be started from a visitor; a credit note is made from its tax invoice.
+  const NEW_DOC = { quotation: 'quotation', proforma: 'proforma invoice', invoice: 'tax invoice' };
+  const docPayable = () => state.docType === 'proforma' || state.docType === 'invoice';
 
-  function fillStageFilter() {
-    const sel = $('docFilterStage');
-    const keep = sel.value;
-    sel.innerHTML = '<option value="">Any stage</option>' + DOC_STAGES[docState.type].map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    sel.value = DOC_STAGES[docState.type].some(([v]) => v === keep) ? keep : '';
-    const payable = !docState.type || docState.type === 'proforma' || docState.type === 'invoice';
-    $('docFilterPayment').classList.toggle('hidden', !payable);
-    if (!payable) $('docFilterPayment').value = '';
-    $('docFilterCurrent').closest('label').classList.toggle('hidden', !(docState.type === '' || docState.type === 'quotation' || docState.type === 'proforma'));
-  }
-
-  async function loadDocuments() {
-    if (!docState.bound) {
-      docState.bound = true;
-      document.querySelectorAll('#docTypeChips [data-doctype]').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          document.querySelectorAll('#docTypeChips [data-doctype]').forEach((c) => c.classList.toggle('active', c === chip));
-          docState.type = chip.dataset.doctype;
-          fillStageFilter();
-          loadDocuments();
-        });
+  function loadDocuments() {
+    if (!docState.list) {
+      const D = window.LiscoDocs;
+      const reload = () => docState.list.reload();
+      const customerOf = (d) => d.customer.company || d.customer.name || '';
+      docState.list = window.LiscoList.create($('docsList'), {
+        searchPlaceholder: 'Search number, company, contact, enquiry ID',
+        filters: [
+          { key: 'stage', label: 'Stage', type: 'select', options: () => [['', 'Any stage'], ...DOC_STAGES[state.docType]] },
+          { key: 'payment', label: 'Payment', type: 'select', visible: docPayable,
+            options: [['', 'Any payment'], ['due', 'Money due'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid']] },
+          { key: 'delivery', label: 'Delivery', type: 'select',
+            options: [['', 'Any delivery'], ['created', 'Not sent'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['read', 'Read'], ['failed', 'Not delivered']] },
+          { key: 'salesperson', label: 'Salesperson', type: 'select', options: () => [['', 'All salespeople'], ...state.salespeople.map((u) => [String(u.id), u.name])] },
+          { key: 'current', label: 'Latest revisions only', type: 'check', default: true, visible: () => state.docType === 'quotation' || state.docType === 'proforma' },
+        ],
+        exportName: () => DOC_PAGES[state.docType].path,
+        actions: [{ label: () => `+ New ${NEW_DOC[state.docType] || ''}`, primary: true, visible: () => Boolean(NEW_DOC[state.docType]), onClick: () => newDocumentFor(state.docType) }],
+        columns: () => [
+          { label: 'Number', cls: 'nowrap', html: (d) => `<b>${escapeHtml(d.number)}</b>`, text: (d) => d.number, sort: (d) => d.number },
+          { label: 'Customer', cls: 'fl-wide', html: (d) => `${escapeHtml(customerOf(d))}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div>`, text: customerOf, sort: customerOf },
+          { label: 'Contact', exportOnly: true, text: (d) => (d.customer.company ? d.customer.name : '') },
+          { label: 'Enquiry', html: (d) => `<button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button>`, text: (d) => d.enquiryCode || '', sort: (d) => d.enquiryCode || '' },
+          { label: 'Salesperson', html: (d) => escapeHtml(d.salespersonName || ''), text: (d) => d.salespersonName || '', sort: (d) => d.salespersonName || '' },
+          { label: 'Total', cls: 'num tabular nowrap', html: (d) => `${D.money(d.totals.grand, d.currency)}${d.balance && d.balance.balance > 0 && d.balance.paid > 0 ? `<div class="cell-sub">${D.money(d.balance.balance, d.currency)} due</div>` : ''}`,
+            text: (d) => d.totals.grand, sort: (d) => Number(d.totals.grand) },
+          { label: 'Currency', exportOnly: true, text: (d) => d.currency },
+          ...(docPayable() ? [{ label: 'Due', exportOnly: true, text: (d) => (d.balance ? d.balance.balance : '') }] : []),
+          { label: 'Stage', html: (d) => `<div class="docs-badges">${D.stageBadge(d)}</div>`, text: (d) => d.stageLabel || d.stage, sort: (d) => d.stageLabel || d.stage },
+          { label: 'Delivery', html: (d) => D.statusBadge(d), text: (d) => d.status || '', sort: (d) => d.status || '' },
+          { label: 'Date', cls: 'nowrap', html: (d) => escapeHtml(D.fmtDate(d.createdAt)), text: (d) => (d.createdAt || '').slice(0, 10), sort: (d) => d.createdAt || '' },
+          { label: '', cls: 'num', html: (d) => D.rowActions(d) },
+        ],
+        rowAttrs: (d) => `class="row-click" data-doc-row="${d.id}"`,
+        load: async (st) => {
+          const f = st.active();
+          const params = new URLSearchParams({ type: state.docType });
+          if (f.stage) params.set('stage', f.stage);
+          if (f.payment) params.set('paymentStatus', f.payment);
+          if (f.delivery) params.set('status', f.delivery);
+          if (f.salesperson) params.set('salespersonId', f.salesperson);
+          if (f.current && !f.stage) params.set('current', '1');
+          if (st.search) params.set('search', st.search);
+          const list = (await api(`/api/documents?${params}`)).documents || [];
+          docState.byId.clear();
+          list.forEach((d) => docState.byId.set(d.id, d));
+          return list;
+        },
+        empty: (st) => {
+          const name = DOC_PAGES[state.docType].title[0].toLowerCase();
+          if (st.search || Object.values(st.active()).some((v) => v && v !== true)) return `No ${name} match.`;
+          if (state.docType === 'credit_note') return 'No credit notes yet. Open an issued tax invoice and use <b>Credit note</b> to make one.';
+          return `No ${name} yet. Use <b>+ New ${NEW_DOC[state.docType]}</b>, or open an enquiry and go to <b>Quotes &amp; invoices</b>.`;
+        },
       });
-      $('docFilterSearch').addEventListener('input', () => {
-        clearTimeout(docState.timer);
-        docState.timer = setTimeout(loadDocuments, 300);
-      });
-      ['docFilterStage', 'docFilterPayment', 'docFilterStatus', 'docFilterSalesperson', 'docFilterCurrent'].forEach((id) => $(id).addEventListener('change', loadDocuments));
-      window.LiscoDocs.bindActions($('documentsTbody'), docState.byId, loadDocuments);
-      $('documentsTbody').addEventListener('click', (ev) => {
+      D.bindActions(docState.list.tbody, docState.byId, reload);
+      docState.list.tbody.addEventListener('click', (ev) => {
         const link = ev.target.closest('[data-open-enquiry]');
         if (link) openEnquiryDrawer(Number(link.dataset.openEnquiry));
       });
-      fillStageFilter();
     }
-    const sp = $('docFilterSalesperson');
-    if (sp.options.length <= 1 && state.salespeople.length) {
-      sp.insertAdjacentHTML('beforeend', state.salespeople.map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`).join(''));
+    // Each document type is its own page: a fresh list when the type changes.
+    if (docState.type !== state.docType) {
+      docState.type = state.docType;
+      docState.list.reset();
     }
-    const params = new URLSearchParams();
-    if (docState.type) params.set('type', docState.type);
-    if ($('docFilterStage').value) params.set('stage', $('docFilterStage').value);
-    if ($('docFilterPayment').value) params.set('paymentStatus', $('docFilterPayment').value);
-    if ($('docFilterStatus').value) params.set('status', $('docFilterStatus').value);
-    if ($('docFilterSalesperson').value) params.set('salespersonId', $('docFilterSalesperson').value);
-    if ($('docFilterCurrent').checked && !$('docFilterStage').value) params.set('current', '1');
-    if ($('docFilterSearch').value.trim()) params.set('search', $('docFilterSearch').value.trim());
-    const [data, summary] = await Promise.all([api(`/api/documents?${params}`), api('/api/documents/summary').catch(() => null)]);
-    if (summary && summary.summary) {
-      document.querySelectorAll('#docTypeChips [data-count]').forEach((c) => {
-        const n = (summary.summary[c.dataset.count] || {}).total || 0;
-        c.textContent = n ? String(n) : '';
-      });
-    }
-    const list = data.documents || [];
-    docState.byId.clear();
-    list.forEach((d) => docState.byId.set(d.id, d));
-    const D = window.LiscoDocs;
-    $('docResultCount').textContent = `${list.length} document${list.length === 1 ? '' : 's'}`;
-    $('documentsTbody').innerHTML = list.length ? list.map((d) => `
-      <tr class="row-click" data-doc-row="${d.id}">
-        <td><b>${escapeHtml(d.number)}</b><div class="cell-sub">${escapeHtml(d.typeLabel)}</div></td>
-        <td>${escapeHtml(d.customer.company || d.customer.name || '')}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div></td>
-        <td><button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button></td>
-        <td>${escapeHtml(d.salespersonName || '')}</td>
-        <td class="num tabular">${D.money(d.totals.grand, d.currency)}${d.balance && d.balance.balance > 0 && d.balance.paid > 0 ? `<div class="cell-sub">${D.money(d.balance.balance, d.currency)} due</div>` : ''}</td>
-        <td><div class="docs-badges">${D.stageBadge(d)}</div></td>
-        <td>${D.statusBadge(d)}</td>
-        <td>${escapeHtml(D.fmtDate(d.createdAt))}</td>
-        <td class="num">${D.rowActions(d)}</td>
-      </tr>`).join('') : '<tr><td colspan="9" class="empty-state">No documents match. Open an enquiry and use <b>Quotes &amp; invoices</b> to make one.</td></tr>';
+    return docState.list.reload();
   }
 
-  // SETTINGS: Company & bank, and Sales documents. One settings record, two forms; each form saves
-  // only the fields it shows.
-  const BILLING_KEYS = ['seller_name', 'seller_gstin', 'seller_state', 'seller_address', 'seller_phone', 'seller_email', 'seller_website',
-    'bank_account_name', 'bank_name', 'bank_branch', 'bank_account_number', 'bank_ifsc', 'upi_id',
-    'quotation_validity_days', 'quotation_terms', 'proforma_validity_days', 'proforma_terms', 'invoice_due_days', 'invoice_terms',
-    'doc_quotation_template', 'doc_proforma_template', 'doc_invoice_template', 'doc_credit_note_template', 'doc_template_language'];
+  // "+ New quotation" (or proforma / tax invoice): every document belongs to a visitor's enquiry,
+  // so pick the enquiry first, then the usual document editor opens for it.
+  function newDocumentFor(type) {
+    const what = NEW_DOC[type];
+    openModal(`New ${what}`, `
+      <p class="modal-lead">Which visitor is this ${what} for? Pick their enquiry.</p>
+      <input type="search" class="form-control pick-search" id="docPickSearch" placeholder="Search enquiry ID, company, contact, mobile" autocomplete="off" aria-label="Search enquiries">
+      <div class="pick-list" id="docPickList"></div>`);
+    const draw = async () => {
+      const input = $('docPickSearch');
+      const box = $('docPickList');
+      if (!input || !box) return;
+      const q = input.value.trim();
+      try {
+        const list = (await api(`/api/enquiries?limit=30${q ? `&search=${encodeURIComponent(q)}` : ''}`)).enquiries || [];
+        if (input.value.trim() !== q) return; // typing moved on
+        box.innerHTML = list.length ? list.map((e) => `
+          <button type="button" class="pick-row" data-pick="${e.id}">
+            <span class="pick-main"><b>${escapeHtml(e.company_name || e.contact_name || '')}</b><span>${escapeHtml(e.contact_name || '')}${e.exhibition_name ? ` &middot; ${escapeHtml(e.exhibition_name)}` : ''}</span></span>
+            <span class="pick-code">${escapeHtml(e.enquiry_code)}</span>
+          </button>`).join('') : '<div class="empty-state">No enquiry matches.</div>';
+      } catch (err) {
+        box.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      }
+    };
+    let timer = null;
+    $('docPickSearch').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 250); });
+    $('docPickList').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-pick]');
+      if (!b) return;
+      closeModal();
+      const reload = () => docState.list && docState.list.reload();
+      window.LiscoDocs.openComposer({
+        type,
+        enquiryId: Number(b.dataset.pick),
+        onDone: (doc) => { reload(); if (doc && doc.id) window.LiscoDocs.openDocument(doc.id, { onChange: reload }); },
+      });
+    });
+    $('docPickSearch').focus();
+    draw();
+  }
 
   async function loadBrandPreview(kind, hasFile) {
     const box = $(kind === 'logo' ? 'brandLogoPreview' : 'brandSignaturePreview');
@@ -1242,38 +1354,60 @@
 
   async function loadBilling() {
     const data = await api('/api/documents/settings');
-    BILLING_KEYS.forEach((k) => { if ($(`bl_${k}`)) $(`bl_${k}`).value = data.settings[k] ?? ''; });
-    $('billingPublicUrl').textContent = data.publicBaseUrl
-      ? `WhatsApp downloads PDFs from ${data.publicBaseUrl}. Inside a chat the visitor started in the last 24 hours, the PDF is sent directly and no template is needed.`
-      : 'PUBLIC_BASE_URL is not set, so template messages cannot carry the PDF. PDFs can still be downloaded, and sent inside a chat the visitor started in the last 24 hours.';
-    document.querySelectorAll('.settings-form [data-el="error"]').forEach((e) => e.classList.add('hidden'));
-    if (state.currentView === 'billing') {
-      window.LiscoSalesAdmin.branchesAndBanks(data.states || []);
-      loadBrandPreview('logo', Boolean(data.settings.seller_logo_file));
-      loadBrandPreview('signature', Boolean(data.settings.seller_signature_file));
-    }
+    if (state.currentView === 'billing') window.LiscoSalesAdmin.branchesAndBanks(data.states || []);
   }
 
-  document.querySelectorAll('.settings-form').forEach((form) => {
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const btn = form.querySelector('button[type="submit"]');
-      const errBox = form.querySelector('[data-el="error"]');
-      btn.disabled = true;
-      errBox.classList.add('hidden');
-      try {
-        const body = {};
-        BILLING_KEYS.forEach((k) => { const f = form.querySelector(`#bl_${k}`); if (f) body[k] = f.value.trim(); });
-        await api('/api/documents/settings', { method: 'PUT', body: JSON.stringify(body) });
-        showToast('Document settings saved');
-        await loadBilling();
-      } catch (err) {
-        errBox.textContent = err.message;
-        errBox.classList.remove('hidden');
-      } finally {
-        btn.disabled = false;
-      }
-    });
+  // Company profile: the company name (admin, stall app, messages) and the head office, which is the
+  // default branch printed on documents. One Save writes both.
+  const cp = { branch: null };
+  const CP_FIELDS = { legalName: 'cpLegal', gstin: 'cpGstin', state: 'cpState', address: 'cpAddress', phone: 'cpPhone', email: 'cpEmail', website: 'cpWebsite' };
+
+  async function loadCompanyProfile() {
+    const form = $('companyProfileForm');
+    form.querySelector('[data-el="error"]').classList.add('hidden');
+    const [docSettings, { branches }, status] = await Promise.all([api('/api/documents/settings'), api('/api/sales-setup/branches'), channelStatus()]);
+    cp.branch = branches.find((b) => b.isDefault) || branches[0] || null;
+    $('cpName').value = status.companyName || '';
+    Object.entries(CP_FIELDS).forEach(([k, id]) => { $(id).value = (cp.branch && cp.branch[k]) || ''; });
+    if (!cp.branch) $('cpLegal').value = status.companyName || '';
+    $('cpStates').innerHTML = (docSettings.states || []).map((st) => `<option value="${escapeHtml(st)}">`).join('');
+    loadBrandPreview('logo', Boolean(docSettings.settings.seller_logo_file));
+    loadBrandPreview('signature', Boolean(docSettings.settings.seller_signature_file));
+    window.LiscoSaveState?.reset(form);
+  }
+
+  $('cpDiscardBtn').addEventListener('click', () => loadCompanyProfile().catch((err) => showToast(err.message, true)));
+
+  $('companyProfileForm').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    const errBox = form.querySelector('[data-el="error"]');
+    const btn = $('cpSaveBtn');
+    errBox.classList.add('hidden');
+    const companyName = $('cpName').value.trim();
+    if (!companyName || !$('cpLegal').value.trim()) {
+      errBox.textContent = 'Company name and legal name are needed.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    btn.disabled = true;
+    try {
+      const body = Object.fromEntries(Object.entries(CP_FIELDS).map(([k, id]) => [k, $(id).value.trim()]));
+      body.gstin = body.gstin.toUpperCase();
+      if (cp.branch) await api(`/api/sales-setup/branches/${cp.branch.id}`, { method: 'PUT', body: JSON.stringify(body) });
+      else await api('/api/sales-setup/branches', { method: 'POST', body: JSON.stringify({ ...body, name: 'Head office' }) });
+      const st = await api('/api/channels/settings', { method: 'PUT', body: JSON.stringify({ companyName }) });
+      state.companyName = st.companyName || companyName;
+      $('companyBrandLabel').textContent = state.companyName;
+      renderAccountChrome();
+      showToast('Company profile saved');
+      await loadCompanyProfile();
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.querySelectorAll('[data-brand-upload]').forEach((input) => {
@@ -1698,7 +1832,7 @@
               </div>
             </div>`).join('') : '<div class="cell-empty">No products on this enquiry yet. Add one below.</div>'}
         </div>
-        <div class="prod-add-row">
+        <div class="prod-add-row" data-save-ignore>
           <select id="prodAddSelect" class="form-control" aria-label="Product to add">${options || '<option value="">No more products in the catalog</option>'}</select>
           <input type="number" id="prodAddQty" class="form-control" min="1" max="100000" step="1" value="1" aria-label="Quantity to add" />
           <button type="button" class="btn btn-secondary btn-sm" id="prodAddBtn">Add</button>
@@ -1729,12 +1863,16 @@
       quantity: Number(p.quantity),
       requirement_notes: p.requirement_notes || '',
     }));
+    // The form is drawn again after every add / remove, so it says itself whether the lines differ.
+    const linesKey = () => JSON.stringify(lines.map((l) => [l.product_id, Number(l.quantity), l.requirement_notes || '']));
+    const startKey = linesKey();
 
     const render = () => {
       section.innerHTML = `
         <div class="section-head"><span>Edit products</span></div>
         ${productLineEditorHtml(lines)}`;
       $('prodLinesTotal').innerHTML = productLinesTotalText(lines);
+      window.LiscoSaveState?.ready($('prodLinesForm'), linesKey() !== startKey);
 
       $('prodLinesList').addEventListener('input', (ev) => {
         const qty = ev.target.closest('.prod-line-qty');
@@ -1899,11 +2037,11 @@
         <div class="grid-2" style="margin-bottom:14px;">
           <div>
             <div class="form-label">Lead Status</div>
-            <div style="display:flex; gap:8px;">
+            <div style="display:flex; gap:8px;" data-save-root>
               <select id="detailStatusSelect" class="form-control">
                 ${['new', 'contacted', 'qualified', 'closed'].map((s) => `<option value="${s}" ${e.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
               </select>
-              <button type="button" class="btn btn-primary btn-sm" id="saveEnqStatusBtn">Save</button>
+              <button type="button" class="btn btn-primary btn-sm" id="saveEnqStatusBtn" data-save-btn>Save</button>
             </div>
           </div>
           <div style="font-size:12.5px; color:var(--text-secondary);">
@@ -2487,7 +2625,7 @@
               <div class="welcome-switch-body">
                 <label class="form-label" for="exWelcome">Message</label>
                 <select id="exWelcome" class="form-control">${welcomeOptionsHtml(ex?.welcome_template_id)}</select>
-                <p class="field-hint">Manage them under Conversations → WhatsApp templates.</p>
+                <p class="field-hint">Manage them under Templates → WhatsApp.</p>
               </div>
               <p class="welcome-switch-offnote">Off: visitors from this exhibition won't get a WhatsApp welcome.</p>
             </div>
@@ -2502,7 +2640,7 @@
               <div class="welcome-switch-body">
                 <label class="form-label" for="exEmailWelcome">Email</label>
                 <select id="exEmailWelcome" class="form-control">${emailOptionsHtml(ex?.email_template_id)}</select>
-                <p class="field-hint">Manage them under Conversations → Email templates.</p>
+                <p class="field-hint">Manage them under Templates → Email.</p>
               </div>
               <p class="welcome-switch-offnote">Off: visitors from this exhibition won't get a welcome email.</p>
             </div>
@@ -2572,7 +2710,8 @@
     });
   });
 
-  $('adminProdSearch').addEventListener('input', renderProductsTable);
+  const prodLists = { products: null, categories: null };
+  const priceOf = (p) => Number(p.unit_price || 0);
 
   async function loadProductsAndCategories() {
     await preloadLookups();
@@ -2581,39 +2720,54 @@
   }
 
   function renderProductsTable() {
-    const q = $('adminProdSearch').value.trim().toLowerCase();
-    const list = state.products.filter((p) => !q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q));
-
-    $('productsTableBody').innerHTML = list
-      .map((p) => `
-        <tr class="row-open" data-row-id="${p.id}" tabindex="0" aria-label="Open product ${escapeHtml(p.name)}">
-          <td><img src="${safeImgUrl(p.image_url)}" alt="" style="width:52px; height:38px; object-fit:cover; border-radius:4px; border:1px solid var(--border-subtle);" /></td>
-          <td><strong style="color:var(--text-primary);">${escapeHtml(p.name)}</strong><div class="tabular" style="font-size:12px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)}</div></td>
-          <td><span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span></td>
-          <td class="tabular">₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</td>
-          <td><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span></td>
-          <td>
-            <div style="display:flex; gap:6px;">
+    if (!prodLists.products) {
+      prodLists.products = window.LiscoList.create($('productsList'), {
+        searchId: 'adminProdSearch',
+        tbodyId: 'productsTableBody',
+        searchPlaceholder: 'Search products or SKU',
+        filters: [
+          { key: 'category', label: 'Category', type: 'select', options: () => [['', 'All categories'], ['none', 'Uncategorized'], ...state.categories.map((c) => [String(c.id), c.name])] },
+          { key: 'status', label: 'Status', type: 'select', default: '', options: [['', 'Active and archived'], ['active', 'Active only'], ['archived', 'Archived only']] },
+        ],
+        exportName: 'products',
+        actions: [
+          { label: 'Import CSV', icon: 'upload', id: 'importProductsBtn', onClick: () => window.LiscoSalesAdmin.importWizard('products', loadProductsAndCategories) },
+          { label: '+ Add product', primary: true, id: 'openNewProductBtn', onClick: () => openProductModal(null) },
+        ],
+        columns: [
+          { label: 'Product', html: (p) => `<div class="fl-name"><img class="fl-thumb" src="${safeImgUrl(p.image_url)}" alt="" /><div><strong>${escapeHtml(p.name)}</strong><div class="cell-sub tabular">SKU: ${escapeHtml(p.sku)}</div></div></div>`,
+            text: (p) => p.name, sort: (p) => p.name },
+          { label: 'SKU', exportOnly: true, text: (p) => p.sku || '' },
+          { label: 'Category', html: (p) => `<span class="badge badge-gray">${escapeHtml(p.category_name || 'Uncategorized')}</span>`, text: (p) => p.category_name || '', sort: (p) => p.category_name || '' },
+          { label: 'HSN', cls: 'tabular', html: (p) => escapeHtml(p.hsn_code) || '<span class="cell-sub">&mdash;</span>', text: (p) => p.hsn_code || '', sort: (p) => p.hsn_code || '' },
+          { label: 'GST', cls: 'num tabular', html: (p) => (p.gst_rate === null || p.gst_rate === undefined || p.gst_rate === '' ? '<span class="cell-sub">&mdash;</span>' : `${Number(p.gst_rate)}%`),
+            text: (p) => p.gst_rate ?? '', sort: (p) => (p.gst_rate === null || p.gst_rate === undefined || p.gst_rate === '' ? '' : Number(p.gst_rate)) },
+          { label: 'Price / Unit', cls: 'num tabular', html: (p) => `₹${priceOf(p).toLocaleString('en-IN')} / ${escapeHtml(p.unit_label || 'Unit')}`, text: priceOf, sort: priceOf },
+          { label: 'Unit', exportOnly: true, text: (p) => p.unit_label || 'Unit' },
+          { label: 'Status', html: (p) => `<span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span>`, text: (p) => (p.is_active ? 'Active' : 'Archived'), sort: (p) => (p.is_active ? 0 : 1) },
+          { label: '', cls: 'num', html: (p) => `<div class="row-actions">
               <button type="button" class="btn btn-secondary btn-sm edit-prod-btn" data-id="${p.id}">Edit</button>
               ${p.is_active ? `<button type="button" class="btn btn-outline btn-sm del-prod-btn" data-id="${p.id}">Remove</button>` : ''}
-            </div>
-          </td>
-        </tr>
-      `)
-      .join('') || '<tr><td colspan="6" class="empty-state">No products found.</td></tr>';
-
-    wireRowClicks($('productsTableBody'), openProductDrawer);
-    document.querySelectorAll('.edit-prod-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const prod = state.products.find((x) => x.id === Number(b.dataset.id));
-        if (prod) openProductModal(prod);
+            </div>` },
+        ],
+        rowAttrs: (p) => `class="row-open" data-row-id="${p.id}" tabindex="0" aria-label="Open product ${escapeHtml(p.name)}"`,
+        load: (st) => {
+          const q = st.search.toLowerCase();
+          const f = st.active();
+          return state.products.filter((p) => (!q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
+            && (!f.category || (f.category === 'none' ? !p.category_id : String(p.category_id) === f.category))
+            && (!f.status || (f.status === 'active') === Boolean(p.is_active)));
+        },
+        empty: (st) => (st.search || Object.values(st.active()).some(Boolean) ? 'No products match.' : 'No products yet. Use <b>+ Add product</b> or <b>Import CSV</b>.'),
+        onRender: (tbody) => wireRowClicks(tbody, openProductDrawer),
       });
-    });
-
-    document.querySelectorAll('.del-prod-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const prod = state.products.find((x) => x.id === Number(b.dataset.id));
+      const tbody = prodLists.products.tbody;
+      tbody.addEventListener('click', (e) => {
+        const edit = e.target.closest('.edit-prod-btn');
+        const del = e.target.closest('.del-prod-btn');
+        const prod = (edit || del) && state.products.find((x) => x.id === Number((edit || del).dataset.id));
         if (!prod) return;
+        if (edit) { openProductModal(prod); return; }
         confirmAction(
           'Remove Product',
           `Remove "${prod.name}" from the catalog? (Products linked to existing enquiries will be archived while preserving snapshots.)`,
@@ -2625,11 +2779,9 @@
           }
         );
       });
-    });
+    }
+    prodLists.products.reload();
   }
-
-  $('openNewProductBtn').addEventListener('click', () => openProductModal(null));
-  $('importProductsBtn').addEventListener('click', () => window.LiscoSalesAdmin.importWizard('products', loadProductsAndCategories));
 
   async function openProductDrawer(id) {
     window.LiscoPanels.opening('product', id);
@@ -2781,31 +2933,33 @@
   }
 
   function renderCategoriesTable() {
-    $('categoriesTableBody').innerHTML = state.categories
-      .map((c) => `
-        <tr>
-          <td><strong style="color:var(--text-primary);">${escapeHtml(c.name)}</strong></td>
-          <td>${escapeHtml(c.description || '-')}</td>
-          <td class="tabular">${Number(c.product_count || 0)}</td>
-          <td>
-            <button type="button" class="btn btn-secondary btn-sm edit-cat-btn" data-id="${c.id}">Edit</button>
-            <button type="button" class="btn btn-outline btn-sm del-cat-btn" data-id="${c.id}">Delete</button>
-          </td>
-        </tr>
-      `)
-      .join('');
-
-    document.querySelectorAll('.edit-cat-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const c = state.categories.find((x) => x.id === Number(b.dataset.id));
-        if (c) openCategoryModal(c);
+    if (!prodLists.categories) {
+      prodLists.categories = window.LiscoList.create($('categoriesList'), {
+        tbodyId: 'categoriesTableBody',
+        searchPlaceholder: 'Search categories',
+        exportName: 'product-categories',
+        actions: [{ label: '+ Add category', primary: true, id: 'openNewCategoryBtn', onClick: () => openCategoryModal(null) }],
+        columns: [
+          { label: 'Category', html: (c) => `<strong>${escapeHtml(c.name)}</strong>`, text: (c) => c.name, sort: (c) => c.name },
+          { label: 'Description', html: (c) => escapeHtml(c.description || '') || '<span class="cell-sub">&mdash;</span>', text: (c) => c.description || '', sort: (c) => c.description || '' },
+          { label: 'Products', cls: 'num tabular', html: (c) => String(Number(c.product_count || 0)), text: (c) => Number(c.product_count || 0), sort: (c) => Number(c.product_count || 0) },
+          { label: '', cls: 'num', html: (c) => `<div class="row-actions">
+              <button type="button" class="btn btn-secondary btn-sm edit-cat-btn" data-id="${c.id}">Edit</button>
+              <button type="button" class="btn btn-outline btn-sm del-cat-btn" data-id="${c.id}">Delete</button>
+            </div>` },
+        ],
+        load: (st) => {
+          const q = st.search.toLowerCase();
+          return state.categories.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.description || '').toLowerCase().includes(q));
+        },
+        empty: (st) => (st.search ? 'No categories match.' : 'No categories yet. Group products so salespeople find them quickly at the stall.'),
       });
-    });
-
-    document.querySelectorAll('.del-cat-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const c = state.categories.find((x) => x.id === Number(b.dataset.id));
+      prodLists.categories.tbody.addEventListener('click', (e) => {
+        const edit = e.target.closest('.edit-cat-btn');
+        const del = e.target.closest('.del-cat-btn');
+        const c = (edit || del) && state.categories.find((x) => x.id === Number((edit || del).dataset.id));
         if (!c) return;
+        if (edit) { openCategoryModal(c); return; }
         confirmAction(
           'Delete Category',
           `Delete category "${c.name}"? Products in this category will become uncategorized.`,
@@ -2817,10 +2971,9 @@
           }
         );
       });
-    });
+    }
+    prodLists.categories.reload();
   }
-
-  $('openNewCategoryBtn').addEventListener('click', () => openCategoryModal(null));
 
   function openCategoryModal(cat) {
     const isEdit = !!cat;
@@ -3059,7 +3212,6 @@
     $('emailPollBtn').disabled = !em.canReceive;
     if (!$('emailTestTo').value && state.user) $('emailTestTo').value = state.user.email || '';
 
-    $('setCompanyName').value = st.companyName || '';
     $('navChannelDot').classList.toggle('hidden', Boolean(wa.configured && em.canSend));
   }
 
@@ -3092,23 +3244,13 @@
     showToast(res.imported ? `${res.imported} new email${res.imported === 1 ? '' : 's'}` : 'No new emails');
     await loadIntegrations();
   }));
-  $('channelSettingsForm').addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    withBusy($('channelSaveBtn'), 'Saving…', async () => {
-      const st = await api('/api/channels/settings', {
-        method: 'PUT',
-        body: JSON.stringify({
-          companyName: $('setCompanyName').value.trim(),
-        }),
-      });
-      $('companyBrandLabel').textContent = st.companyName || $('companyBrandLabel').textContent;
-      showToast('Saved');
-    });
-  });
-
   // Saved replies and labels
   async function loadCannedAndLabels() {
     const [c, l] = await Promise.all([api('/api/inbox/canned'), api('/api/inbox/labels')]);
+    const nc = (c.canned || []).length;
+    const nl = (l.labels || []).length;
+    $('cannedCount').textContent = `${nc} saved repl${nc === 1 ? 'y' : 'ies'}`;
+    $('labelCount').textContent = `${nl} label${nl === 1 ? '' : 's'}`;
     $('cannedTableBody').innerHTML = (c.canned || []).map((r) => `
       <tr>
         <td><code>/${escapeHtml(r.shortCode)}</code></td>
@@ -3213,6 +3355,8 @@
   state.emailTemplates = [];
   state.emailFields = {};
 
+  const tplIcon = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
+
   async function loadEmailTemplates() {
     try {
       const res = await api('/api/channels/email-templates');
@@ -3229,17 +3373,19 @@
   function renderEmailTemplates() {
     const body = $('etTableBody');
     body.innerHTML = state.emailTemplates.map((t) => `
-      <tr>
-        <td><strong>${escapeHtml(t.label)}</strong>${t.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}</td>
+      <tr data-id="${t.id}" class="sa-click-row" title="Open the email">
+        <td><span class="sa-name-cell"><strong>${escapeHtml(t.label)}</strong>${t.isDefault ? '<span class="badge badge-blue">Default</span>' : `<button type="button" class="sa-default-btn et-default" data-id="${t.id}" title="Use for every exhibition that has not chosen another">Set as default</button>`}</span></td>
         <td><span class="clamp-2">${escapeHtml(t.subject)}</span></td>
         <td class="tabular">${t.isDefault ? 'All other exhibitions' : `${t.exhibitionCount} exhibition${t.exhibitionCount === 1 ? '' : 's'}`}</td>
-        <td><div style="display:flex; gap:6px; justify-content:flex-end;">
-          ${t.isDefault ? '' : `<button type="button" class="btn btn-ghost btn-sm et-default" data-id="${t.id}">Make default</button>`}
-          <button type="button" class="btn btn-secondary btn-sm et-edit" data-id="${t.id}">Edit</button>
-          <button type="button" class="btn btn-outline btn-sm et-del" data-id="${t.id}">Remove</button>
-        </div></td>
-      </tr>`).join('') || '<tr><td colspan="4" class="empty-state">No welcome emails yet. Click "Add welcome email".</td></tr>';
+        <td class="num"><span class="sa-icon-actions">
+          <button type="button" class="sa-icon-btn et-edit" data-id="${t.id}" title="Edit" aria-label="Edit ${escapeHtml(t.label)}">${tplIcon('edit')}</button>
+          <button type="button" class="sa-icon-btn is-danger et-del" data-id="${t.id}" title="Delete" aria-label="Delete ${escapeHtml(t.label)}">${tplIcon('trash')}</button>
+        </span></td>
+      </tr>`).join('') || '<tr><td colspan="4" class="empty-state">No welcome emails yet. Click "+ Add welcome email".</td></tr>';
     const find = (id) => state.emailTemplates.find((x) => x.id === Number(id));
+    body.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', (e) => {
+      if (!e.target.closest('button')) openEmailTemplateModal(find(tr.dataset.id));
+    }));
     body.querySelectorAll('.et-edit').forEach((b) => b.addEventListener('click', () => openEmailTemplateModal(find(b.dataset.id))));
     body.querySelectorAll('.et-default').forEach((b) => b.addEventListener('click', async () => {
       try {
@@ -3254,45 +3400,61 @@
     body.querySelectorAll('.et-del').forEach((b) => b.addEventListener('click', () => {
       const t = find(b.dataset.id);
       const note = t.exhibitionCount ? ` ${t.exhibitionCount} exhibition(s) using it will use the default instead.` : '';
-      confirmAction('Remove welcome email?', `"${t.label}" is removed.${note}`, 'Remove', async () => {
+      confirmAction(`Delete "${t.label}"?`, `This can't be undone.${note}`, 'Delete', async () => {
         const res = await api(`/api/channels/email-templates/${t.id}`, { method: 'DELETE' });
         state.emailTemplates = res.templates || [];
         renderEmailTemplates();
-        showToast('Welcome email removed');
+        showToast('Welcome email deleted');
       });
     }));
   }
 
   function openEmailTemplateModal(t) {
-    const fieldButtons = Object.entries(state.emailFields).map(([k, v]) => `<button type="button" class="btn btn-ghost btn-sm et-insert" data-field="${k}">+ ${escapeHtml(v)}</button>`).join('');
+    const fieldButtons = Object.entries(state.emailFields).map(([k, v]) => `<button type="button" class="tpl-field et-insert" data-field="${k}">${escapeHtml(v)}</button>`).join('');
     openModal(t ? `Edit welcome email: ${t.label}` : 'Add welcome email', `
-      <form id="etForm">
-        <div class="form-group">
-          <label class="form-label" for="etLabel">Name in LISCO <span class="req">*</span></label>
-          <input type="text" id="etLabel" class="form-control" maxlength="120" required value="${escapeHtml(t?.label || '')}" placeholder="e.g. Pharma expo welcome" />
+      <form id="etForm" class="tpl-split">
+        <div class="tpl-split-form">
+          <section class="tpl-sec">
+            <h4 class="tpl-sec-title">Details</h4>
+            <div class="form-group">
+              <label class="form-label" for="etLabel">Name in LISCO <span class="req">*</span></label>
+              <input type="text" id="etLabel" class="form-control" maxlength="120" required value="${escapeHtml(t?.label || '')}" placeholder="e.g. Pharma expo welcome" />
+            </div>
+            ${tplDefaultCheck('etDefault', t?.isDefault, 'welcome email')}
+          </section>
+          <section class="tpl-sec">
+            <h4 class="tpl-sec-title">Email</h4>
+            <div class="form-group">
+              <label class="form-label" for="etSubject">Subject <span class="req">*</span></label>
+              <input type="text" id="etSubject" class="form-control" maxlength="300" required value="${escapeHtml(t?.subject || 'Thank you for visiting {{company_name}} at {{exhibition_name}}')}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="etBody">Email text <span class="req">*</span></label>
+              <textarea id="etBody" class="form-control tpl-textarea" rows="12" maxlength="8000" required>${escapeHtml(t?.body || 'Dear {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}. {{salesperson_name}} will contact you shortly about {{products}}.\n\nYour enquiry number is {{enquiry_code}}.\n\nRegards,\n{{company_name}}')}</textarea>
+            </div>
+            <div class="tpl-fields"><span class="tpl-fields-label">Insert a field</span>${fieldButtons}</div>
+            <p class="field-hint">The field goes where the cursor is, in the subject or the text. Each visitor gets their own details.</p>
+          </section>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="etSubject">Subject <span class="req">*</span></label>
-          <input type="text" id="etSubject" class="form-control" maxlength="300" required value="${escapeHtml(t?.subject || 'Thank you for visiting {{company_name}} at {{exhibition_name}}')}" />
+        <div class="tpl-split-preview">
+          <div class="tpl-preview-head"><span class="tpl-preview-label">Preview</span><span class="tpl-preview-note">Sample visitor: ${escapeHtml(WT_SAMPLE.customer_name)}</span></div>
+          <div class="tpl-preview-stage"><div id="etPreview" class="email-preview"></div></div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="etBody">Email text <span class="req">*</span></label>
-          <textarea id="etBody" class="form-control" rows="9" maxlength="8000" required>${escapeHtml(t?.body || 'Dear {{customer_name}},\n\nThank you for visiting {{company_name}} at {{exhibition_name}}. {{salesperson_name}} will contact you shortly about {{products}}.\n\nYour enquiry number is {{enquiry_code}}.\n\nRegards,\n{{company_name}}')}</textarea>
-          <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;">${fieldButtons}</div>
-          <p class="field-hint">Click a field to insert it where the cursor is. Each visitor gets their own details.</p>
+        <div class="tpl-split-foot">
+          <span class="form-actions-status" data-save-status aria-live="polite"></span>
+          <button type="button" class="btn btn-secondary" data-modal-cancel data-guard-close>Cancel</button>
+          <button type="submit" id="etSaveBtn" class="btn btn-primary">${t ? 'Save' : 'Add welcome email'}</button>
         </div>
-        <div class="form-label">Preview</div>
-        <div id="etPreview" class="email-preview"></div>
-        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:12px 0 16px;">
-          <input type="checkbox" id="etDefault" ${t?.isDefault ? 'checked disabled' : ''} style="accent-color:#B3261E;" />
-          <span>Default: used for every exhibition that has not chosen another</span>
-        </label>
-        <button type="submit" id="etSaveBtn" class="btn btn-primary btn-block">${t ? 'Save' : 'Add welcome email'}</button>
-      </form>`);
+      </form>`, { size: 'editor' });
     let lastFocus = $('etBody');
-    const fill = (v) => v.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, f) => WT_SAMPLE[f] || m);
+    const fill = (v) => v.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, f) => wtSample(f) || m);
     const preview = () => {
-      $('etPreview').innerHTML = `<div class="email-preview-subject">${escapeHtml(fill($('etSubject').value))}</div><div class="email-preview-body">${escapeHtml(fill($('etBody').value))}</div>`;
+      const subject = fill($('etSubject').value).trim();
+      const body = fill($('etBody').value).trim();
+      $('etPreview').innerHTML = `
+        <div class="email-preview-subject${subject ? '' : ' is-empty'}">${escapeHtml(subject || '(No subject)')}</div>
+        <div class="email-preview-from">${tplAvatar()}<div><b>${escapeHtml(state.companyName || WT_SAMPLE.company_name)}</b><span>to ${escapeHtml(WT_SAMPLE.customer_name)}</span></div></div>
+        <div class="email-preview-body${body ? '' : ' is-empty'}">${escapeHtml(body || 'Type the email text to see it here.')}</div>`;
     };
     ['etSubject', 'etBody'].forEach((id) => {
       $(id).addEventListener('input', preview);
@@ -3397,20 +3559,21 @@
     body.innerHTML = state.welcomeTemplates.map((w) => {
       const t = metaTemplateFor(w);
       return `
-        <tr>
-          <td><strong>${escapeHtml(w.label)}</strong>${w.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}</td>
+        <tr data-id="${w.id}" class="sa-click-row" title="Open the message">
+          <td><span class="sa-name-cell"><strong>${escapeHtml(w.label)}</strong>${w.isDefault ? '<span class="badge badge-blue">Default</span>' : `<button type="button" class="sa-default-btn wt-default-btn" data-id="${w.id}" title="Use for every exhibition that has not chosen another">Set as default</button>`}</span></td>
           <td><code>${escapeHtml(w.templateName)}</code><div class="cell-empty">${escapeHtml(w.language)}</div></td>
           <td>${metaStatusBadge(t)}</td>
           <td class="tabular">${w.isDefault ? 'All other exhibitions' : `${w.exhibitionCount} exhibition${w.exhibitionCount === 1 ? '' : 's'}`}</td>
-          <td>
-            <div style="display:flex; gap:6px; justify-content:flex-end;">
-              ${w.isDefault ? '' : `<button type="button" class="btn btn-ghost btn-sm wt-default-btn" data-id="${w.id}">Make default</button>`}
-              <button type="button" class="btn btn-secondary btn-sm wt-edit-btn" data-id="${w.id}">Edit</button>
-              <button type="button" class="btn btn-outline btn-sm wt-del-btn" data-id="${w.id}">Remove</button>
-            </div>
-          </td>
+          <td class="num"><span class="sa-icon-actions">
+            <button type="button" class="sa-icon-btn wt-edit-btn" data-id="${w.id}" title="Edit" aria-label="Edit ${escapeHtml(w.label)}">${tplIcon('edit')}</button>
+            <button type="button" class="sa-icon-btn is-danger wt-del-btn" data-id="${w.id}" title="Delete" aria-label="Delete ${escapeHtml(w.label)}">${tplIcon('trash')}</button>
+          </span></td>
         </tr>`;
-    }).join('') || '<tr><td colspan="5" class="empty-state">No welcome messages yet. Click "Add welcome message".</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="empty-state">No welcome messages yet. Click "+ Add welcome message".</td></tr>';
+    body.querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', (e) => {
+      const w = state.welcomeTemplates.find((x) => x.id === Number(tr.dataset.id));
+      if (w && !e.target.closest('button')) openWelcomeTemplateModal(w);
+    }));
 
     body.querySelectorAll('.wt-edit-btn').forEach((b) => b.addEventListener('click', () => {
       const w = state.welcomeTemplates.find((x) => x.id === Number(b.dataset.id));
@@ -3430,12 +3593,12 @@
       const w = state.welcomeTemplates.find((x) => x.id === Number(b.dataset.id));
       if (!w) return;
       const note = w.exhibitionCount ? ` ${w.exhibitionCount} exhibition(s) using it will use the default instead.` : '';
-      confirmAction('Remove welcome message?', `"${w.label}" is removed from LISCO. The template stays at Meta.${note}`, 'Remove', async () => {
+      confirmAction(`Delete "${w.label}"?`, `It is removed from LISCO; the template stays at Meta.${note}`, 'Delete', async () => {
         try {
           const res = await api(`/api/welcome-templates/${w.id}`, { method: 'DELETE' });
           state.welcomeTemplates = res.templates || [];
           renderWelcomeTemplates();
-          showToast('Welcome message removed');
+          showToast('Welcome message deleted');
         } catch (err) {
           showToast(err.message, true);
         }
@@ -3447,81 +3610,111 @@
     return Object.entries(state.wtMeta.fields).map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('');
   }
 
+  // The 'Default' choice in the WhatsApp and Email editors.
+  function tplDefaultCheck(id, isDefault, what) {
+    return `<label class="tpl-check">
+      <input type="checkbox" id="${id}" ${isDefault ? 'checked disabled' : ''} />
+      <span><b>${isDefault ? `This is the default ${what}` : `Make this the default ${what}`}</b><small>Used for every exhibition that has not chosen another one.</small></span>
+    </label>`;
+  }
+  // The company's logo (or its initials) in the previews.
+  function tplAvatar() {
+    const name = state.companyName || WT_SAMPLE.company_name;
+    return `<span class="tpl-avatar">${state.logoUrl ? `<img src="${state.logoUrl}" alt="">` : escapeHtml(initials(name))}</span>`;
+  }
+
   // Sample values for the WhatsApp-style preview.
   const WT_SAMPLE = {
     customer_name: 'Ravi Kumar', company_name: 'Your company', visitor_company: 'Kumar Engineering',
     exhibition_name: 'IND-TECH Expo 2026', salesperson_name: 'Rahul Sharma', enquiry_code: 'ENQ-2026-0001', products: 'Hydraulic pumps',
   };
+  // The preview shows your real company name; the visitor's details are samples.
+  const wtSample = (f) => (f === 'company_name' && state.companyName) || WT_SAMPLE[f];
 
   function openWelcomeTemplateModal(entry) {
     const isEdit = !!entry;
     const canWrite = state.wtMeta.metaEnabled && !isEdit;
     const order = { approved: 0, pending: 1 };
     const templates = [...state.waTemplates].sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2));
-    const fieldButtons = Object.entries(state.wtMeta.fields).map(([k, v]) => `<button type="button" class="btn btn-ghost btn-sm wt-insert" data-field="${k}">+ ${escapeHtml(v)}</button>`).join('');
+    const fieldButtons = Object.entries(state.wtMeta.fields).map(([k, v]) => `<button type="button" class="tpl-field wt-insert" data-field="${k}">${escapeHtml(v)}</button>`).join('');
 
     openModal(isEdit ? `Edit welcome message: ${entry.label}` : 'Add welcome message', `
-      <form id="wtForm">
-        <div class="form-group">
-          <label class="form-label" for="wtLabel">Name in LISCO <span class="req">*</span></label>
-          <input type="text" id="wtLabel" class="form-control" maxlength="120" required value="${escapeHtml(entry?.label || '')}" placeholder="e.g. Pharma expo welcome" />
-        </div>
-        ${canWrite ? `
-        <div class="chip-row" style="margin-bottom:14px;">
-          <button type="button" class="filter-chip active" data-wtmode="existing">Use a template from Meta</button>
-          <button type="button" class="filter-chip" data-wtmode="new">Write a new one</button>
-        </div>` : ''}
-        <div id="wtExisting">
-          <div class="form-group">
-            <label class="form-label" for="wtTemplate">Meta template <span class="req">*</span></label>
-            <select id="wtTemplate" class="form-control">
-              ${templates.length ? '<option value="">Choose a template</option>' + templates.map((t) => {
-                const st = String(t.status || '').toLowerCase();
-                return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
-              }).join('') : '<option value="">No templates yet: click "Refresh from Meta"</option>'}
-            </select>
-            ${state.wtMeta.metaEnabled ? '' : '<p class="field-hint">Templates are created at Meta (WhatsApp Manager → Message templates). After creating one, click "Refresh from Meta". To write them here instead, set WHATSAPP_WABA_ID in .env.</p>'}
-          </div>
-          <div id="wtPreview" class="template-preview hidden"></div>
-          <div id="wtParamsWrap" class="hidden">
-            <div class="form-label">Fill the placeholders with</div>
-            <div id="wtParamsList" class="params-list"></div>
-          </div>
-        </div>
-        ${canWrite ? `
-        <div id="wtNew" class="hidden">
-          <div class="form-group">
-            <label class="form-label" for="wtBody">Message <span class="req">*</span></label>
-            <textarea id="wtBody" class="form-control" rows="6" maxlength="1024" placeholder="Hello {{customer_name}}, thank you for visiting {{company_name}} at {{exhibition_name}}. Our team will contact you shortly."></textarea>
-            <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:6px;">${fieldButtons}</div>
-            <p class="field-hint">Placeholders are filled with each visitor's details. Meta does not accept a message that starts or ends with a placeholder.</p>
-          </div>
-          <div class="grid-2">
+      <form id="wtForm" class="tpl-split">
+        <div class="tpl-split-form">
+          <section class="tpl-sec">
+            <h4 class="tpl-sec-title">Details</h4>
             <div class="form-group">
-              <label class="form-label" for="wtCategory">Category</label>
-              <select id="wtCategory" class="form-control">
-                <option value="UTILITY">Utility (confirms their visit)</option>
-                <option value="MARKETING">Marketing (offers, promotions)</option>
-              </select>
+              <label class="form-label" for="wtLabel">Name in LISCO <span class="req">*</span></label>
+              <input type="text" id="wtLabel" class="form-control" maxlength="120" required value="${escapeHtml(entry?.label || '')}" placeholder="e.g. Pharma expo welcome" />
             </div>
-            <div class="form-group">
-              <label class="form-label" for="wtLanguage">Language</label>
-              <select id="wtLanguage" class="form-control">
-                <option value="en">English</option><option value="en_US">English (US)</option><option value="hi">Hindi</option><option value="gu">Gujarati</option><option value="mr">Marathi</option>
-              </select>
+            ${tplDefaultCheck('wtDefault', entry?.isDefault, 'welcome message')}
+          </section>
+          <section class="tpl-sec">
+            <h4 class="tpl-sec-title">Message</h4>
+            ${canWrite ? `
+            <div class="tpl-seg" role="group" aria-label="Message source">
+              <button type="button" class="filter-chip active" data-wtmode="existing" data-save-track>Use a template from Meta</button>
+              <button type="button" class="filter-chip" data-wtmode="new" data-save-track>Write a new one</button>
+            </div>` : ''}
+            <div id="wtExisting">
+              <div class="form-group">
+                <label class="form-label" for="wtTemplate">Meta template <span class="req">*</span></label>
+                <select id="wtTemplate" class="form-control">
+                  ${templates.length ? '<option value="">Choose a template</option>' + templates.map((t) => {
+                    const st = String(t.status || '').toLowerCase();
+                    return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
+                  }).join('') : '<option value="">No templates yet: click "Refresh from Meta"</option>'}
+                </select>
+                ${state.wtMeta.metaEnabled ? '' : '<p class="field-hint">Templates are made at Meta (WhatsApp Manager → Message templates). After making one, click "Refresh from Meta" on this page.</p>'}
+              </div>
+              <div id="wtParamsWrap" class="hidden">
+                <div class="form-label">Fill the placeholders with</div>
+                <div id="wtParamsList" class="params-list"></div>
+              </div>
+            </div>
+            ${canWrite ? `
+            <div id="wtNew" class="hidden">
+              <div class="form-group">
+                <label class="form-label" for="wtBody">Message <span class="req">*</span></label>
+                <textarea id="wtBody" class="form-control tpl-textarea" rows="7" maxlength="1024" placeholder="Hello {{customer_name}}, thank you for visiting {{company_name}} at {{exhibition_name}}. Our team will contact you shortly."></textarea>
+              </div>
+              <div class="tpl-fields"><span class="tpl-fields-label">Insert a field</span>${fieldButtons}</div>
+              <p class="field-hint">Each visitor gets their own details. Meta does not accept a message that starts or ends with a field.</p>
+              <div class="grid-2 tpl-grid">
+                <div class="form-group">
+                  <label class="form-label" for="wtCategory">Category</label>
+                  <select id="wtCategory" class="form-control">
+                    <option value="UTILITY">Utility (confirms their visit)</option>
+                    <option value="MARKETING">Marketing (offers, promotions)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="wtLanguage">Language</label>
+                  <select id="wtLanguage" class="form-control">
+                    <option value="en">English</option><option value="en_US">English (US)</option><option value="hi">Hindi</option><option value="gu">Gujarati</option><option value="mr">Marathi</option>
+                  </select>
+                </div>
+              </div>
+              <p class="field-hint">Meta reviews new templates, usually within minutes. Visitors get it once it is approved.</p>
+            </div>` : ''}
+          </section>
+        </div>
+        <div class="tpl-split-preview">
+          <div class="tpl-preview-head"><span class="tpl-preview-label">Preview</span><span class="tpl-preview-note">Sample visitor: ${escapeHtml(WT_SAMPLE.customer_name)}</span></div>
+          <div class="tpl-preview-stage">
+            <div class="wa-phone">
+              <div class="wa-phone-head">${tplAvatar()}<div><b>${escapeHtml(state.companyName || WT_SAMPLE.company_name)}</b><span>Business account</span></div></div>
+              <div class="wa-preview-chat"><span class="wa-day">Today</span><div id="wtPreviewBubble" class="template-preview" data-time="10:24"></div></div>
             </div>
           </div>
-          <div class="form-label">Preview</div>
-          <div id="wtNewPreview" class="template-preview">Type a message to see it here.</div>
-          <p class="field-hint">Meta reviews new templates, usually within minutes. Visitors get it once it is approved.</p>
-        </div>` : ''}
-        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0 16px;">
-          <input type="checkbox" id="wtDefault" ${entry?.isDefault ? 'checked disabled' : ''} style="accent-color:#B3261E;" />
-          <span>Default: used for every exhibition that has not chosen another</span>
-        </label>
-        <button type="submit" id="wtSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save' : 'Add welcome message'}</button>
+        </div>
+        <div class="tpl-split-foot">
+          <span class="form-actions-status" data-save-status aria-live="polite"></span>
+          <button type="button" class="btn btn-secondary" data-modal-cancel data-guard-close>Cancel</button>
+          <button type="submit" id="wtSubmitBtn" class="btn btn-primary">${isEdit ? 'Save' : 'Add welcome message'}</button>
+        </div>
       </form>
-    `);
+    `, { size: 'editor' });
 
     let mode = 'existing';
     const chosenTemplate = () => {
@@ -3530,19 +3723,36 @@
       const [name, language] = v.split('|');
       return state.waTemplates.find((t) => t.name === name && t.language === language) || null;
     };
+    // The preview fills the placeholders with a sample visitor's details.
+    const waPreview = () => {
+      let text = '';
+      let hint = 'Choose a template to see it here.';
+      if (mode === 'new') {
+        text = $('wtBody').value.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, f) => wtSample(f) || m);
+        hint = 'Type a message to see it here.';
+      } else {
+        const t = chosenTemplate();
+        if (t) {
+          const fields = Array.from($('wtParamsList').querySelectorAll('select')).map((x) => x.value);
+          text = (t.body || '').replace(/\{\{(\d+)\}\}/g, (m, n) => wtSample(fields[Number(n) - 1]) || m);
+          hint = '(This template has no text.)';
+        }
+      }
+      $('wtPreviewBubble').textContent = text || hint;
+      $('wtPreviewBubble').classList.toggle('is-empty', !text);
+    };
     const renderParams = (saved) => {
       const t = chosenTemplate();
       if (!t) {
-        $('wtPreview').classList.add('hidden');
         $('wtParamsWrap').classList.add('hidden');
+        waPreview();
         return;
       }
-      $('wtPreview').textContent = t.body || '(This template has no text body.)';
-      $('wtPreview').classList.remove('hidden');
       const defaults = ['customer_name', 'company_name', 'exhibition_name'];
       $('wtParamsList').innerHTML = Array.from({ length: t.variableCount }, (_, i) => `
         <label class="param-row"><code>{{${i + 1}}}</code><select class="form-control">${fieldOptions((saved && saved[i]) || defaults[i] || 'customer_name')}</select></label>`).join('');
       $('wtParamsWrap').classList.toggle('hidden', t.variableCount === 0);
+      waPreview();
     };
 
     if (entry) {
@@ -3555,6 +3765,7 @@
     }
     renderParams(entry ? entry.params : null);
     $('wtTemplate').addEventListener('change', () => renderParams(null));
+    $('wtParamsList').addEventListener('change', waPreview);
 
     if (canWrite) {
       document.querySelectorAll('[data-wtmode]').forEach((chip) => chip.addEventListener('click', () => {
@@ -3562,14 +3773,9 @@
         document.querySelectorAll('[data-wtmode]').forEach((c) => c.classList.toggle('active', c === chip));
         $('wtExisting').classList.toggle('hidden', mode !== 'existing');
         $('wtNew').classList.toggle('hidden', mode !== 'new');
+        waPreview();
       }));
-      const renderNewPreview = () => {
-        const v = $('wtBody').value;
-        $('wtNewPreview').textContent = v
-          ? v.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, f) => WT_SAMPLE[f] || m)
-          : 'Type a message to see it here.';
-      };
-      $('wtBody').addEventListener('input', renderNewPreview);
+      $('wtBody').addEventListener('input', waPreview);
       document.querySelectorAll('.wt-insert').forEach((b) => b.addEventListener('click', () => {
         const ta = $('wtBody');
         const token = `{{${b.dataset.field}}}`;
@@ -3577,7 +3783,7 @@
         ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
         ta.focus();
         ta.selectionStart = ta.selectionEnd = start + token.length;
-        renderNewPreview();
+        waPreview();
       }));
     }
 
