@@ -2,12 +2,14 @@
    Rules of thumb: 44px or taller tap targets, 16px inputs (smaller ones make iPhones zoom in),
    and the main action of every step stays in reach of the thumb above the bottom bar. */
 
-.pwa-body { -webkit-tap-highlight-color: transparent; }
+/* dvh, not vh: on a phone 100vh counts the space behind the browser's address bar, which left every
+   screen scrolling into a blank strip below the bottom bar. */
+.pwa-body { min-height: 100dvh; -webkit-tap-highlight-color: transparent; }
 .pwa-shell { min-height: 100dvh; padding-bottom: var(--app-nav-h, 64px); }
-.pwa-header { padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg-canvas); color: var(--text-primary); border-bottom-color: var(--border-subtle); }
-.pwa-header-title { font-size: 15px; letter-spacing: -0.01em; color: var(--text-primary); }
-.pwa-header-sub { font-size: 12px; color: var(--text-muted); }
-.pwa-logo-mark { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #2563EB, #4F46E5); box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35); }
+.pwa-header { padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--bg-canvas); color: var(--text-primary); border-bottom-color: var(--border-subtle); }
+.pwa-header-title { font-size: 17px; line-height: 1.3; letter-spacing: -0.01em; color: var(--text-primary); }
+.pwa-header-sub { font-size: 13px; color: var(--text-muted); }
+.pwa-logo-mark { width: 44px; height: 44px; border-radius: 12px; font-size: 16px; background: linear-gradient(135deg, #2563EB, #4F46E5); box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35); }
 .pwa-content { padding: 16px 16px 24px; }
 .pwa-body button, .pwa-body a, .pwa-body label, .pwa-body select { touch-action: manipulation; }
 
@@ -22,14 +24,17 @@
 /* The accent is blue, so mistakes and required marks use the danger red instead of the accent. */
 .pwa-body .form-control[aria-invalid="true"], .pwa-body .form-control.is-invalid { border-color: #F04438; background: var(--status-danger-bg); }
 .pwa-body .form-label .req, .pwa-body .field-error { color: var(--status-danger-text); }
-.pwa-body .toast { border-radius: var(--radius-md); }
+.pwa-body .toast-container { top: calc(var(--app-head-h, 71px) + 8px); }
+.pwa-body:has(.modal-backdrop.open) .toast-container { top: auto; }
+.pwa-body .toast { border-radius: var(--radius-md); pointer-events: none; } /* a message never blocks a tap */
+.pwa-body:has(#captureScreenPane:not(.hidden)):not(:has(.modal-backdrop.open)) .toast-container { top: calc(var(--app-head-h, 71px) + 64px); } /* below the stages */
 .pwa-body .toast.error { background: var(--status-danger-text); }
 .pwa-body .badge { border-radius: 999px; padding: 2px 9px; font-size: 12px; letter-spacing: 0; }
 .pwa-body .card { border-radius: var(--radius-lg); }
 .pwa-body .modal-backdrop { background: rgba(17, 24, 39, 0.45); }
 .pwa-body input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--brand-600); }
-.pwa-body .pwa-bell { min-width: 44px; padding: 8px; background: var(--bg-surface); color: var(--text-secondary); border-color: var(--border-subtle); }
-.pwa-bell .icon { width: 20px; height: 20px; }
+.pwa-body .pwa-bell { min-width: 46px; min-height: 46px; padding: 8px; background: var(--bg-surface); color: var(--text-secondary); border-color: var(--border-subtle); }
+.pwa-bell .icon { width: 22px; height: 22px; }
 .icon-btn { min-width: 44px; }
 .icon-btn .icon { width: 20px; height: 20px; }
 .check-line { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--text-secondary); }
@@ -47,6 +52,16 @@ html:not(.auth-pending) .pwa-shell:has(#loginView:not(.hidden)) .pwa-header { di
 .app-login .btn-block { min-height: 50px; font-size: 16px; }
 .app-login-foot { margin: 14px 0 0; text-align: center; font-size: 14px; color: var(--text-muted); }
 .app-login-foot a { display: inline-block; padding: 12px 4px; color: var(--brand-600); }
+
+/* ---------- dropdowns: the open list is its own card just under the box ---------- */
+.pwa-body .lx-dd { max-width: calc(100vw - 32px); font-size: 15px; border-color: var(--border-strong); border-radius: var(--radius-lg); box-shadow: 0 16px 36px -8px rgba(16, 24, 40, 0.32), 0 2px 6px rgba(16, 24, 40, 0.08); }
+.pwa-body .lx-dd-list { display: grid; gap: 2px; padding: 6px; }
+.pwa-body .lx-dd-opt { min-height: 48px; padding: 10px 12px; border-radius: var(--radius-sm); touch-action: manipulation; }
+.pwa-body .lx-dd-opt-text { white-space: normal; overflow-wrap: anywhere; }
+.pwa-body .lx-dd-opt .lx-dd-check { order: 2; width: 20px; height: 20px; flex-basis: 20px; }
+.pwa-body .lx-dd-opt.is-selected { background: var(--brand-50); }
+.pwa-body .lx-dd-search input { min-height: 44px; font-size: 16px; }
+.pwa-body select.lx-dd-open { border-color: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-100); outline: none; }
 
 /* ---------- headings ---------- */
 .step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-bottom: 8px; }
@@ -98,34 +113,76 @@ button.app-row-main { cursor: pointer; }
 .round-btn .icon { width: 20px; height: 20px; }
 
 /* ---------- capture steps ---------- */
-.pwa-stepper { gap: 6px; padding: 0 16px; }
-.pwa-step-btn { min-height: 44px; padding: 6px 2px 4px; font-size: 13px; border: 0; border-bottom: 3px solid var(--border-subtle); border-radius: 0; background: transparent; }
-.pwa-step-btn.active { background: transparent; border-color: var(--brand-600); color: var(--brand-600); }
-.pwa-step-btn.done { background: transparent; border-color: var(--brand-200); color: var(--text-primary); }
+/* Numbered stages joined by a line: blue = here, tick = done, grey = still to come. */
+.pwa-stepper { gap: 0; padding: 0 8px; }
+.pwa-step-btn { position: relative; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 2px 5px; overflow: visible; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--text-muted); }
+.pwa-step-btn.active { background: transparent; color: var(--brand-600); }
+.pwa-step-btn.done { background: transparent; color: var(--text-primary); }
+.step-num { position: relative; z-index: 1; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--border-strong); background: var(--bg-surface); font-size: 12px; font-weight: 700; }
+.active .step-num { border-color: var(--brand-600); background: var(--brand-600); color: #fff; box-shadow: 0 0 0 3px var(--brand-100); }
+.done .step-num { border-color: var(--brand-600); background: var(--brand-50); color: var(--brand-600); font-size: 0; }
+.done .step-num::after { content: '\2713'; font-size: 13px; }
+.pwa-step-btn + .pwa-step-btn::before { content: ''; position: absolute; top: 17px; left: calc(-50% + 18px); right: calc(50% + 18px); height: 2px; background: var(--border-strong); }
+.pwa-step-btn.done + .pwa-step-btn::before { background: var(--brand-600); }
+.pwa-stepper.no-scan { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.no-scan [data-step="3"], .no-scan [data-step="4"]::before { display: none; }
 .scan-mode-btn { min-height: 48px; font-size: 14px; border-radius: var(--radius-md); }
 /* The scan step fills the screen exactly: the camera takes whatever height is left over, so its
    buttons never drop below the bottom bar. They are also sticky, for sideways or very short screens. */
 #captureScreenPane > .pwa-content { display: flex; flex-direction: column; }
-#stepScanPane { flex: 1; display: flex; flex-direction: column; gap: 10px; margin-bottom: -14px; }
+/* The page itself is locked here. Only the part between the stages and the bottom bar can move, and
+   only when it must: the QR text box opened up, or a very short screen. */
+html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)), html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)) body { height: 100dvh; min-height: 0; overflow: hidden; overscroll-behavior: none; }
+.pwa-shell:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)) { height: 100dvh; }
+.pwa-shell:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)) :is(#workspaceView, #captureScreenPane, #captureScreenPane > .pwa-content) { min-height: 0; }
+.pwa-shell:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)) :is(.pwa-header, .pwa-stepper) { flex: none; }
+#captureScreenPane:has(#stepScanPane:not(.hidden)) > .pwa-content { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+#stepScanPane { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
 #stepScanPane > * { margin: 0 !important; flex: none; }
-#stepScanPane > .camera-stage { flex: 1 1 0; min-height: 100px; container-type: size; display: grid; place-items: center; }
+#stepScanPane > .camera-stage { flex: 1 1 0; min-height: 90px; container-type: size; display: grid; place-items: center; }
 .camera-stage .camera-viewport { width: 100%; height: 100%; min-height: 0; max-height: none; margin: 0; background: #111827; }
 /* Same shape as the camera's picture, as large as the space allows, so nothing is cropped. */
 .camera-stage .camera-viewport.has-frame { width: min(100cqw, 100cqh * var(--frame)); height: auto; aspect-ratio: var(--frame); }
-.scan-actions { position: sticky; bottom: var(--app-nav-h, 64px); z-index: 15; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 0 8px; background: var(--bg-canvas); }
+.scan-hint { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--brand-100); border-radius: var(--radius-lg); background: var(--brand-50); color: var(--text-secondary); font-size: 14px; line-height: 1.4; }
+.scan-hint.hidden { display: none; }
+.scan-hint-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--brand-600); color: #fff; font-size: 18px; font-weight: 700; }
+.scan-hint-icon svg { width: 20px; height: 20px; }
+.scan-hint.is-info strong { color: var(--text-primary); font-size: 15px; }
+.scan-hint small { display: block; font-size: 13px; }
+.scan-hint.is-warning { border-color: var(--status-warning-border); background: var(--status-warning-bg); color: var(--status-warning-text); }
+.scan-hint.is-warning .scan-hint-icon { background: var(--status-warning-text); }
+.scan-hint.is-error { border-color: var(--status-danger-border); background: var(--status-danger-bg); color: var(--status-danger-text); }
+.scan-hint.is-error .scan-hint-icon { background: var(--status-danger-text); }
+.scan-actions { position: sticky; bottom: 0; z-index: 15; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 0 8px; background: var(--bg-canvas); }
 .scan-actions .btn { min-height: 52px; }
-/* Camera running: only Take photo and Stop; the other ways in come back when it is off. */
-.camera-on .scan-actions { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-.camera-on .scan-actions .btn { min-height: 56px; font-size: 17px; }
-.camera-on #startCameraBtn { background: var(--bg-surface); color: var(--text-secondary); border-color: var(--border-strong); }
-.camera-on #uploadCardLabel, .camera-on #moreCaptureOptions, .camera-on #goToVisitorReviewBtn { display: none; }
+/* Camera running: Take photo and Choose photo. Open camera only shows when the camera could not open. */
+.camera-on .scan-actions { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.camera-on .scan-actions .btn { min-height: 56px; padding: 8px; }
+.camera-on #captureOcrBtn { font-size: 17px; }
+.camera-on #startCameraBtn, .camera-on #goToVisitorReviewBtn { display: none; }
 @media (max-height: 700px) {
   #stepScanPane { gap: 8px; margin-top: -6px; }
   #stepScanPane .scan-mode-btn { min-height: 44px; padding: 6px; }
-  /* Give the picture the room: Stop, the steps and the bottom bar all still lead out. */
-  .camera-on .step-head, .pwa-shell:has(.camera-on) .pwa-header { display: none; }
+  .scan-hint { gap: 10px; padding: 6px 10px; }
+  .scan-hint.is-info strong { font-size: 14px; }
+  .scan-hint-icon { width: 30px; height: 30px; }
+  /* Give the picture the room: the steps and both bars all still lead out. */
+  .camera-on .step-head { display: none; }
+  .pwa-shell:has(.camera-on) .pwa-header { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .pwa-shell:has(.camera-on) .pwa-logo-mark { width: 40px; height: 40px; }
+  .pwa-shell:has(.camera-on) .pwa-bell { min-height: 40px; height: 40px; }
 }
-@media (max-height: 420px) { .camera-on #scanStatusBox { display: none; } } /* phone held sideways */
+@media (max-height: 600px) {
+  .camera-on .scan-hint small { display: none; }
+  #stepScanPane.camera-on { gap: 6px; }
+  .pwa-shell:has(.camera-on) .pwa-header { padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
+}
+@media (max-height: 420px) { /* phone held sideways */
+  .pwa-shell:has(.camera-on) .pwa-header { display: none; }
+  .camera-on #scanStatusBox { display: none; }
+  .pwa-step-btn { min-height: 44px; flex-direction: row; gap: 6px; }
+  .pwa-step-btn + .pwa-step-btn::before { display: none; }
+}
 #uploadCardLabel { cursor: pointer; }
 .review-check { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 14px; color: var(--text-secondary); }
 .prov-badge { font-size: 12px; padding: 2px 7px; }
@@ -194,6 +251,23 @@ button.app-row-main { cursor: pointer; }
   .scan-mode-btn { font-size: 13px; white-space: nowrap; }
 }
 
+/* ---------- reading a card or QR code ---------- */
+.scan-loader { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 20px; background: rgba(17, 24, 39, 0.6); }
+.scan-loader-card { width: 100%; max-width: 340px; padding: 28px 22px 20px; text-align: center; background: var(--bg-surface); border-radius: 18px; box-shadow: var(--shadow-lg); }
+.scan-loader-ring { position: relative; width: 88px; height: 88px; margin: 0 auto 18px; display: grid; place-items: center; }
+.scan-loader-ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 6px solid var(--brand-100); border-top-color: var(--brand-600); animation: scan-loader-spin 0.9s linear infinite; }
+@keyframes scan-loader-spin { to { transform: rotate(360deg); } }
+.scan-loader-icon { display: grid; color: var(--brand-600); }
+.scan-loader-icon .icon { width: 34px; height: 34px; }
+.scan-loader strong { display: block; font-size: 20px; line-height: 1.3; color: var(--text-primary); }
+.scan-loader p { min-height: 44px; margin: 6px 0 16px; font-size: 15px; line-height: 1.45; color: var(--text-secondary); overflow-wrap: anywhere; }
+.scan-loader .btn { min-height: 48px; }
+.scan-loader.is-done .scan-loader-ring::before { animation: none; border-color: var(--status-success-text); background: var(--status-success-bg); }
+.scan-loader.is-done .scan-loader-icon { position: relative; color: var(--status-success-text); }
+.scan-loader.is-done .scan-loader-icon .icon { width: 42px; height: 42px; stroke-width: 2.6; }
+.scan-loader.is-done .btn { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .scan-loader-ring::before { animation-duration: 3s; } }
+
 /* ---------- enquiry details: a full-height sheet on phones ---------- */
 .pwa-body:has(.modal-backdrop.open) { overflow: hidden; }
 .detail-who b { display: block; font-size: 19px; line-height: 1.3; overflow-wrap: anywhere; }
@@ -209,15 +283,29 @@ button.app-row-main { cursor: pointer; }
 .detail-head h4 { margin: 0; font-size: 15px; }
 .detail-line { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border-subtle); font-size: 15px; }
 .detail-line span { flex: none; color: var(--text-muted); }
+.crumbs { flex: 1; min-width: 0; }
+.crumbs ol { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.crumbs li { flex: none; display: flex; align-items: center; }
+.crumbs li + li::before { content: ''; flex: none; width: 7px; height: 7px; margin: 0 10px 0 6px; border: solid var(--text-muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.crumbs button { min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--brand-600); font: inherit; font-weight: 500; cursor: pointer; }
+.crumbs [aria-current] { flex: 0 1 auto; min-width: 0; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; }
+@media (max-width: 420px) { /* three steps do not fit: the first shrinks to dots but still works */
+  .crumbs .is-deep [data-crumb-root] { min-width: 28px; }
+  .crumbs .is-deep [data-crumb-root] span { display: none; }
+  .crumbs .is-deep [data-crumb-root]::after { content: '\2026'; font-weight: 700; }
+}
+@media (max-width: 350px) { .crumbs .is-deep [aria-current] span { display: none; } }
 .pwa-body .modal-close { width: 44px; height: 44px; font-size: 24px; }
 .sheet-save { position: sticky; bottom: -18px; display: flex; gap: 10px; margin: 8px -18px -18px; padding: 10px 18px calc(10px + env(safe-area-inset-bottom)); background: var(--bg-surface); border-top: 1px solid var(--border-subtle); }
 .sheet-save .btn-primary { flex: 1; }
 @media (max-width: 720px) {
-  .pwa-body #spDetailModalBackdrop { padding: 0; align-items: stretch; }
-  .pwa-body #spDetailModalBackdrop .modal { max-width: none; max-height: none; height: 100dvh; border: 0; border-radius: 0; }
-  .pwa-body #spDetailModalBackdrop .modal-header { padding: calc(8px + env(safe-area-inset-top)) 10px 8px 18px; }
-  .pwa-body #spDetailModalBackdrop .modal-body { flex: 1; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
-  .pwa-body .sheet-save { bottom: calc(-18px - env(safe-area-inset-bottom)); margin-bottom: calc(-18px - env(safe-area-inset-bottom)); }
+  /* A page of its own between the top bar and the bottom bar, which both stay in place. */
+  .pwa-body #spDetailModalBackdrop { top: var(--app-head-h, 71px); bottom: var(--app-nav-h, 64px); padding: 0; align-items: stretch; }
+  .pwa-body #spDetailModalBackdrop .modal { max-width: none; max-height: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .pwa-body #spDetailModalBackdrop .modal-header { padding: 6px 10px 6px 18px; }
+  .pwa-body #spDetailModalBackdrop .modal-body { flex: 1; }
+  .pwa-body .sheet-save { padding-bottom: 10px; }
+  .pwa-body:has(.modal-backdrop.open) .toast-container { bottom: calc(var(--app-nav-h, 64px) + 76px); }
 }
 
 /* ---------- account ---------- */
@@ -242,5 +330,8 @@ button.app-row-main { cursor: pointer; }
 .pwa-body .docs-x { min-width: 44px; min-height: 44px; }
 @media (max-width: 720px) {
   .pwa-body .docs-overlay input:not([type="checkbox"]):not([type="radio"]), .pwa-body .docs-overlay select, .pwa-body .docs-overlay textarea { font-size: 16px; min-height: 44px; }
-  .pwa-body .docs-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) { /* the quotation form also leaves both bars in place */
+  .pwa-body .docs-overlay { top: var(--app-head-h, 71px); bottom: var(--app-nav-h, 64px); }
+  .pwa-body .docs-overlay .docs-sheet { height: 100%; max-height: 100%; box-shadow: none; }
 }

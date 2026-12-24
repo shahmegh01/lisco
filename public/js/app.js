@@ -13,7 +13,7 @@
     { id: 'vAddress', key: 'address', label: 'Address' },
   ];
 
-  const SCAN_LABEL = { ocr: 'From card', qr: 'From QR', manual: 'Typed in' };
+  const SCAN_LABEL = { ocr: 'From card', qr: 'From QR', manual: 'Entered manually' };
 
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -270,7 +270,9 @@
     }
   }
 
+  let captureRun = 0; // a scan still being read when the enquiry is cleared must not fill in the next one
   function clearDraft() {
+    captureRun += 1;
     if (state.user) sessionStorage.removeItem(draftKey());
     TRACKED_FIELDS.forEach((f) => {
       $(f.id).value = '';
@@ -283,7 +285,6 @@
     $('scanStatusBox').classList.add('hidden');
     $('rawScanSummaryBox').classList.add('hidden');
     $('reviewValidationAlert').classList.add('hidden');
-    $('manualQrTextInput').value = '';
     state.selectedProducts.clear();
     state.scanMethodUsed = 'manual';
     state.rawScanText = '';
@@ -630,6 +631,16 @@
   });
 
   $('logoutBtn').addEventListener('click', async () => {
+    const answer = await window.LiscoUnsaved.ask({
+      icon: 'logout',
+      title: 'Sign out?',
+      text: hasNonEmptyDraftData()
+        ? 'You have an enquiry that is not saved yet. Save it first, or it may be lost.'
+        : 'You will need your password to sign in again.',
+      leave: 'Sign out',
+      keep: 'Stay signed in',
+    });
+    if (answer !== true) return;
     try {
       if (state.token) await api('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -685,6 +696,11 @@
   window.addEventListener('popstate', () => {
     if (skipNextPop) { skipNextPop = false; return; }
     if (!state.user) return;
+    if (loaderOpen()) { // Back while a scan is being read cancels the scan and stays on this screen
+      window.history.pushState(null, '', state.appPath || window.location.pathname);
+      cancelScan();
+      return;
+    }
     const overlays = document.querySelectorAll('.docs-overlay');
     const closeOverlay = overlays.length && overlays[overlays.length - 1].querySelector('[data-act="close"]');
     if (closeOverlay) {
@@ -701,7 +717,18 @@
 
   // Top-level Navigation Tabs (Home / New Enquiry / My Enquiries)
   function switchTab(tabName, opts = {}) {
-    const url = opts.url === undefined ? 'push' : opts.url;
+    let url = opts.url === undefined ? 'push' : opts.url;
+    if (url === 'push') {
+      // The bars stay in reach while an enquiry or a quotation is open: using them closes it.
+      document.querySelectorAll('.docs-overlay [data-act="close"]').forEach((b) => b.click());
+      if (sheetOpen()) {
+        if (tabPath(tabName) === window.location.pathname) closeDetailSheet();
+        else {
+          $('spDetailModalBackdrop').classList.remove('open');
+          if (window.history.state?.sheet) url = 'replace'; // take over its history step, so Back works as usual
+        }
+      }
+    }
     if (url) setAppUrl(tabPath(tabName), url);
     state.activeTab = tabName;
     document.querySelectorAll('.pwa-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
@@ -733,24 +760,48 @@
   }
 
   document.querySelectorAll('.pwa-nav-btn[data-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    btn.addEventListener('click', () => (btn.dataset.tab === 'capture' ? newEnquiry() : switchTab(btn.dataset.tab)));
   });
   $('homeStatToday').addEventListener('click', () => { resetHistoryFilters(); setTodayOnly(true); switchTab('history'); });
   $('homeStatTotal').addEventListener('click', () => { resetHistoryFilters(); switchTab('history'); });
   $('homeStatChats').addEventListener('click', () => switchTab('chats'));
   $('notifBtn').addEventListener('click', () => switchTab('notifications'));
 
-  // Home shortcuts: one tap goes straight to the camera, the QR reader or the form.
-  function startCapture(mode) {
+  // Every "new enquiry" button starts clean at Scan. An unfinished visitor is only cleared after asking.
+  // Card and QR open with the camera on; "manual" goes straight to the form without touching it.
+  async function newEnquiry(mode = 'ocr') {
+    if (state.isSubmitting) {
+      showToast('Please wait, the enquiry is being saved');
+      return false;
+    }
+    if (hasNonEmptyDraftData()) {
+      const vals = readFormVisitorValues();
+      const who = [vals.contactName, vals.companyName].filter((v) => (v || '').trim()).join(', ');
+      const answer = await window.LiscoUnsaved.ask({
+        title: 'Unfinished enquiry',
+        text: `${who ? `${who} is` : 'The last enquiry is'} not saved yet. Continue with it, or clear it and start a new one?`,
+        leave: 'Start new',
+        keep: 'Continue',
+      });
+      if (answer === 'keep') switchTab('capture');
+      if (answer !== true) return false;
+    }
+    clearDraft();
+    stopCamera();
+    setScanMode(mode === 'qr' ? 'qr' : 'ocr');
+    if (mode === 'manual') state.currentCaptureStep = 4;
+    switchTab('capture');
+    return true;
+  }
+
+  // Home shortcuts: straight to the card scan, the QR scan or the form.
+  async function startCapture(mode) {
     const ex = getSelectedExhibition();
     if (!ex || ex.status !== 'active') {
       showToast('Please select an active assigned exhibition first', true);
       return;
     }
-    state.currentCaptureStep = 3;
-    switchTab('capture');
-    document.querySelector(`.scan-mode-btn[data-mode="${mode}"]`).click();
-    if (mode !== 'manual') openCamera();
+    await newEnquiry(mode);
   }
   $('startNewEnquiryBtn').addEventListener('click', () => startCapture('ocr'));
   $('homeScanQrBtn').addEventListener('click', () => startCapture('qr'));
@@ -780,18 +831,27 @@
 
     if (stepNum !== 3) {
       stopCamera();
+    } else if (state.scanMode === 'manual') {
+      setScanMode('ocr'); // "Manually" leads straight on to Visitor, so it is never the choice on this screen
     }
 
     const stepperBar = document.querySelector('.pwa-stepper');
-    if (stepperBar) {
-      stepperBar.classList.toggle('hidden', stepNum === 7);
-    }
+    stepperBar.classList.toggle('hidden', stepNum === 7);
+    // Details entered by hand never had a scan, so the stages start at Visitor instead of ticking Scan.
+    const noScan = stepNum !== 3 && state.scanMethodUsed === 'manual';
+    stepperBar.classList.toggle('no-scan', noScan);
+    $('backToScanBtn').textContent = noScan ? 'Scan instead' : 'Rescan';
 
     document.querySelectorAll('.pwa-step-btn').forEach((btn) => {
       const s = Number(btn.dataset.step);
-      btn.classList.remove('active', 'done');
-      if (s === stepNum) btn.classList.add('active');
-      else if (s < stepNum) btn.classList.add('done');
+      btn.querySelector('.step-num').textContent = s - (noScan ? 3 : 2);
+      // Going back keeps the tick on later stages that are already filled in.
+      const filled = (s === 4 && ['vContactName', 'vCompanyName', 'vMobile'].every((id) => $(id).value.trim()))
+        || (s === 5 && state.selectedProducts.size > 0);
+      btn.classList.toggle('active', s === stepNum);
+      btn.classList.toggle('done', s < stepNum || (s > stepNum && filled));
+      if (s === stepNum) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
     });
 
     if (stepNum === 4) {
@@ -807,7 +867,9 @@
     if (stepNum === 6) {
       renderSummary();
     }
+    if (stepNum === 3) openCamera();
     if (stepNum !== 7) saveDraft();
+    document.querySelector('#captureScreenPane > .pwa-content').scrollTop = 0;
     window.scrollTo(0, 0);
   }
 
@@ -815,53 +877,67 @@
     btn.addEventListener('click', () => {
       const target = Number(btn.dataset.step);
       if (state.currentCaptureStep === 7) return;
-      if (target <= state.currentCaptureStep) goToStep(target);
+      if (target <= state.currentCaptureStep) {
+        goToStep(target);
+        return;
+      }
+      // Forward runs the same checks as the Next buttons and stops at the stage that needs something.
+      if (state.currentCaptureStep === 3) {
+        goToStep(4);
+        if (target > 4 && !hasNonEmptyDraftData()) {
+          showToast('Add the visitor details first');
+          return;
+        }
+      }
+      if (target > 4 && state.currentCaptureStep === 4) $('goToProductsBtn').click();
+      if (target > 5 && state.currentCaptureStep === 5) $('goToConfirmBtn').click();
     });
   });
+
+  function setScanMode(mode) {
+    state.scanMode = mode;
+    document.querySelectorAll('.scan-mode-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  }
 
   // SCREEN 3: Scanning & Extraction
   document.querySelectorAll('.scan-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.scan-mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      state.scanMode = btn.dataset.mode;
+      setScanMode(btn.dataset.mode);
       if (state.scanMode === 'manual') {
         stopCamera();
         state.scanMethodUsed = 'manual';
         goToStep(4);
       } else if (state.cameraStream) {
+        showCameraHint();
         if (state.scanMode === 'qr') {
-          setScanStatus('Point camera at visitor QR code...');
           startQrScanLoop();
         } else {
           if (state.qrLoopTimer) {
             cancelAnimationFrame(state.qrLoopTimer);
             state.qrLoopTimer = null;
           }
-          setScanStatus('Fit the whole card in the frame.');
         }
+      } else {
+        openCamera();
       }
     });
   });
 
+  // The banner above the camera: what to do now, or what went wrong with the last scan.
   function setScanStatus(msg, tone = 'info') {
-    const box = $('scanStatusBox');
-    box.classList.remove('hidden');
-    if (tone === 'error') {
-      box.style.background = 'var(--status-danger-bg)';
-      box.style.color = 'var(--status-danger-text)';
-      box.style.borderColor = 'var(--status-danger-border)';
-    } else if (tone === 'warning') {
-      box.style.background = 'var(--status-warning-bg)';
-      box.style.color = 'var(--status-warning-text)';
-      box.style.borderColor = 'var(--status-warning-border)';
-    } else {
-      box.style.background = 'var(--bg-surface)';
-      box.style.color = 'var(--text-secondary)';
-      box.style.borderColor = 'var(--border-subtle)';
-    }
-    box.innerHTML = msg;
+    $('scanStatusBox').className = `scan-hint is-${tone}`;
+    if (tone === 'info') $('scanStatusIcon').innerHTML = icon(state.scanMode === 'qr' ? 'qr' : 'camera');
+    else $('scanStatusIcon').textContent = '!';
+    $('scanStatusText').innerHTML = msg;
   }
 
+  function showCameraHint() {
+    setScanStatus(state.scanMode === 'qr'
+      ? '<strong>Point the camera at the QR code</strong><small>It scans by itself</small>'
+      : '<strong>Fit the whole card in the frame</strong><small>Then tap Take photo</small>');
+  }
+
+  let cameraOpening = 0; // the request still waiting for the phone's answer
   let cameraRequest = 0; // the phone can take seconds to answer; a stale answer must not leave the camera on
   function stopCamera() {
     cameraRequest += 1;
@@ -879,7 +955,7 @@
       $('cameraPlaceholder').classList.remove('hidden');
       applyFrameAspect(0, 0);
     }
-    $('startCameraBtn').textContent = 'Open camera';
+    $('cameraPlaceholderText').textContent = 'The camera is off';
     $('stepScanPane').classList.remove('camera-on');
   }
 
@@ -913,15 +989,34 @@
     if (img.naturalWidth && img.naturalHeight) applyFrameAspect(img.naturalWidth, img.naturalHeight);
   });
 
-  $('startCameraBtn').addEventListener('click', () => {
-    if (state.cameraStream) stopCamera();
-    else openCamera();
+  $('startCameraBtn').addEventListener('click', () => openCamera());
+
+  // Coming back to the app: phones pause the picture, or end it if another app used the camera.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !state.cameraStream) return;
+    if (state.cameraStream.getVideoTracks().some((t) => t.readyState === 'ended')) {
+      stopCamera();
+      openCamera();
+    } else {
+      $('cameraVideo').play().catch(() => {});
+    }
   });
 
-  async function openCamera() {
-    if (state.cameraStream) return;
+  // keepStatus: the message on screen says why the last scan failed, so leave it there.
+  async function openCamera({ keepStatus = false } = {}) {
+    if (state.cameraStream || (cameraOpening && cameraOpening === cameraRequest)) return;
     cameraRequest += 1;
     const request = cameraRequest;
+    cameraOpening = request;
+    // Show the camera's own buttons from the start, so the screen does not change shape when it opens.
+    $('stepScanPane').classList.add('camera-on');
+    $('captureOcrBtn').classList.remove('hidden');
+    $('captureOcrBtn').disabled = true;
+    $('previewImage').classList.add('hidden');
+    $('cameraPlaceholder').classList.remove('hidden');
+    $('cameraPlaceholderText').textContent = 'Opening the camera\u2026';
+    applyFrameAspect(0, 0);
+    if (!keepStatus) showCameraHint();
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Browser camera API unavailable');
@@ -939,25 +1034,20 @@
       const video = $('cameraVideo');
       video.srcObject = stream;
       await video.play();
+      if (request !== cameraRequest) return;
+      cameraOpening = 0;
       if (video.videoWidth) applyFrameAspect(video.videoWidth, video.videoHeight);
       else video.addEventListener('loadedmetadata', () => applyFrameAspect(video.videoWidth, video.videoHeight), { once: true });
       $('cameraPlaceholder').classList.add('hidden');
       $('previewImage').classList.add('hidden');
       video.classList.remove('hidden');
-      $('startCameraBtn').textContent = 'Stop';
-      $('stepScanPane').classList.add('camera-on');
-      $('captureOcrBtn').classList.remove('hidden');
+      $('captureOcrBtn').disabled = false;
 
-      if (state.scanMode === 'qr') {
-        setScanStatus('Point camera at visitor QR code...');
-        startQrScanLoop();
-      } else {
-        setScanStatus('Fit the whole card in the frame.');
-      }
+      if (state.scanMode === 'qr') startQrScanLoop();
     } catch {
       if (request !== cameraRequest) return;
       stopCamera();
-      setScanStatus('The camera did not open. Allow camera access for this site, or use <strong>Choose photo</strong> or <strong>Type</strong>.', 'warning');
+      if (!keepStatus) setScanStatus('The camera did not open. Allow camera access for this site, or use <strong>Choose photo</strong> or <strong>Manually</strong>.', 'warning');
     }
   }
 
@@ -977,7 +1067,7 @@
 
     const tick = async (now) => {
       if (!state.cameraStream || state.scanMode !== 'qr') return;
-      if (now - lastCheck >= FRAME_INTERVAL_MS && video.readyState === video.HAVE_ENOUGH_DATA) {
+      if (!pickingPhoto && now - lastCheck >= FRAME_INTERVAL_MS && video.readyState === video.HAVE_ENOUGH_DATA) {
         lastCheck = now;
         const vw = video.videoWidth;
         const vh = video.videoHeight;
@@ -996,7 +1086,8 @@
         }
         let found = await detectQrNative(canvas);
         if (!state.cameraStream || state.scanMode !== 'qr') return;
-        if (!found && typeof window.jsQR === 'function') {
+        if (pickingPhoto) found = null;
+        else if (!found && typeof window.jsQR === 'function') {
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = window.jsQR(imageData.data, imageData.width, imageData.height, {
             inversionAttempts: 'attemptBoth',
@@ -1014,23 +1105,114 @@
     state.qrLoopTimer = requestAnimationFrame(tick);
   }
 
+  // Full-screen progress while a card or QR code is read, so nobody wonders whether the scan worked.
+  const loader = { timers: [], done: false, fromCode: false };
+  const loaderOpen = () => !$('scanLoader').classList.contains('hidden');
+  const nextPaint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); });
+
+  function showLoader(iconName, title, text) {
+    loader.timers.forEach(clearTimeout);
+    loader.done = false;
+    if (!loaderOpen()) document.activeElement?.blur?.(); // puts the phone keyboard away
+    $('toastContainer').replaceChildren(); // an older message must not cover the loader
+    $('scanLoader').classList.remove('hidden', 'is-done');
+    $('scanLoaderIcon').innerHTML = icon(iconName);
+    $('scanLoaderTitle').textContent = title;
+    $('scanLoaderText').textContent = text;
+    const later = (ms, msg) => setTimeout(() => { $('scanLoaderText').textContent = msg; }, ms);
+    loader.timers = [
+      later(7000, 'Still working. Please keep the app open.'),
+      later(20000, 'This is taking longer than usual. You can wait, or cancel and enter the details manually.'),
+    ];
+  }
+
+  function hideLoader() {
+    loader.timers.forEach(clearTimeout);
+    loader.timers = [];
+    $('scanLoader').classList.add('hidden');
+  }
+
+  // A tick with the visitor's name, long enough to notice, then on to Visitor details.
+  async function finishLoader() {
+    loader.timers.forEach(clearTimeout);
+    loader.done = true;
+    $('scanLoader').classList.add('is-done');
+    $('scanLoaderIcon').innerHTML = icon('check');
+    const who = [$('vContactName').value, $('vCompanyName').value].filter(Boolean).join(', ');
+    $('scanLoaderTitle').textContent = who ? 'Details found' : 'Scan finished';
+    $('scanLoaderText').textContent = who || 'No name was found. Please fill in what is missing.';
+    await new Promise((r) => { setTimeout(r, 900); });
+    hideLoader();
+  }
+
+  // After a scan that gave nothing, go back to the live camera. Not when a QR code was read but its
+  // details failed: the code is still in front of the phone and would be scanned again at once.
+  function retryScan() {
+    if (!loader.fromCode && state.activeTab === 'capture' && state.currentCaptureStep === 3) openCamera({ keepStatus: true });
+  }
+
+  function cancelScan() {
+    if (!loaderOpen() || loader.done) return;
+    captureRun += 1; // the answer is ignored if it still arrives
+    hideLoader();
+    setScanStatus('Scan cancelled. Try again, choose another photo, or tap <strong>Manually</strong>.');
+    retryScan();
+  }
+  $('scanLoaderCancel').addEventListener('click', cancelScan);
+
+  // Shared ending of every scan: show the result, open Visitor details, say what to do next.
+  async function finishScan(message) {
+    const run = captureRun;
+    const found = TRACKED_FIELDS.some((f) => $(f.id).value.trim());
+    if (found) await finishLoader();
+    else hideLoader();
+    if (run !== captureRun) return;
+    goToStep(4);
+    if (found) showToast(message);
+    else showToast('No details could be read. Please type them in.', true);
+  }
+
+  const cardLoader = () => (state.scanMode === 'qr'
+    ? showLoader('qr', 'Looking for the QR code', 'Checking your photo\u2026')
+    : showLoader('camera', 'Reading the card', 'Finding the name, company and phone number. This can take a few seconds.'));
+
   $('captureOcrBtn').addEventListener('click', async () => {
     const video = $('cameraVideo');
     const canvas = grabFullFrame(video);
     if (!canvas) return;
+    loader.fromCode = false;
+    cardLoader();
+    stopCamera(); // the picture is taken; this also stops the live QR check from answering twice
+    const run = captureRun;
+    await nextPaint(); // preparing a large photo blocks the screen for a moment, so show the loader first
+    if (run !== captureRun) return;
 
     const dataUrl = canvas.toDataURL('image/png');
     $('previewImage').src = dataUrl;
     $('previewImage').classList.remove('hidden');
+    $('cameraPlaceholder').classList.add('hidden');
     applyFrameAspect(canvas.width, canvas.height);
-    stopCamera();
 
     canvas.toBlob(async (blob) => {
-      if (blob) await runImageExtraction(blob);
+      if (run !== captureRun) return;
+      if (blob) {
+        await runImageExtraction(blob);
+      } else {
+        hideLoader();
+        setScanStatus('The photo could not be saved. Please take it again.', 'error');
+        retryScan();
+      }
     }, 'image/png');
   });
 
+  // While the phone's photo list is open the live QR check waits, so it cannot jump ahead of the choice.
+  let pickingPhoto = false;
+  $('cardFileInput').addEventListener('click', () => { pickingPhoto = true; });
+  $('cardFileInput').addEventListener('cancel', () => { pickingPhoto = false; });
+  document.addEventListener('pointerdown', () => { pickingPhoto = false; }, true); // older phones send no "cancel"
+
   $('cardFileInput').addEventListener('change', async (e) => {
+    pickingPhoto = false;
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
@@ -1039,8 +1221,11 @@
       e.target.value = '';
       return;
     }
+    stopCamera();
+    const run = captureRun;
     const reader = new FileReader();
     reader.onload = () => {
+      if (run !== captureRun || state.cameraStream) return;
       $('previewImage').src = reader.result;
       $('previewImage').classList.remove('hidden');
       $('cameraPlaceholder').classList.add('hidden');
@@ -1117,26 +1302,35 @@
   }
 
   async function runImageExtraction(blobOrFile) {
+    loader.fromCode = false;
+    cardLoader();
     // Each mode does one job. QR mode reads only the code (and follows its link); Card OCR
     // reads only the printed text on the card, even when the card also carries a QR code.
     if (state.scanMode === 'qr') {
-      setScanStatus('Looking for a QR code in the image...');
+      const qrRun = captureRun;
       try {
+        await nextPaint();
         const qrText = await tryQrOnImage(blobOrFile);
+        if (qrRun !== captureRun) return;
         if (qrText) {
           await handleDecodedText(qrText, 'qr');
           return;
         }
-        setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, switch to <strong>Card OCR</strong>.', 'warning');
-        showToast('No QR code found. Try again or switch to Card OCR', true);
+        hideLoader();
+        setScanStatus('<strong>No QR code found in this photo.</strong> Hold the code flat and in focus, fill more of the frame with it, and try again. To read the printed card instead, tap <strong>Card</strong>.', 'warning');
+        retryScan();
+        showToast('No QR code found. Try again, or tap Card', true);
       } catch (err) {
+        if (qrRun !== captureRun) return;
+        hideLoader();
         setScanStatus(`QR scan failed: ${escapeHtml(err.message)}`, 'error');
+        retryScan();
         showToast(err.message, true);
       }
       return;
     }
 
-    setScanStatus('Reading the text printed on the card...');
+    const run = captureRun;
     try {
 
       const formData = new FormData();
@@ -1148,6 +1342,7 @@
           prepared = null; // the photo is still sent as taken
         }
       }
+      if (run !== captureRun) return;
       const photo = prepared && prepared.resized ? prepared.resized : blobOrFile;
       formData.append('cardImage', photo, photo.type === 'image/jpeg' ? 'visiting-card.jpg' : 'visiting-card.png');
       if (prepared && prepared.blob) formData.append('cleanImage', prepared.blob, 'visiting-card-clean.png');
@@ -1155,6 +1350,7 @@
         method: 'POST',
         body: formData,
       });
+      if (run !== captureRun) return;
 
       state.scanMethodUsed = 'ocr';
       state.rawScanText = result.rawText || '';
@@ -1172,38 +1368,47 @@
       } else {
         setScanStatus(`<strong>OCR Extraction Complete${confNote}.</strong> Review & verify extracted details.`);
       }
-      showToast('Business card fields extracted (unverified)');
-      goToStep(4);
+      await finishScan(result.lowConfidence || flagged
+        ? 'Some details were hard to read. Please check them.'
+        : 'Details filled in. Please check them.');
     } catch (err) {
-      setScanStatus(`Extraction failed: ${escapeHtml(err.message)}`, 'error');
+      if (run !== captureRun) return;
+      hideLoader();
+      setScanStatus(`The card could not be read: ${escapeHtml(err.message)}`, 'error');
+      retryScan();
       showToast(err.message, true);
     }
   }
 
   async function handleDecodedText(rawText, method) {
-    state.scanMethodUsed = method;
-    state.rawScanText = rawText;
-    setScanStatus(`Parsing ${method.toUpperCase()} payload...`);
+    loader.fromCode = true;
+    if (/^\s*(https?:\/\/|www\.)/i.test(rawText)) showLoader('globe', 'QR code scanned', 'Getting the details from the website in the code. This can take a few seconds.');
+    else showLoader('qr', 'QR code scanned', 'Getting the details\u2026');
+    const run = captureRun;
+    let message = 'Details filled in. Please check them.';
     try {
       const result = await api('/api/scan/parse-text', {
         method: 'POST',
         body: JSON.stringify({ rawText, mode: method }),
       });
-      applyExtractedFields(result.fields || {}, method, rawText, result);
+      if (run !== captureRun) return;
+      state.rawScanText = rawText;
+      applyExtractedFields(result.fields || {}, method, rawText, result); // also records how it was scanned
       markFieldWarnings(result.fieldWarnings);
       if (result.crawled) {
         setScanStatus(`<strong>QR URL Crawled (${escapeHtml(result.sourceType)}).</strong> Review extracted company details.`);
-        showToast('Public company details fetched (unverified)');
+        message = 'Company details filled in from the website. Please check them.';
       } else if (result.crawlWarning) {
         setScanStatus(escapeHtml(result.crawlWarning), 'warning');
-        showToast('QR scanned — verify or enter remaining fields');
+        message = 'QR code scanned. Please fill in the missing details.';
       } else {
         setScanStatus(`<strong>${escapeHtml((result.qrFormat || method).toUpperCase())} parsed.</strong> Please review and verify.`);
-        showToast('Visitor fields extracted (unverified)');
       }
-      goToStep(4);
+      await finishScan(message);
     } catch (err) {
-      setScanStatus(`Parse error: ${escapeHtml(err.message)}`, 'error');
+      if (run !== captureRun) return;
+      hideLoader();
+      setScanStatus(`The QR code could not be read: ${escapeHtml(err.message)}`, 'error');
       showToast(err.message, true);
     }
   }
@@ -1275,64 +1480,6 @@
     saveDraft();
   }
 
-  $('demoOcrCardBtn').addEventListener('click', async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 960;
-    canvas.height = 540;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#B3261E';
-    ctx.fillRect(0, 0, 28, canvas.height);
-    ctx.fillStyle = '#1F1E1C';
-    ctx.font = 'bold 40px Arial';
-    ctx.fillText('VORTEX PRECISION INDUSTRIES PVT LTD', 60, 95);
-    ctx.fillStyle = '#B3261E';
-    ctx.font = 'bold 34px Arial';
-    ctx.fillText('Rohan Kulkarni', 60, 185);
-    ctx.fillStyle = '#44413C';
-    ctx.font = '26px Arial';
-    ctx.fillText('Head of Procurement', 60, 230);
-    ctx.fillStyle = '#1F1E1C';
-    ctx.font = '26px Arial';
-    ctx.fillText('Mobile: +91 9820554321', 60, 305);
-    ctx.fillText('Email: rohan.kulkarni@vortexind.in', 60, 350);
-    ctx.fillText('Web: www.vortexind.in', 60, 395);
-    ctx.fillText('Plot 44, Chakan MIDC Phase 2, Pune 410501', 60, 450);
-
-    $('previewImage').src = canvas.toDataURL('image/png');
-    $('previewImage').classList.remove('hidden');
-    $('cameraPlaceholder').classList.add('hidden');
-    canvas.toBlob(async (blob) => {
-      if (blob) await runImageExtraction(blob);
-    }, 'image/png');
-  });
-
-  $('demoQrCardBtn').addEventListener('click', async () => {
-    const sampleVCard = [
-      'BEGIN:VCARD',
-      'VERSION:3.0',
-      'FN:Sneha Deshpande',
-      'ORG:Mechatronix Automation Systems',
-      'TITLE:Director of Engineering',
-      'TEL;TYPE=CELL:+919845112299',
-      'EMAIL:sneha@mechatronix.co.in',
-      'URL:https://mechatronix.co.in',
-      'ADR:;;Unit 12, Electronic City Phase 1;Bengaluru;Karnataka;560100;India',
-      'END:VCARD',
-    ].join('\n');
-    await handleDecodedText(sampleVCard, 'qr');
-  });
-
-  $('parseManualQrBtn').addEventListener('click', async () => {
-    const raw = $('manualQrTextInput').value.trim();
-    if (!raw) {
-      showToast('Paste a QR payload, vCard, phone, email, or URL first', true);
-      return;
-    }
-    await handleDecodedText(raw, 'qr');
-  });
-
   $('fetchWebsiteBtn').addEventListener('click', async () => {
     const rawUrl = $('vWebsite').value.trim();
     if (!rawUrl) {
@@ -1396,7 +1543,21 @@
   });
 
   $('goToVisitorReviewBtn').addEventListener('click', () => goToStep(4));
-  $('backToScanBtn').addEventListener('click', () => goToStep(3));
+  $('backToScanBtn').addEventListener('click', async () => {
+    // "Scan instead": a scan replaces what was entered by hand, so ask first, then start clean.
+    if (state.scanMethodUsed === 'manual' && hasNonEmptyDraftData()) {
+      const answer = await window.LiscoUnsaved.ask({
+        title: 'Discard these details?',
+        text: 'To scan instead, the details and products you entered for this visitor will be cleared.',
+        leave: 'Discard',
+        keep: 'Stay',
+      });
+      if (answer !== true) return;
+      clearDraft();
+      setScanMode('ocr');
+    }
+    goToStep(3);
+  });
 
   $('goToProductsBtn').addEventListener('click', () => {
     const errBox = $('reviewValidationAlert');
@@ -1577,13 +1738,12 @@
 
   function updateSelectedSummary() {
     const items = Array.from(state.selectedProducts.values());
-    $('selectedCountBadge').textContent = items.length;
     const totalQty = items.reduce((sum, i) => sum + Number(i.quantity || 1), 0);
     if (items.length === 0) {
       $('selectedProductsSummary').innerHTML = '<span>Add at least one product</span>';
     } else {
       $('selectedProductsSummary').innerHTML = `
-        <span><strong>${items.length}</strong> product${items.length === 1 ? '' : 's'} selected</span>
+        <span><strong id="selectedCountBadge">${items.length}</strong> product${items.length === 1 ? '' : 's'} selected</span>
         <span>${totalQty} unit${totalQty === 1 ? '' : 's'}</span>
       `;
     }
@@ -1728,10 +1888,7 @@
     }
   });
 
-  $('newEnquiryBtn').addEventListener('click', () => {
-    clearDraft();
-    goToStep(3);
-  });
+  $('newEnquiryBtn').addEventListener('click', () => newEnquiry());
 
   $('viewMyEnquiriesAfterBtn').addEventListener('click', () => {
     clearDraft();
@@ -2033,8 +2190,22 @@
     `;
   }
 
+  // Breadcrumb on the details sheet: the screen it was opened from, the enquiry, then what is being
+  // edited. Every step but the last can be tapped to go back to it.
+  function setDetailCrumbs(code, editing, backToEnquiry) {
+    const from = state.activeTab === 'home' ? 'Home' : 'Enquiries';
+    $('spDetailModalTitle').innerHTML = `<ol class="${editing ? 'is-deep' : ''}">
+      <li><button type="button" data-crumb-root aria-label="${from}"><span>${from}</span></button></li>
+      ${editing
+        ? `<li><button type="button" data-crumb-enquiry data-guard-close>${escapeHtml(code)}</button></li><li aria-current="page">Edit<span>&nbsp;${editing}</span></li>`
+        : `<li aria-current="page">${escapeHtml(code)}</li>`}
+    </ol>`;
+    $('spDetailModalTitle').querySelector('[data-crumb-root]').addEventListener('click', closeDetailSheet);
+    if (editing) $('spDetailModalTitle').querySelector('[data-crumb-enquiry]').addEventListener('click', backToEnquiry);
+  }
+
   function renderMyEnquiryDetail(en) {
-    $('spDetailModalTitle').textContent = `Enquiry ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code);
     const body = $('spDetailModalBody');
     body.innerHTML = `${enquiryDetailHtml(en)}
       <div class="detail-head"><h4>Quotes &amp; invoices</h4></div>
@@ -2046,7 +2217,7 @@
   }
 
   function renderMyEnquiryEditForm(en) {
-    $('spDetailModalTitle').textContent = `Edit ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code, 'details', () => renderMyEnquiryDetail(en));
     const body = $('spDetailModalBody');
     body.innerHTML = `
       <form id="editEnqForm" novalidate>
@@ -2167,7 +2338,7 @@
   }
 
   function renderMyEnquiryProductsForm(en) {
-    $('spDetailModalTitle').textContent = `Products on ${en.enquiry_code}`;
+    setDetailCrumbs(en.enquiry_code, 'products', () => renderMyEnquiryDetail(en));
     const body = $('spDetailModalBody');
     const lines = (en.products || []).map((p) => ({
       product_id: Number(p.product_id),
@@ -2294,7 +2465,7 @@
     const backdrop = $('spDetailModalBackdrop');
     const body = $('spDetailModalBody');
     // Name the record straight away so the sheet never shows the previous enquiry's code while loading.
-    $('spDetailModalTitle').textContent = code ? `Enquiry ${code}` : 'Enquiry Details';
+    setDetailCrumbs(code || 'Enquiry');
     body.innerHTML = '<div class="skeleton-line"></div><div class="skeleton-line" style="width:70%;"></div>';
     if (!sheetOpen()) window.history.pushState({ sheet: true }, '', window.location.href);
     backdrop.classList.add('open');

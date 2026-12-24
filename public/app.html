@@ -76,7 +76,7 @@
           <h1 id="homeGreeting">Hello</h1>
           <label class="home-event" for="activeExhibitionSelect">
             <span>Working at</span>
-            <select id="activeExhibitionSelect" class="form-control"></select>
+            <select id="activeExhibitionSelect" class="form-control" aria-label="Working at"></select>
           </label>
           <div id="exhibitionStatusWarning" class="home-warning hidden"></div>
         </div>
@@ -94,15 +94,15 @@
 
         <button type="button" class="home-scan" id="startNewEnquiryBtn">
           <span class="icon-slot" data-icon="camera"></span>
-          <span class="home-scan-text"><strong>Scan visiting card</strong><small>Opens the camera and fills in the details</small></span>
+          <span class="home-scan-text"><strong>Scan visiting card</strong><small>Use the camera or choose a photo</small></span>
         </button>
         <div class="home-alt">
           <button type="button" class="home-alt-btn" id="homeScanQrBtn"><span class="icon-slot" data-icon="qr"></span>Scan QR code</button>
-          <button type="button" class="home-alt-btn" id="homeTypeBtn"><span class="icon-slot" data-icon="edit"></span>Type details</button>
+          <button type="button" class="home-alt-btn" id="homeTypeBtn"><span class="icon-slot" data-icon="edit"></span>Enter manually</button>
         </div>
 
         <div class="home-stats">
-          <button type="button" class="home-stat" id="homeStatToday"><span class="icon-slot stat-icon stat-icon-violet" data-icon="sparkle"></span><b id="homeTodayCount">0</b><span>Today</span></button>
+          <button type="button" class="home-stat" id="homeStatToday"><span class="icon-slot stat-icon stat-icon-violet" data-icon="calendar"></span><b id="homeTodayCount">0</b><span>Today's enquiries</span></button>
           <button type="button" class="home-stat" id="homeStatTotal"><span class="icon-slot stat-icon stat-icon-blue" data-icon="enquiries"></span><b id="homeTotalCount">0</b><span>All enquiries</span></button>
           <button type="button" class="home-stat" id="homeStatChats"><span class="icon-slot stat-icon stat-icon-green" data-icon="chat"></span><b id="homeUnreadCount">0</b><span>Unread chats</span></button>
         </div>
@@ -117,10 +117,10 @@
       <!-- CAPTURE FLOW (SCREENS 3, 4, 5, 6) -->
       <section id="captureScreenPane" class="hidden" style="flex:1; display:flex; flex-direction:column;">
         <div class="pwa-stepper" aria-label="Enquiry Capture Steps">
-          <button type="button" class="pwa-step-btn active" data-step="3">Scan</button>
-          <button type="button" class="pwa-step-btn" data-step="4">Visitor</button>
-          <button type="button" class="pwa-step-btn" data-step="5">Products</button>
-          <button type="button" class="pwa-step-btn" data-step="6">Save</button>
+          <button type="button" class="pwa-step-btn active" data-step="3"><span class="step-num">1</span><span class="step-name">Scan</span></button>
+          <button type="button" class="pwa-step-btn" data-step="4"><span class="step-num">2</span><span class="step-name">Visitor</span></button>
+          <button type="button" class="pwa-step-btn" data-step="5"><span class="step-num">3</span><span class="step-name">Products</span></button>
+          <button type="button" class="pwa-step-btn" data-step="6"><span class="step-num">4</span><span class="step-name">Save</span></button>
         </div>
 
         <div class="pwa-content">
@@ -142,8 +142,13 @@
               </button>
               <button type="button" class="scan-mode-btn" data-mode="manual">
                 <span class="icon-slot" data-icon="edit"></span>
-                <span>Type</span>
+                <span>Manually</span>
               </button>
+            </div>
+
+            <div id="scanStatusBox" class="scan-hint hidden" role="status">
+              <span class="scan-hint-icon" id="scanStatusIcon" aria-hidden="true"></span>
+              <span id="scanStatusText"></span>
             </div>
 
             <div class="camera-stage">
@@ -153,13 +158,11 @@
               <div class="camera-reticle"></div>
               <div id="cameraPlaceholder" style="color:#D3D8DF; text-align:center; padding:24px; font-size:13px;">
                 <div class="icon-slot" data-icon="camera" style="display:inline-flex; margin-bottom:6px; opacity:0.85;"></div>
-                <div>Open the camera, or pick a photo of the card</div>
+                <div id="cameraPlaceholderText">The camera is off</div>
               </div>
             </div>
             </div>
             <canvas id="scanCanvas" class="hidden"></canvas>
-
-            <div id="scanStatusBox" class="hidden" style="padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-subtle); font-size:12.5px;"></div>
 
             <div class="scan-actions">
               <button type="button" class="btn btn-primary hidden" id="captureOcrBtn">Take photo</button>
@@ -169,21 +172,6 @@
                 <input type="file" id="cardFileInput" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp" class="hidden" />
               </label>
             </div>
-
-            <details class="card more-capture" id="moreCaptureOptions" style="background:var(--bg-subtle); margin-bottom:14px;">
-              <summary>Paste QR text or try a sample card</summary>
-              <div class="card-body" style="padding:4px 14px 12px;">
-                <label for="manualQrTextInput" class="field-hint" style="display:block; margin:0 0 6px;">Paste the text from a QR code: vCard, MECARD, phone, email or a website link.</label>
-                <div style="display:flex; gap:6px; margin-bottom:8px;">
-                  <input type="text" id="manualQrTextInput" class="form-control" placeholder="Paste QR text or link" />
-                  <button type="button" class="btn btn-secondary btn-sm" id="parseManualQrBtn">Extract</button>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-secondary btn-sm" id="demoOcrCardBtn">Sample Visiting Card (OCR)</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="demoQrCardBtn">Sample vCard QR</button>
-                </div>
-              </div>
-            </details>
 
             <button type="button" class="btn btn-ghost btn-block" id="goToVisitorReviewBtn">Continue without scanning</button>
           </div>
@@ -300,7 +288,7 @@
 
             <div class="action-bar">
               <button type="button" class="btn btn-secondary" id="backToScanBtn">Rescan</button>
-              <button type="button" class="btn btn-primary" style="flex:1;" id="goToProductsBtn">Next: products</button>
+              <button type="button" class="btn btn-primary" style="flex:1;" id="goToProductsBtn">Next</button>
             </div>
           </div>
 
@@ -319,9 +307,7 @@
             <div class="action-bar">
               <div class="action-bar-note" id="selectedProductsSummary"></div>
               <button type="button" class="btn btn-secondary" id="backToReviewBtn">Back</button>
-              <button type="button" class="btn btn-primary" style="flex:1;" id="goToConfirmBtn">
-                <span>Next: review (<span id="selectedCountBadge">0</span>)</span>
-              </button>
+              <button type="button" class="btn btn-primary" style="flex:1;" id="goToConfirmBtn">Next</button>
             </div>
           </div>
 
@@ -464,10 +450,24 @@
   <div class="modal-backdrop" id="spDetailModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="spDetailModalTitle">
     <div class="modal">
       <div class="modal-header">
-        <h3 id="spDetailModalTitle">Enquiry Details</h3>
+        <nav class="crumbs" id="spDetailModalTitle" aria-label="Breadcrumb"></nav>
         <button type="button" class="modal-close" id="spDetailModalClose" aria-label="Close modal">&times;</button>
       </div>
       <div class="modal-body" id="spDetailModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Shown from the tap on Take photo / a found QR code until the details are filled in -->
+  <div id="scanLoader" class="scan-loader hidden">
+    <div class="scan-loader-card">
+      <div class="scan-loader-ring" aria-hidden="true">
+        <span class="scan-loader-icon" id="scanLoaderIcon"></span>
+      </div>
+      <div role="status" aria-live="polite">
+        <strong id="scanLoaderTitle"></strong>
+        <p id="scanLoaderText"></p>
+      </div>
+      <button type="button" class="btn btn-secondary btn-block" id="scanLoaderCancel">Cancel</button>
     </div>
   </div>
 

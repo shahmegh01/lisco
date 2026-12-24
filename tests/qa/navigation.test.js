@@ -135,6 +135,7 @@ test('NAV08 back and forward after logout never show signed-in screens', async (
   await page.waitForSelector('#homeScreenPane:not(.hidden)');
   await page.click('.pwa-nav-btn[data-tab="account"]'); // Sign out lives on the Account tab
   await page.click('#logoutBtn');
+  await page.click('.unsaved-leave'); // confirm
   await page.waitForSelector('#loginForm');
   await page.goBack({ waitUntil: 'networkidle' });
   await page.goForward({ waitUntil: 'networkidle' });

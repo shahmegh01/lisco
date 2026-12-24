@@ -1,12 +1,14 @@
 // Styled open list for every single-choice <select>, in the admin and the stall app.
 // The <select> stays the real control: its value, change events and closed look are unchanged,
 // so page code and tests keep using it as before. Only the list that opens is drawn here.
-// Touch screens keep the phone's own picker, which suits fingers better.
+// In the admin, touch screens keep the phone's own picker. The salesperson app draws its list on phones
+// too, right under the box it belongs to.
 (function () {
   'use strict';
   if (window.LiscoDropdown) return;
 
   const fine = window.matchMedia ? window.matchMedia('(pointer: fine)') : { matches: true };
+  const onPhones = () => document.body.classList.contains('pwa-body');
   const SEARCH_FROM = 9; // show a search box when a list has this many options or more
   const CHECK = '<svg class="lx-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 
@@ -14,14 +16,16 @@
 
   function eligible(sel) {
     return sel && sel.tagName === 'SELECT' && !sel.multiple && !(sel.size > 1)
-      && !sel.disabled && !sel.hasAttribute('data-native') && fine.matches;
+      && !sel.disabled && !sel.hasAttribute('data-native') && (fine.matches || onPhones());
   }
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  function open(sel) {
+  // `touch`: opened by a finger. Focus is left alone then, because focusing a <select> makes iPhones
+  // open their own picker as well, and focusing the search box brings up the keyboard.
+  function open(sel, touch = false) {
     close();
     const box = document.createElement('div');
     box.className = 'lx-dd';
@@ -31,14 +35,14 @@
     const count = sel.options.length;
     box.innerHTML = `${count >= SEARCH_FROM ? '<div class="lx-dd-search"><input type="text" placeholder="Search…" aria-label="Search options" autocomplete="off" spellcheck="false" /></div>' : ''}<div class="lx-dd-list"></div>`;
     document.body.appendChild(box);
-    cur = { select: sel, box, list: box.querySelector('.lx-dd-list'), search: box.querySelector('.lx-dd-search input'), items: [], active: -1 };
+    cur = { select: sel, touch, box, list: box.querySelector('.lx-dd-list'), search: box.querySelector('.lx-dd-search input'), items: [], active: -1 };
     sel.classList.add('lx-dd-open');
     sel.setAttribute('aria-expanded', 'true');
     render('');
     position();
     const selIdx = cur.items.findIndex((it) => it.opt.selected);
     setActive(selIdx >= 0 ? selIdx : firstEnabled(), true);
-    if (cur.search) cur.search.focus({ preventScroll: true });
+    if (cur.search && !touch) cur.search.focus({ preventScroll: true });
     box.addEventListener('mousedown', (e) => { if (e.target !== cur.search) e.preventDefault(); });
     box.addEventListener('click', (e) => {
       const el = e.target.closest('.lx-dd-opt');
@@ -89,6 +93,9 @@
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     box.style.minWidth = `${Math.max(160, Math.round(r.width))}px`;
+    // On phones a wide box gets a list of exactly its own width; a small one lines up with its edge.
+    const edge = onPhones() ? 16 : 8;
+    box.style.width = onPhones() && r.width >= 240 ? `${r.width}px` : '';
     const below = vh - r.bottom - 8;
     const above = r.top - 8;
     const up = below < 220 && above > below;
@@ -96,8 +103,11 @@
     cur.list.style.maxHeight = `${room - (cur.search ? 50 : 0)}px`;
     box.classList.toggle('lx-dd-up', up);
     const w = box.offsetWidth;
-    box.style.left = `${Math.max(8, Math.min(r.left, vw - w - 8))}px`;
-    if (up) { box.style.top = ''; box.style.bottom = `${vh - r.top + 4}px`; } else { box.style.bottom = ''; box.style.top = `${r.bottom + 4}px`; }
+    const gap = onPhones() ? 8 : 4;
+    const side = Math.min(edge, r.left); // a box nearer the screen edge than usual keeps its list in line
+    const left = onPhones() && r.left + w > vw - edge ? r.right - w : r.left;
+    box.style.left = `${Math.max(side, Math.min(left, vw - w - side))}px`;
+    if (up) { box.style.top = ''; box.style.bottom = `${vh - r.top + gap}px`; } else { box.style.bottom = ''; box.style.top = `${r.bottom + gap}px`; }
   }
 
   function firstEnabled() {
@@ -132,10 +142,11 @@
     const it = cur && cur.items[i];
     if (!it || it.opt.disabled) return;
     const sel = cur.select;
+    const { touch } = cur;
     const changed = sel.value !== it.opt.value || !it.opt.selected;
     it.opt.selected = true;
     close();
-    sel.focus({ preventScroll: true });
+    if (!touch) sel.focus({ preventScroll: true });
     if (changed) {
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -181,6 +192,28 @@
     open(sel);
   }, true);
 
+  // Fingers: act on a tap, not on a swipe that starts on the box. Cancelling the touch keeps the
+  // phone's own picker away, and a tap outside only closes the list instead of pressing what is under it.
+  let tapFrom = null;
+  document.addEventListener('touchstart', (e) => {
+    tapFrom = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', (e) => {
+    const from = tapFrom;
+    tapFrom = null;
+    const at = e.changedTouches[0];
+    if (!from || !at || Math.hypot(at.clientX - from.x, at.clientY - from.y) > 10) return;
+    if (!onPhones() || (cur && cur.box.contains(e.target))) return;
+    const label = e.target.closest && e.target.closest('label');
+    const sel = (e.target.closest && e.target.closest('select')) || (label && label.control);
+    const was = cur && cur.select;
+    if (was) { e.preventDefault(); close(); }
+    if (!eligible(sel) || sel === was) return;
+    e.preventDefault();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    open(sel, true);
+  }, { capture: true, passive: false });
+
   document.addEventListener('keydown', (e) => {
     if (cur && document.activeElement === cur.select) { onKey(e); return; }
     const sel = e.target;
@@ -191,8 +224,19 @@
     }
   }, true);
 
-  window.addEventListener('resize', close);
-  document.addEventListener('scroll', (e) => { if (cur && !cur.box.contains(e.target)) close(); }, true);
+  // The phone keyboard and the address bar resize and nudge the page: follow the box then, don't close.
+  let lastWidth = window.innerWidth;
+  const typing = () => Boolean(cur && cur.touch && cur.search && document.activeElement === cur.search);
+  window.addEventListener('resize', () => {
+    const turned = window.innerWidth !== lastWidth;
+    lastWidth = window.innerWidth;
+    if (cur && cur.touch && !turned) position(); else close();
+  });
+  document.addEventListener('scroll', (e) => {
+    if (!cur || cur.box.contains(e.target)) return;
+    if (typing()) position(); else close();
+  }, true);
+  window.addEventListener('popstate', close);
   window.addEventListener('blur', close);
 
   window.LiscoDropdown = { close, get openSelect() { return cur ? cur.select : null; } };

@@ -24,6 +24,8 @@ const CHROME_PATHS = [
 ];
 const browserExe = CHROME_PATHS.find((p) => p && fs.existsSync(p));
 
+const SCANS = path.join(__dirname, 'qa', 'scan-benchmark', 'fixtures');
+
 let server;
 let baseUrl;
 let browser;
@@ -113,36 +115,35 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   await page.waitForSelector('#captureScreenPane:not(.hidden)');
   await page.waitForSelector('#stepScanPane:not(.hidden)');
 
-  // Screen 3a: Test Sample vCard QR -> Screen 4 (Visitor Review)
-  // The paste/sample tools are folded away; open them first.
-  await page.click('#moreCaptureOptions > summary');
-  await page.click('#demoQrCardBtn');
+  // Screen 3a: a photo of a vCard QR code -> Screen 4 (Visitor Review)
+  await page.click('.scan-mode-btn[data-mode="qr"]');
+  await page.setInputFiles('#cardFileInput', path.join(SCANS, 'qr', 'qr-vcard-clean-eccL-p8.png'));
   await page.waitForSelector('#stepReviewPane:not(.hidden)');
-  assert.equal(await page.inputValue('#vContactName'), 'Sneha Deshpande');
-  assert.equal(await page.inputValue('#vCompanyName'), 'Mechatronix Automation Systems');
-  assert.equal(await page.inputValue('#vMobile'), '+919845112299');
+  assert.equal(await page.inputValue('#vContactName'), 'Imran Shaikh');
+  assert.equal(await page.inputValue('#vCompanyName'), 'Crescent Pumps Corporation');
+  assert.equal(await page.inputValue('#vMobile'), '+919920318476');
   // One address box holds the whole address now, including city and pincode.
   const addr = await page.inputValue('#vAddress');
-  assert.match(addr, /Bengaluru/);
-  assert.match(addr, /560100/);
+  assert.match(addr, /Mumbai/);
+  assert.match(addr, /400093/);
   assert.equal(await page.$('#vCity'), null, 'the separate city box is gone');
   assert.equal(await page.$('#vPincode'), null, 'the separate pincode box is gone');
   // Extracted data must show EXTRACTED badge, never silently VERIFIED
   assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Extracted/i);
 
-  // Screen 3b: Rescan -> Test Sample Visiting Card (real Tesseract OCR)
+  // Screen 3b: Rescan -> a photo of a visiting card (real Tesseract OCR)
   await page.click('#backToScanBtn');
   await page.waitForSelector('#stepScanPane:not(.hidden)');
-  await page.$eval('#moreCaptureOptions', (d) => { d.open = true; });
-  await page.click('#demoOcrCardBtn');
+  await page.click('.scan-mode-btn[data-mode="ocr"]');
+  await page.setInputFiles('#cardFileInput', path.join(SCANS, 'ocr', 'ocr-classic-scan-p0.png'));
   await page.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 25000 });
 
   const ocrContact = await page.inputValue('#vContactName');
   const ocrCompany = await page.inputValue('#vCompanyName');
   const ocrEmail = await page.inputValue('#vEmail');
   assert.match(ocrContact, /Rohan/i);
-  assert.match(ocrCompany, /VORTEX/i);
-  assert.match(ocrEmail, /vortexind\.in/i);
+  assert.match(ocrCompany, /Sunrise/i);
+  assert.match(ocrEmail, /sunrisepolymers\.in/i);
   assert.match(await page.textContent('.prov-group[data-prov-for="contactName"]'), /Extracted/i);
 
   // Manual edit switches provenance to MANUAL; tapping Verify marks VERIFIED
@@ -192,11 +193,12 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   assert.equal(await page.locator('#chatsMount .lx-tab').count(), 0, 'Salespeople get no Mine/Unassigned/All tabs');
   await page.click('.pwa-nav-btn[data-tab="history"]');
   await page.waitForSelector('#historyScreenPane:not(.hidden)');
+  // New always starts the next visitor at Scan, never back on the last screen.
   await page.click('.pwa-nav-btn[data-tab="capture"]');
-  await page.waitForSelector('#stepSuccessPane:not(.hidden)');
+  await page.waitForSelector('#stepScanPane:not(.hidden)');
 
   // Screen 7: My Enquiries Search + Detail Modal
-  await page.click('#viewMyEnquiriesAfterBtn');
+  await page.click('.pwa-nav-btn[data-tab="history"]');
   await page.waitForSelector('#historyScreenPane:not(.hidden)');
   await page.fill('#historySearchInput', enqCode);
   await page.waitForSelector('.inspect-my-enq-btn');

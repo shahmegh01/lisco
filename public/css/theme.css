@@ -1075,11 +1075,6 @@ table.table {
 
 /* UI pass: long names stay to two lines instead of stretching rows and cards */
 .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-/* Extra capture tools (paste QR text, sample cards) sit behind one tap */
-details.more-capture > summary { list-style: none; cursor: pointer; padding: 11px 14px; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
-details.more-capture > summary::-webkit-details-marker { display: none; }
-details.more-capture > summary::after { content: '+'; font-size: 16px; line-height: 1; color: var(--text-muted); }
-details.more-capture[open] > summary::after { content: '\2212'; }
 /* Product pictures that fail to load show the app icon on a plain tile */
 img.img-fallback { object-fit: contain !important; background: var(--bg-subtle); padding: 4px; }
 /* Enquiry numbers are identifiers, not alerts: graphite on stone, in a fixed-width face */
@@ -1102,9 +1097,15 @@ html.auth-pending body::after {
 /* "Leave without saving?" pop-up */
 .unsaved-layer { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .45); opacity: 0; transition: opacity .15s ease; }
 .unsaved-layer.open { opacity: 1; }
-.unsaved-card { width: 100%; max-width: 400px; background: #fff; border-radius: 16px; padding: 24px 24px 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, .28); transform: translateY(8px) scale(.98); transition: transform .18s ease; text-align: left; }
+.unsaved-card { position: relative; width: 100%; max-width: 400px; background: #fff; border-radius: 16px; padding: 24px 24px 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, .28); transform: translateY(8px) scale(.98); transition: transform .18s ease; text-align: left; }
 .unsaved-layer.open .unsaved-card { transform: none; }
 .unsaved-icon { width: 40px; height: 40px; border-radius: 50%; background: #FEF3E2; color: #B45309; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+.unsaved-icon.is-danger { background: #FEF3F2; color: #B42318; }
+.unsaved-icon svg { width: 20px; height: 20px; }
+.unsaved-x { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted, #6B7280); cursor: pointer; }
+.unsaved-x:hover, .unsaved-x:active { background: #F3F4F6; }
+.unsaved-x:focus-visible { outline: 2px solid var(--brand-200, #BFDBFE); }
+.unsaved-x svg { width: 20px; height: 20px; }
 .unsaved-card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; color: var(--text-primary, #111827); }
 .unsaved-card p { margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: var(--text-secondary, #4B5563); }
 .unsaved-actions { display: flex; justify-content: flex-end; gap: 10px; }

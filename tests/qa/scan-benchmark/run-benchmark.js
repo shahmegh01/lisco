@@ -370,13 +370,10 @@ async function ocrUpload(c, token, file, prepared) {
       await p.click('#loginSubmitBtn');
     }
     await p.waitForSelector('#homeScreenPane:not(.hidden)');
-    await p.click('.pwa-nav-btn[data-tab="capture"]');
-    await p.waitForSelector('#stepScanPane:not(.hidden)');
-    await p.click('.scan-mode-btn[data-mode="qr"]');
     const pcdp = await ectx.newCDPSession(p);
     await pcdp.send('Emulation.setCPUThrottlingRate', { rate: PHONE_CPU_SLOWDOWN });
     const t0 = Date.now();
-    await p.click('#startCameraBtn');
+    await p.click('#homeScanQrBtn'); // opens the camera straight away
     let ok = true;
     await p.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 30000 }).catch(() => { ok = false; });
     const name = ok ? await p.inputValue('#vContactName') : '';
