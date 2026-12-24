@@ -134,7 +134,7 @@ async function runCameraCase({ width, height, viewport, label }) {
   await page.click('#startNewEnquiryBtn');
   await page.waitForSelector('#stepScanPane:not(.hidden)');
 
-  await page.click('#startCameraBtn');
+  // "Scan visiting card" on Home opens the camera by itself.
   await page.waitForSelector('#cameraVideo:not(.hidden)');
   await page.waitForFunction(() => {
     const v = document.getElementById('cameraVideo');

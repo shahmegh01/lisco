@@ -1,5 +1,5 @@
-const CACHE_NAME = 'exhibition-leadpro-v12';
-const ASSETS = ['/app', '/css/theme.css', '/js/boot.js', '/js/unsaved.js', '/js/app.js', '/js/scan-prep.js', '/manifest.json'];
+const CACHE_NAME = 'exhibition-leadpro-v16';
+const ASSETS = ['/app', '/css/theme.css', '/css/app.css', '/js/boot.js', '/js/unsaved.js', '/js/app.js', '/js/scan-prep.js', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
