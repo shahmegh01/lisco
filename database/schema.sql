@@ -9,13 +9,6 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS roles (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(60) NOT NULL UNIQUE,
-  description VARCHAR(255) DEFAULT '',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE TABLE IF NOT EXISTS exhibitions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(180) NOT NULL,
@@ -167,51 +160,6 @@ CREATE TABLE IF NOT EXISTS enquiry_notes (
   INDEX idx_notes_enquiry (enquiry_id),
   CONSTRAINT fk_note_enquiry FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE CASCADE,
   CONSTRAINT fk_note_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS customer_consents (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  enquiry_id INT NOT NULL,
-  phone VARCHAR(40) NOT NULL,
-  consent_granted TINYINT(1) NOT NULL DEFAULT 1,
-  consent_source VARCHAR(60) NOT NULL DEFAULT 'stall_form',
-  captured_by INT NULL,
-  captured_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_consent_enquiry FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE CASCADE,
-  CONSTRAINT fk_consent_user FOREIGN KEY (captured_by) REFERENCES users(id) ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS whatsapp_templates (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(120) NOT NULL UNIQUE,
-  meta_template_name VARCHAR(120) NOT NULL,
-  language_code VARCHAR(20) NOT NULL DEFAULT 'en',
-  body TEXT NOT NULL,
-  approval_status ENUM('approved', 'pending', 'rejected') NOT NULL DEFAULT 'approved',
-  is_default TINYINT(1) NOT NULL DEFAULT 0,
-  is_active TINYINT(1) NOT NULL DEFAULT 1,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS whatsapp_logs (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  enquiry_id INT NOT NULL,
-  template_id INT NULL,
-  recipient_phone VARCHAR(40) NOT NULL,
-  recipient_name VARCHAR(160) NOT NULL,
-  message_body TEXT NOT NULL,
-  provider_message_id VARCHAR(140) DEFAULT '',
-  delivery_status ENUM('queued', 'sent', 'delivered', 'read', 'failed') NOT NULL DEFAULT 'queued',
-  error_message TEXT,
-  mode ENUM('sandbox', 'cloud') NOT NULL DEFAULT 'sandbox',
-  retry_count INT NOT NULL DEFAULT 0,
-  last_retry_at DATETIME NULL,
-  sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  delivered_at DATETIME NULL,
-  read_at DATETIME NULL,
-  updated_at DATETIME NULL,
-  CONSTRAINT fk_wa_enquiry FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE CASCADE,
-  CONSTRAINT fk_wa_template FOREIGN KEY (template_id) REFERENCES whatsapp_templates(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS activity_logs (

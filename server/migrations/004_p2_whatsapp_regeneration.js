@@ -22,6 +22,11 @@ module.exports = {
   version: '004',
   name: 'whatsapp_regeneration',
   async up(ctx) {
+    // whatsapp_logs is only there on databases made before migration 013 removed it.
+    const table = ctx.dbClient === 'mysql'
+      ? await ctx.get('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['whatsapp_logs'])
+      : await ctx.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'whatsapp_logs'");
+    if (!table) return;
     await addColumnIfMissing(ctx, 'whatsapp_logs', 'body_superseded', 'TEXT NULL');
     await addColumnIfMissing(ctx, 'whatsapp_logs', 'regenerated_at', 'TEXT NULL');
   },

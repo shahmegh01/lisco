@@ -123,38 +123,6 @@ function getSqliteSchema() {
       requirement_notes TEXT DEFAULT ''
     );
 
-    -- Legacy: unused since WhatsApp moved to the inbox tables (migration 008). Kept for older records.
-    CREATE TABLE IF NOT EXISTS whatsapp_templates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      meta_template_name TEXT NOT NULL,
-      language_code TEXT NOT NULL DEFAULT 'en',
-      body TEXT NOT NULL,
-      approval_status TEXT NOT NULL DEFAULT 'approved',
-      is_default INTEGER NOT NULL DEFAULT 0,
-      is_active INTEGER NOT NULL DEFAULT 1,
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS whatsapp_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      enquiry_id INTEGER NOT NULL REFERENCES enquiries(id) ON DELETE CASCADE,
-      template_id INTEGER NULL REFERENCES whatsapp_templates(id) ON DELETE SET NULL,
-      recipient_phone TEXT NOT NULL,
-      recipient_name TEXT NOT NULL,
-      message_body TEXT NOT NULL,
-      provider_message_id TEXT DEFAULT '',
-      delivery_status TEXT NOT NULL DEFAULT 'queued',
-      error_message TEXT DEFAULT '',
-      mode TEXT NOT NULL DEFAULT 'sandbox',
-      retry_count INTEGER NOT NULL DEFAULT 0,
-      last_retry_at TEXT NULL,
-      sent_at TEXT NOT NULL DEFAULT (datetime('now')),
-      delivered_at TEXT NULL,
-      read_at TEXT NULL,
-      updated_at TEXT NULL
-    );
-
     CREATE TABLE IF NOT EXISTS app_settings (
       setting_key TEXT PRIMARY KEY,
       setting_value TEXT NOT NULL,
@@ -241,6 +209,8 @@ async function transaction(fn) {
 }
 
 async function initDb(options = {}) {
+  // Starting again (tests do) closes the previous connection first, so no pool is left open.
+  await closeDb();
   if (config.dbClient === 'mysql') {
     const mysql = require('mysql2/promise');
     mysqlPool = mysql.createPool({
@@ -252,6 +222,10 @@ async function initDb(options = {}) {
       waitForConnections: true,
       connectionLimit: 10,
       multipleStatements: true,
+      // Return values the way SQLite does, which is what the rest of LISCO expects: dates and
+      // times as text ('2026-12-24', '2026-12-24 10:00:00') and DECIMAL money columns as numbers.
+      dateStrings: true,
+      decimalNumbers: true,
     });
     const schemaPath = path.join(__dirname, '..', 'database', 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');

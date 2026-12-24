@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
+const { syncMainExhibition } = require('../utils/assignments');
 const { EMAIL_FORMAT_RE, InputError, text, textOr, passwordProblem, isUniqueViolation } = require('../utils/validate');
 
 
@@ -179,6 +180,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     for (const exId of exList) {
       await db.run('INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)', [exId, userId]);
     }
+    await syncMainExhibition(userId, { keepMain: true });
 
     await logActivity({
       actorUserId: req.user.id,
@@ -262,6 +264,8 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
         await db.run('INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)', [exId, id]);
       }
     }
+    // A main exhibition sent with the salesperson joins their list; one left over from before does not.
+    await syncMainExhibition(id, { keepMain: assigned_exhibition_id !== undefined && assigned_exhibition_id !== null && assigned_exhibition_id !== '' });
 
     await logActivity({
       actorUserId: req.user.id,

@@ -10,8 +10,9 @@ const migration009 = require('./009_exhibition_welcome_switch');
 const migration010 = require('./010_sales_suite');
 const migration011 = require('./011_branches_banks');
 const migration012 = require('./012_admin_notifications');
+const migration013 = require('./013_schema_cleanup');
 
-const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012];
+const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013];
 
 async function runMigrations(ctx) {
   const isMysql = ctx.dbClient === 'mysql';

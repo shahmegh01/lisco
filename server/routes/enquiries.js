@@ -126,14 +126,15 @@ async function buildEnquiryFilter(queryParams, user) {
 
   if (search && search.trim()) {
     // A search box is not a pattern box: % and _ typed by a person must match themselves.
-    const literal = search.trim().toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`);
+    // The escape character is '!', not a backslash: MySQL reads ESCAPE '\\' as an unfinished string.
+    const literal = search.trim().toLowerCase().replace(/[!%_]/g, (m) => `!${m}`);
     const q = `%${literal}%`;
     where += ` AND (
-      LOWER(en.enquiry_code) LIKE ? ESCAPE '\\' OR
-      LOWER(en.company_name) LIKE ? ESCAPE '\\' OR
-      LOWER(en.contact_name) LIKE ? ESCAPE '\\' OR
-      LOWER(en.mobile) LIKE ? ESCAPE '\\' OR
-      LOWER(en.email) LIKE ? ESCAPE '\\'
+      LOWER(en.enquiry_code) LIKE ? ESCAPE '!' OR
+      LOWER(en.company_name) LIKE ? ESCAPE '!' OR
+      LOWER(en.contact_name) LIKE ? ESCAPE '!' OR
+      LOWER(en.mobile) LIKE ? ESCAPE '!' OR
+      LOWER(en.email) LIKE ? ESCAPE '!'
     )`;
     params.push(q, q, q, q, q);
   }
@@ -1034,10 +1035,11 @@ router.post('/', requireAuth, async (req, res) => {
         names.push(item.name);
       }
 
+      // The consent record: who captured it, when, for which number.
       await db.run(
-        `INSERT INTO customer_consents (enquiry_id, phone, consent_granted, consent_source, captured_by, captured_at)
-         VALUES (?, ?, ?, 'stall_form', ?, ?)`,
-        [newId, waPhone, consent, req.user.id, createdAt]
+        `INSERT INTO activity_logs (actor_user_id, entity_type, entity_id, action, details_json, ip_address, created_at)
+         VALUES (?, 'enquiry', ?, 'consent.recorded', ?, ?, ?)`,
+        [req.user.id, newId, JSON.stringify({ phone: waPhone, granted: Number(consent) === 1, source: 'stall_form' }), req.ip || '', createdAt]
       );
 
       return { enquiryId: newId, enquiryCode: finalCode, productNames: names };

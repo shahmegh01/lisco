@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
+const { syncMainExhibition } = require('../utils/assignments');
 const { InputError, text, textOr, isRealDate, isUniqueViolation } = require('../utils/validate');
 
 const router = express.Router();
@@ -224,6 +225,7 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     );
 
     if (Array.isArray(salesperson_ids)) {
+      const before = await db.query('SELECT user_id FROM exhibition_salespeople WHERE exhibition_id = ?', [id]);
       await db.run('DELETE FROM exhibition_salespeople WHERE exhibition_id = ?', [id]);
       for (const uid of [...new Set(salesperson_ids.map(Number))]) {
         const sp = await db.get("SELECT id FROM users WHERE id = ? AND role = 'salesperson'", [uid]);
@@ -231,6 +233,8 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
           await db.run('INSERT INTO exhibition_salespeople (exhibition_id, user_id) VALUES (?, ?)', [id, uid]);
         }
       }
+      // Someone taken off this exhibition loses it as their main exhibition too, and with it access.
+      for (const r of before) await syncMainExhibition(r.user_id);
     }
 
     await logActivity({
