@@ -1,4 +1,4 @@
-// Admin sales screens: Customers, Payments, GST rates, Currencies, Print templates and CSV import.
+// Admin sales screens: Customers, Payments, GST rates, Currencies, document templates and CSV import.
 // Call LiscoSalesAdmin.init({ token, toast, openEnquiry }) once; admin.js calls a page function
 // (customers(), payments() ...) each time that page is shown.
 (() => {
@@ -127,59 +127,55 @@
   // ===========================================================================
   // CUSTOMERS
   // ===========================================================================
-  const cust = { search: '', due: false, timer: null, built: false };
+  const cust = { list: null, owners: null };
 
   async function customers() {
-    const root = mount('customers');
-    if (!cust.built) {
-      cust.built = true;
-      root.innerHTML = `
-        <div class="view-toolbar">
-          <div class="sa-toolbar-left">
-            <input type="search" class="form-control" data-el="search" placeholder="Search company, contact, GSTIN, phone, email" />
-            <label class="sa-check"><input type="checkbox" data-el="due"> Money due only</label>
-          </div>
-          <div class="sa-toolbar-right">
-            <button type="button" class="btn btn-secondary sa-icon-btn" data-act="import">${window.LeadProIcon ? window.LeadProIcon('upload') : ''}Import CSV</button>
-            <button type="button" class="btn btn-primary" data-act="new">+ New customer</button>
-          </div>
-        </div>
-        <div class="card"><div class="table-wrap"><table class="table">
-          <thead><tr><th>Company</th><th>GSTIN</th><th>State</th><th>Salesperson</th><th class="num">Quoted</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
-          <tbody data-el="rows"></tbody></table></div></div>
-        <p class="view-hint sa-foot-hint">A customer record is made automatically the first time you make a quotation for a visitor, and filled in again on the next one.</p>`;
-      root.querySelector('[data-el="search"]').addEventListener('input', (e) => {
-        clearTimeout(cust.timer);
-        cust.timer = setTimeout(() => { cust.search = e.target.value.trim(); customers(); }, 300);
+    if (!cust.list) {
+      const name = (c) => c.companyName || c.contactName || '';
+      cust.list = window.LiscoList.create(mount('customers'), {
+        searchPlaceholder: 'Search company, contact, GSTIN, phone, email',
+        filters: [
+          { key: 'due', label: 'Money due only', type: 'check' },
+          { key: 'owner', label: 'Salesperson', type: 'select', options: () => [['', 'All salespeople'], ...(cust.owners || []).map((u) => [String(u.id), u.name])] },
+        ],
+        exportName: 'customers',
+        actions: [
+          { label: 'Import CSV', icon: 'upload', onClick: () => importWizard('customers', () => cust.list.reload()) },
+          { label: '+ New customer', primary: true, onClick: () => editCustomer(null, () => cust.list.reload()) },
+        ],
+        columns: [
+          { label: 'Company', cls: 'fl-wide', html: (c) => `<b>${esc(name(c))}</b>${c.isActive ? '' : ' <span class="badge badge-gray">Inactive</span>'}<div class="cell-sub">${esc(c.companyName ? c.contactName : '')}${c.phone ? ` &middot; ${esc(c.phone)}` : ''}</div>`,
+            text: name, sort: name },
+          { label: 'Contact', exportOnly: true, text: (c) => (c.companyName ? c.contactName : '') },
+          { label: 'Phone', exportOnly: true, text: (c) => c.phone || '' },
+          { label: 'Email', exportOnly: true, text: (c) => c.email || '' },
+          { label: 'GSTIN', cls: 'mono', html: (c) => esc(c.gstin) || '<span class="cell-sub">&mdash;</span>', text: (c) => c.gstin || '', sort: (c) => c.gstin || '' },
+          { label: 'State', html: (c) => esc(c.billingState || (c.country !== 'India' ? c.country : '')), text: (c) => c.billingState || c.country || '', sort: (c) => c.billingState || '' },
+          { label: 'Salesperson', html: (c) => esc(c.ownerName), text: (c) => c.ownerName || '', sort: (c) => c.ownerName || '' },
+          { label: 'Quoted', cls: 'num tabular', html: (c) => `${inrShort(c.stats.quoted)}<div class="cell-sub">${c.stats.quotations} quote${c.stats.quotations === 1 ? '' : 's'}</div>`, text: (c) => c.stats.quoted, sort: (c) => Number(c.stats.quoted) },
+          { label: 'Invoiced', cls: 'num tabular', html: (c) => inrShort(c.stats.invoiced), text: (c) => c.stats.invoiced, sort: (c) => Number(c.stats.invoiced) },
+          { label: 'Received', cls: 'num tabular', html: (c) => inrShort(c.stats.received), text: (c) => c.stats.received, sort: (c) => Number(c.stats.received) },
+          { label: 'Due', cls: 'num tabular', html: (c) => (c.stats.due > 0 ? `<b class="sa-due">${inrShort(c.stats.due)}</b>` : '<span class="cell-sub">&mdash;</span>'), text: (c) => c.stats.due, sort: (c) => Number(c.stats.due) },
+        ],
+        rowAttrs: (c) => `class="row-click" data-id="${c.id}" tabindex="0"`,
+        load: async (st) => {
+          const f = st.active();
+          const params = new URLSearchParams();
+          if (st.search) params.set('search', st.search);
+          if (f.due) params.set('due', '1');
+          if (f.owner) params.set('ownerId', f.owner);
+          return (await api(`/api/customers?${params}`)).customers;
+        },
+        empty: (st) => (st.search || st.filters.due || st.filters.owner ? 'No customers match.'
+          : 'No customers yet. A customer is made automatically with the first quotation for a visitor, or add or import them.'),
       });
-      root.querySelector('[data-el="due"]').addEventListener('change', (e) => { cust.due = e.target.checked; customers(); });
-      root.querySelector('[data-act="new"]').addEventListener('click', () => editCustomer(null, customers));
-      root.querySelector('[data-act="import"]').addEventListener('click', () => importWizard('customers', customers));
-      root.querySelector('[data-el="rows"]').addEventListener('click', (e) => {
-        const tr = e.target.closest('[data-id]');
-        if (tr) openCustomer(Number(tr.dataset.id));
-      });
+      const tbody = cust.list.tbody;
+      const open = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('button, a')) openCustomer(Number(tr.dataset.id)); };
+      tbody.addEventListener('click', open);
+      tbody.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); open(e); } });
+      api('/api/salespeople').then((d) => { cust.owners = d.salespeople || []; }).catch(() => { cust.owners = []; });
     }
-    const params = new URLSearchParams();
-    if (cust.search) params.set('search', cust.search);
-    if (cust.due) params.set('due', '1');
-    const tbody = root.querySelector('[data-el="rows"]');
-    try {
-      const { customers: list } = await api(`/api/customers?${params}`);
-      tbody.innerHTML = list.length ? list.map((c) => `
-        <tr class="row-click" data-id="${c.id}" tabindex="0">
-          <td><b>${esc(c.companyName || c.contactName)}</b>${c.isActive ? '' : ' <span class="badge badge-gray">Inactive</span>'}<div class="cell-sub">${esc(c.companyName ? c.contactName : '')}${c.phone ? ` &middot; ${esc(c.phone)}` : ''}</div></td>
-          <td class="mono">${esc(c.gstin) || '<span class="cell-sub">&mdash;</span>'}</td>
-          <td>${esc(c.billingState || (c.country !== 'India' ? c.country : ''))}</td>
-          <td>${esc(c.ownerName)}</td>
-          <td class="num tabular">${inrShort(c.stats.quoted)}<div class="cell-sub">${c.stats.quotations} quote${c.stats.quotations === 1 ? '' : 's'}</div></td>
-          <td class="num tabular">${inrShort(c.stats.invoiced)}</td>
-          <td class="num tabular">${inrShort(c.stats.received)}</td>
-          <td class="num tabular">${c.stats.due > 0 ? `<b class="sa-due">${inrShort(c.stats.due)}</b>` : '<span class="cell-sub">&mdash;</span>'}</td>
-        </tr>`).join('') : empty(cust.search || cust.due ? 'No customers match.' : 'No customers yet. They appear here when you make the first quotation for a visitor, or add or import them.', 8);
-    } catch (err) {
-      tbody.innerHTML = empty(esc(err.message), 8);
-    }
+    return cust.list.reload();
   }
 
   function customerForm(c = {}) {
@@ -326,104 +322,87 @@
   // ===========================================================================
   // PAYMENTS
   // ===========================================================================
-  const pay = { tab: 'received', search: '', mode: '', from: '', to: '', timer: null, built: false };
+  const pay = { list: null, totalInr: 0, dueInr: 0, dueCount: 0, foreign: 0 };
+  const RECEIVED_COLS = [
+    { label: 'Receipt', cls: 'nowrap', html: (p) => `<b>${esc(p.receiptNumber)}</b><div class="cell-sub">by ${esc(p.recordedBy)}</div>`, text: (p) => p.receiptNumber, sort: (p) => p.receiptNumber },
+    { label: 'Against', html: (p) => `<button type="button" class="link-btn nowrap" data-pact="doc" data-id="${p.documentId}">${esc(p.documentNumber)}</button><div class="cell-sub">${esc(p.documentTypeLabel)}</div>`,
+      text: (p) => p.documentNumber, sort: (p) => p.documentNumber },
+    { label: 'Customer', cls: 'fl-wide', html: (p) => esc(p.customer), text: (p) => p.customer || '', sort: (p) => p.customer || '' },
+    { label: 'Mode', html: (p) => `${esc(p.modeLabel)}${p.reference ? `<div class="cell-sub">${esc(p.reference)}</div>` : ''}`, text: (p) => p.modeLabel, sort: (p) => p.modeLabel },
+    { label: 'Reference', exportOnly: true, text: (p) => p.reference || '' },
+    { label: 'Paid on', cls: 'nowrap', html: (p) => esc(D().fmtDate(p.paidOn)), text: (p) => p.paidOn, sort: (p) => p.paidOn },
+    { label: 'Amount', cls: 'num tabular nowrap', html: (p) => `<b>${money(p.amount, p.currency)}</b>${p.currency !== 'INR' ? `<div class="cell-sub">${inrShort(p.amountInr)}</div>` : ''}`,
+      text: (p) => p.amount, sort: (p) => Number(p.amountInr ?? p.amount) },
+    { label: 'Currency', exportOnly: true, text: (p) => p.currency },
+    { label: '', cls: 'num sa-row-actions', html: (p) => `
+      <button type="button" class="btn btn-sm btn-ghost" data-pact="receipt" data-id="${p.id}">Receipt</button>
+      <button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-pact="delete" data-id="${p.id}" data-number="${esc(p.receiptNumber)}">Delete</button>` },
+  ];
+  const DUE_COLS = [
+    { label: 'Document', html: (d) => `<button type="button" class="link-btn nowrap" data-pact="doc" data-id="${d.id}">${esc(d.number)}</button><div class="cell-sub">${esc(d.typeLabel)}</div>`, text: (d) => d.number, sort: (d) => d.number },
+    { label: 'Type', exportOnly: true, text: (d) => d.typeLabel },
+    { label: 'Customer', cls: 'fl-wide', html: (d) => esc(d.customer), text: (d) => d.customer || '', sort: (d) => d.customer || '' },
+    { label: 'Total', cls: 'num tabular', html: (d) => money(d.total, d.currency), text: (d) => d.total, sort: (d) => Number(d.total) },
+    { label: 'Paid', cls: 'num tabular', html: (d) => money(d.paid, d.currency), text: (d) => d.paid, sort: (d) => Number(d.paid) },
+    { label: 'Due', cls: 'num tabular', html: (d) => `<b class="sa-due">${money(d.balance, d.currency)}</b>`, text: (d) => d.balance, sort: (d) => Number(d.balance) },
+    { label: 'Currency', exportOnly: true, text: (d) => d.currency },
+    { label: '', cls: 'num', html: (d) => `<button type="button" class="btn btn-sm btn-secondary" data-pact="pay" data-id="${d.id}">Record payment</button>` },
+  ];
 
   async function payments() {
-    const root = mount('payments');
-    if (!pay.built) {
-      pay.built = true;
-      root.innerHTML = `
-        <div class="sa-kpis">
-          <div class="sa-kpi"><span>Received</span><b data-el="kReceived">&ndash;</b><small data-el="kReceivedSub">in the dates shown</small></div>
-          <div class="sa-kpi sa-kpi-due"><span>Still due</span><b data-el="kDue">&ndash;</b><small data-el="kDueSub"></small></div>
-        </div>
-        <div class="card filter-card">
-          <div class="card-header">
-            <div class="chip-row">
-              <button type="button" class="filter-chip active" data-ptab="received">Received</button>
-              <button type="button" class="filter-chip" data-ptab="due">Due</button>
-            </div>
-            <button type="button" class="btn btn-primary btn-sm" data-act="record">+ Record payment</button>
-          </div>
-          <div class="card-body">
-            <div class="filter-bar">
-              <input type="search" class="form-control" data-el="search" placeholder="Search receipt, invoice number, company, reference" />
-              <select class="form-control" data-el="mode" data-only="received" aria-label="Payment mode"><option value="">Any mode</option>${Object.entries(PAY_MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-              <input type="date" class="form-control" data-el="from" data-only="received" aria-label="From date" />
-              <input type="date" class="form-control" data-el="to" data-only="received" aria-label="To date" />
-            </div>
-          </div>
-        </div>
-        <div class="card"><div class="table-wrap"><table class="table"><thead data-el="head"></thead><tbody data-el="rows"></tbody></table></div></div>`;
-      const q = (sel) => root.querySelector(sel);
-      root.querySelectorAll('[data-ptab]').forEach((b) => b.addEventListener('click', () => {
-        root.querySelectorAll('[data-ptab]').forEach((x) => x.classList.toggle('active', x === b));
-        pay.tab = b.dataset.ptab;
-        payments();
-      }));
-      q('[data-el="search"]').addEventListener('input', (e) => { clearTimeout(pay.timer); pay.timer = setTimeout(() => { pay.search = e.target.value.trim(); payments(); }, 300); });
-      for (const k of ['mode', 'from', 'to']) q(`[data-el="${k}"]`).addEventListener('change', (e) => { pay[k] = e.target.value; payments(); });
-      q('[data-act="record"]').addEventListener('click', () => recordPayment(null, payments));
-      q('[data-el="rows"]').addEventListener('click', async (e) => {
+    if (!pay.list) {
+      const received = (st) => st.tab === 'received';
+      const reload = () => pay.list.reload();
+      pay.list = window.LiscoList.create(mount('payments'), {
+        tabs: [{ value: 'received', label: 'Received' }, { value: 'due', label: 'Due' }],
+        searchPlaceholder: 'Search receipt, invoice number, company, reference',
+        filters: [
+          { key: 'mode', label: 'Mode', type: 'select', visible: received, options: [['', 'Any mode'], ...Object.entries(PAY_MODES)] },
+          { key: 'from', label: 'Paid on or after', type: 'date', visible: received },
+          { key: 'to', label: 'Paid on or before', type: 'date', visible: received },
+        ],
+        exportName: (st) => (received(st) ? 'payments' : 'money-due'),
+        actions: [{ label: '+ Record payment', primary: true, onClick: () => recordPayment(null, reload) }],
+        columns: (st) => (received(st) ? RECEIVED_COLS : DUE_COLS),
+        load: async (st) => {
+          if (!received(st)) {
+            const list = (await api(`/api/payments/due${st.search ? `?search=${encodeURIComponent(st.search)}` : ''}`)).documents;
+            pay.dueInr = list.reduce((sum, d) => sum + (d.currency === 'INR' ? d.balance : 0), 0);
+            pay.foreign = list.filter((d) => d.currency !== 'INR').length;
+            return list;
+          }
+          const f = st.active();
+          const params = new URLSearchParams();
+          if (st.search) params.set('search', st.search);
+          for (const k of ['mode', 'from', 'to']) if (f[k]) params.set(k, f[k]);
+          const data = await api(`/api/payments?${params}`);
+          pay.totalInr = data.totalInr;
+          return data.payments;
+        },
+        summary: (st) => (received(st)
+          ? (st.rows.length ? `&middot; <b>${inrShort(pay.totalInr)}</b> received` : '')
+          : (st.rows.length ? `&middot; <b class="sa-due">${inrShort(pay.dueInr)}</b> still due${pay.foreign ? ` (${pay.foreign} in other currencies not added)` : ''}` : '')),
+        empty: (st) => (received(st)
+          ? (st.search || Object.values(st.active()).some(Boolean) ? 'No payments match.' : 'No payments recorded yet. Use <b>+ Record payment</b> when money arrives against a proforma or tax invoice.')
+          : (st.search ? 'Nothing due matches.' : 'Nothing is due. Every proforma and tax invoice is paid.')),
+      });
+      pay.list.tbody.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-pact]');
         if (!b) return;
         const id = Number(b.dataset.id);
         if (b.dataset.pact === 'receipt') openPdfBlob(`/api/payments/${id}/receipt`);
-        if (b.dataset.pact === 'doc') D().openDocument(id, { onChange: payments });
-        if (b.dataset.pact === 'pay') recordPayment(id, payments);
+        if (b.dataset.pact === 'doc') D().openDocument(id, { onChange: reload });
+        if (b.dataset.pact === 'pay') recordPayment(id, reload);
         if (b.dataset.pact === 'delete' && await confirmBox('Delete this payment?', `Receipt ${b.dataset.number} is removed and the invoice shows that amount as due again.`, 'Delete payment', true)) {
           try {
             await api(`/api/payments/${id}`, { method: 'DELETE' });
             cfg.toast('Payment deleted');
-            payments();
+            reload();
           } catch (err) { cfg.toast(err.message, true); }
         }
       });
     }
-    root.querySelectorAll('[data-only="received"]').forEach((f) => f.classList.toggle('hidden', pay.tab !== 'received'));
-    const thead = root.querySelector('[data-el="head"]');
-    const tbody = root.querySelector('[data-el="rows"]');
-    try {
-      const dueData = await api(`/api/payments/due${pay.tab === 'due' && pay.search ? `?search=${encodeURIComponent(pay.search)}` : ''}`);
-      const dueInr = dueData.documents.reduce((s, d) => s + d.balance * (d.currency === 'INR' ? 1 : 0), 0);
-      const foreign = dueData.documents.filter((d) => d.currency !== 'INR').length;
-      root.querySelector('[data-el="kDue"]').textContent = inrShort(dueInr);
-      root.querySelector('[data-el="kDueSub"]').textContent = `${dueData.documents.length} invoice${dueData.documents.length === 1 ? '' : 's'}${foreign ? `, ${foreign} in other currencies not added` : ''}`;
-      if (pay.tab === 'due') {
-        thead.innerHTML = '<tr><th>Document</th><th>Customer</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Due</th><th></th></tr>';
-        tbody.innerHTML = dueData.documents.length ? dueData.documents.map((d) => `
-          <tr>
-            <td><button type="button" class="link-btn nowrap" data-pact="doc" data-id="${d.id}">${esc(d.number)}</button><div class="cell-sub">${esc(d.typeLabel)}</div></td>
-            <td>${esc(d.customer)}</td>
-            <td class="num tabular">${money(d.total, d.currency)}</td>
-            <td class="num tabular">${money(d.paid, d.currency)}</td>
-            <td class="num tabular"><b class="sa-due">${money(d.balance, d.currency)}</b></td>
-            <td class="num"><button type="button" class="btn btn-sm btn-secondary" data-pact="pay" data-id="${d.id}">Record payment</button></td>
-          </tr>`).join('') : empty('Nothing is due. Every proforma and tax invoice is paid.', 6);
-        return;
-      }
-      const params = new URLSearchParams();
-      for (const k of ['search', 'mode', 'from', 'to']) if (pay[k]) params.set(k, pay[k]);
-      const data = await api(`/api/payments?${params}`);
-      root.querySelector('[data-el="kReceived"]').textContent = inrShort(data.totalInr);
-      root.querySelector('[data-el="kReceivedSub"]').textContent = pay.from || pay.to ? `${pay.from || 'start'} to ${pay.to || 'today'}` : 'all time';
-      thead.innerHTML = '<tr><th>Receipt</th><th>Against</th><th>Customer</th><th>Mode</th><th>Paid on</th><th class="num">Amount</th><th></th></tr>';
-      tbody.innerHTML = data.payments.length ? data.payments.map((p) => `
-        <tr>
-          <td><b>${esc(p.receiptNumber)}</b><div class="cell-sub">by ${esc(p.recordedBy)}</div></td>
-          <td><button type="button" class="link-btn nowrap" data-pact="doc" data-id="${p.documentId}">${esc(p.documentNumber)}</button><div class="cell-sub">${esc(p.documentTypeLabel)}</div></td>
-          <td>${esc(p.customer)}</td>
-          <td>${esc(p.modeLabel)}${p.reference ? `<div class="cell-sub">${esc(p.reference)}</div>` : ''}</td>
-          <td>${esc(D().fmtDate(p.paidOn))}</td>
-          <td class="num tabular"><b>${money(p.amount, p.currency)}</b>${p.currency !== 'INR' ? `<div class="cell-sub">${inrShort(p.amountInr)}</div>` : ''}</td>
-          <td class="num sa-row-actions">
-            <button type="button" class="btn btn-sm btn-ghost" data-pact="receipt" data-id="${p.id}">Receipt</button>
-            <button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-pact="delete" data-id="${p.id}" data-number="${esc(p.receiptNumber)}">Delete</button>
-          </td>
-        </tr>`).join('') : empty(pay.search || pay.mode || pay.from || pay.to ? 'No payments match.' : 'No payments recorded yet. Use <b>Record payment</b> when money arrives against a proforma or tax invoice.', 7);
-    } catch (err) {
-      tbody.innerHTML = empty(esc(err.message), 7);
-    }
+    return pay.list.reload();
   }
 
   // Record a payment: against a given document, or pick one of the documents with money due.
@@ -447,6 +426,7 @@
       </div>
       <div class="docs-foot"><button type="button" class="docs-btn docs-btn-ghost" data-act="close">Cancel</button>
       <button type="button" class="docs-btn docs-btn-primary" data-act="save">Record payment</button></div>`, { size: 'md' });
+    s.$('.docs-sheet').setAttribute('data-save-ready', '');
     const pick = s.$('[data-k="documentId"]');
     if (documentId) pick.value = String(documentId);
     const sync = () => {
@@ -481,9 +461,7 @@
     if (!root.dataset.built) {
       root.dataset.built = '1';
       root.innerHTML = `
-        <div class="view-toolbar"><p class="view-hint">Products and document lines pick one of these rates. The default is used for new products and custom lines.</p>
-          <button type="button" class="btn btn-primary" data-act="new">+ Add GST rate</button></div>
-        <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th class="num">Rate</th><th>Description</th><th class="num">Products</th><th>Status</th><th></th></tr></thead><tbody data-el="rows"></tbody></table></div></div>`;
+        <div class="card"><div class="card-bar"><span class="card-bar-note" data-el="count"></span><button type="button" class="btn btn-primary" data-act="new">+ Add GST rate</button></div><div class="table-wrap"><table class="table sa-tax-table"><thead><tr><th>Name</th><th class="num">Rate</th><th>Description</th><th class="num">Products</th><th>Actions</th></tr></thead><tbody data-el="rows"></tbody></table></div></div>`;
       root.querySelector('[data-act="new"]').addEventListener('click', () => editTax(null));
       root.querySelector('[data-el="rows"]').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-tact]');
@@ -492,8 +470,7 @@
         try {
           if (b.dataset.tact === 'edit') editTax(t);
           if (b.dataset.tact === 'default') { await api(`/api/sales-setup/taxes/${t.id}`, { method: 'PUT', body: { isDefault: true } }); cfg.toast(`${t.name} is now the default`); taxes(); }
-          if (b.dataset.tact === 'toggle') { await api(`/api/sales-setup/taxes/${t.id}`, { method: 'PUT', body: { isActive: !t.isActive } }); taxes(); }
-          if (b.dataset.tact === 'delete' && await confirmBox(`Delete ${t.name}?`, 'Only rates never used on a product or document can be deleted.', 'Delete', true)) {
+          if (b.dataset.tact === 'delete' && await confirmBox(`Delete ${t.name}?`, 'This can\'t be undone. A rate already used on a product or document can\'t be deleted.', 'Delete', true)) {
             await api(`/api/sales-setup/taxes/${t.id}`, { method: 'DELETE' });
             cfg.toast('GST rate deleted');
             taxes();
@@ -505,22 +482,21 @@
     try {
       const { taxes: list } = await api('/api/sales-setup/taxes');
       root._taxes = list;
+      root.querySelector('[data-el="count"]').textContent = `${list.length} GST rate${list.length === 1 ? '' : 's'}`;
+      const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
       tbody.innerHTML = list.map((t) => `
-        <tr class="${t.isActive ? '' : 'row-muted'}">
-          <td><b>${esc(t.name)}</b>${t.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}</td>
+        <tr>
+          <td><span class="sa-name-cell"><b>${esc(t.name)}</b>${t.isDefault ? '<span class="badge badge-blue">Default</span>' : `<button type="button" class="sa-default-btn" data-tact="default" data-id="${t.id}" title="Pick this rate first for new products">Set as default</button>`}</span></td>
           <td class="num tabular">${t.rate}%</td>
           <td>${esc(t.description) || '<span class="cell-sub">&mdash;</span>'}</td>
           <td class="num tabular">${t.products}</td>
-          <td>${t.isActive ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-gray">Hidden</span>'}</td>
-          <td class="num sa-row-actions">
-            <button type="button" class="btn btn-sm btn-ghost" data-tact="edit" data-id="${t.id}">Edit</button>
-            ${t.isDefault ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-tact="default" data-id="${t.id}" ${t.isActive ? '' : 'disabled'}>Make default</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-tact="toggle" data-id="${t.id}">${t.isActive ? 'Hide' : 'Show'}</button>
-            <button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-tact="delete" data-id="${t.id}">Delete</button>`}
-          </td>
+          <td class="num"><span class="sa-icon-actions">
+            <button type="button" class="sa-icon-btn" data-tact="edit" data-id="${t.id}" title="Edit" aria-label="Edit ${esc(t.name)}">${ic('edit')}</button>
+            ${t.isDefault ? '' : `<button type="button" class="sa-icon-btn is-danger" data-tact="delete" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash')}</button>`}
+          </span></td>
         </tr>`).join('');
     } catch (err) {
-      tbody.innerHTML = empty(esc(err.message), 6);
+      tbody.innerHTML = empty(esc(err.message), 5);
     }
   }
 
@@ -567,9 +543,8 @@
         try {
           if (what === 'edit') return kind === 'branch' ? editBranch(item) : editBank(item);
           if (what === 'default') { await api(base, { method: 'PUT', body: { isDefault: true } }); cfg.toast(`${item.name || item.label} is now the default`); }
-          if (what === 'toggle') await api(base, { method: 'PUT', body: { isActive: !item.isActive } });
           if (what === 'delete') {
-            if (!(await confirmBox(`Delete ${item.name || item.label}?`, 'Only one never used on a document can be deleted; otherwise hide it.', 'Delete', true))) return;
+            if (!(await confirmBox(`Delete ${item.name || item.label}?`, 'This can\'t be undone. One already used on a quotation or invoice can\'t be deleted.', 'Delete', true))) return;
             await api(base, { method: 'DELETE' });
             cfg.toast('Deleted');
           }
@@ -583,30 +558,57 @@
       const [{ branches }, { banks }] = await Promise.all([api('/api/sales-setup/branches'), api('/api/sales-setup/banks')]);
       cb.branches = branches;
       cb.banks = banks;
-      const rowActions = (kind, x) => `
-        <button type="button" class="btn btn-sm btn-ghost" data-bact="${kind}:edit" data-id="${x.id}">Edit</button>
-        ${x.isDefault ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-bact="${kind}:default" data-id="${x.id}" ${x.isActive ? '' : 'disabled'}>Make default</button>
-        <button type="button" class="btn btn-sm btn-ghost" data-bact="${kind}:toggle" data-id="${x.id}">${x.isActive ? 'Hide' : 'Show'}</button>
-        <button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-bact="${kind}:delete" data-id="${x.id}">Delete</button>`}`;
+      const count = (el, n, one, many) => { const e = view.querySelector(`[data-el="${el}"]`); if (e) e.textContent = `${n} ${n === 1 ? one : many}`; };
+      count('branchCount', branches.length, 'branch', 'branches');
+      count('bankCount', banks.length, 'account', 'accounts');
+      const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
+      const actions = (kind, x, name) => `
+        <div class="sa-tile-actions">
+          <button type="button" class="sa-icon-btn" data-bact="${kind}:edit" data-id="${x.id}" title="Edit" aria-label="Edit ${esc(name)}">${ic('edit')}</button>
+          ${x.isDefault ? '' : `<button type="button" class="sa-icon-btn is-danger" data-bact="${kind}:delete" data-id="${x.id}" title="Delete" aria-label="Delete ${esc(name)}">${ic('trash')}</button>`}
+        </div>`;
+      const head = (kind, x, name, sub, iconName) => `
+        <div class="sa-tile-head">
+          <span class="sa-tile-icon">${ic(iconName)}</span>
+          <div class="sa-tile-name">
+            <div class="sa-tile-title"><b>${esc(name)}</b>${x.isDefault ? '<span class="badge badge-blue">Default</span>' : `<button type="button" class="sa-default-btn" data-bact="${kind}:default" data-id="${x.id}" title="Use this ${kind === 'bank' ? 'account' : 'branch'} by default on new documents">Set as default</button>`}</div>
+            ${sub ? `<div class="sa-tile-sub" title="${esc(sub)}">${esc(sub)}</div>` : ''}
+          </div>
+          ${actions(kind, x, name)}
+        </div>`;
+      // One label + value cell. `value` is plain text; `opt.html` is already-escaped markup.
+      const kv = (label, value, opt = {}) => {
+        const has = opt.html != null ? Boolean(opt.html) : Boolean(value);
+        const body = opt.html != null ? opt.html : esc(value);
+        const cls = [opt.mono && has ? 'mono' : '', opt.wrap ? 'wrap' : '', has ? '' : 'is-empty'].filter(Boolean).join(' ');
+        return `<div${opt.wide ? ' class="wide"' : ''}><dt>${label}</dt><dd${cls ? ` class="${cls}"` : ''}${has && !opt.wrap ? ` title="${esc(value || '')}"` : ''}>${has ? body : (opt.missing ? '<span class="sa-due">Missing</span>' : '&mdash;')}</dd></div>`;
+      };
+      const none = (text) => `<div class="sa-tiles-empty">${text}</div>`;
       bt.innerHTML = branches.length ? branches.map((b) => `
-        <tr class="${b.isActive ? '' : 'row-muted'}">
-          <td><b>${esc(b.name)}</b>${b.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}${b.isActive ? '' : ' <span class="badge badge-gray">Hidden</span>'}<div class="cell-sub">${esc(b.legalName)}</div></td>
-          <td class="mono">${esc(b.gstin) || '<span class="sa-due">Missing</span>'}</td>
-          <td>${esc(b.state) || '<span class="sa-due">Missing</span>'}<div class="cell-sub">${esc(b.address.split('\n')[0] || '')}</div></td>
-          <td>${esc(b.phone)}<div class="cell-sub">${esc(b.email)}</div></td>
-          <td class="num sa-row-actions">${rowActions('branch', b)}</td>
-        </tr>`).join('') : empty('No company details yet. Add your company: the first one becomes the default.', 5);
+        <article class="sa-tile${b.isDefault ? ' is-default' : ''}">
+          ${head('branch', b, b.name, b.legalName, 'building')}
+          <dl class="sa-kv">
+            ${kv('GSTIN', b.gstin, { mono: true, missing: true })}
+            ${kv('State', b.state, { missing: true })}
+            ${kv('Address', (b.address || '').replace(/\n/g, ', '), { wide: true, wrap: true })}
+            ${kv('Contact', '', { wide: true, wrap: true, html: [b.phone, b.email].filter(Boolean).map((t) => `<span class="nowrap">${esc(t)}</span>`).join(' <span class="sa-sep">&middot;</span> ') })}
+          </dl>
+        </article>`).join('') : none('No company details yet. Add your company: the first one becomes the default.');
       const branchName = (id) => (branches.find((b) => b.id === id) || {}).name || '';
       kt.innerHTML = banks.length ? banks.map((k) => `
-        <tr class="${k.isActive ? '' : 'row-muted'}">
-          <td><b>${esc(k.label)}</b>${k.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}${k.isActive ? '' : ' <span class="badge badge-gray">Hidden</span>'}<div class="cell-sub">${esc(k.accountName)} &middot; &bull;&bull;&bull;&bull;${esc(k.last4)}</div></td>
-          <td>${esc(k.bankName)}<div class="cell-sub">${esc(k.ifsc)}${k.bankBranch ? ` &middot; ${esc(k.bankBranch)}` : ''}</div></td>
-          <td>${esc(k.upiId) || '<span class="cell-sub">&mdash;</span>'}</td>
-          <td>${k.branchId ? esc(branchName(k.branchId)) : (k.isDefault ? 'Every branch without its own account' : '<span class="cell-sub">When chosen</span>')}</td>
-          <td class="num sa-row-actions">${rowActions('bank', k)}</td>
-        </tr>`).join('') : empty('No bank account yet. Add one so customers can pay against proforma and tax invoices.', 5);
+        <article class="sa-tile${k.isDefault ? ' is-default' : ''}">
+          ${head('bank', k, k.label, k.accountName, 'wallet')}
+          <dl class="sa-kv">
+            ${kv('Bank', k.bankName)}
+            ${kv('Bank branch', k.bankBranch)}
+            ${kv('Account no.', k.last4 ? `•••• ${k.last4}` : '', { mono: true })}
+            ${kv('IFSC', k.ifsc, { mono: true })}
+            ${kv('UPI ID', k.upiId)}
+            ${kv('Used for', k.branchId ? branchName(k.branchId) : (k.isDefault ? 'Every branch without its own account' : 'When chosen on a document'), { wrap: true })}
+          </dl>
+        </article>`).join('') : none('No bank account yet. Add one so customers can pay against proforma and tax invoices.');
     } catch (err) {
-      bt.innerHTML = empty(esc(err.message), 5);
+      bt.innerHTML = `<div class="sa-tiles-empty">${esc(err.message)}</div>`;
     }
   }
 
@@ -649,7 +651,7 @@
           <label>IFSC<input data-k="ifsc" maxlength="11" class="upper" value="${v('ifsc')}" placeholder="HDFC0001234"></label>
           <label><span class="docs-lbl">UPI ID <span class="docs-hint">optional</span></span><input data-k="upiId" maxlength="80" value="${v('upiId')}"></label>
           <label><span class="docs-lbl">Short name <span class="docs-hint">shown when choosing</span></span><input data-k="label" maxlength="80" value="${v('label')}" placeholder="HDFC current a/c"></label>
-          <label class="docs-span2">Use for branch<select data-k="branchId"><option value="">Any branch (choose on the document)</option>${cb.branches.filter((b) => b.isActive || (k && k.branchId === b.id)).map((b) => `<option value="${b.id}" ${k && k.branchId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+          <label class="docs-span2">Use for branch<select data-k="branchId"><option value="">Any branch (choose on the document)</option>${cb.branches.map((b) => `<option value="${b.id}" ${k && k.branchId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
         </div>
       </div>
       <div class="docs-foot"><button type="button" class="docs-btn docs-btn-ghost" data-act="close">Cancel</button><button type="button" class="docs-btn docs-btn-primary" data-act="save">${k ? 'Save' : 'Add account'}</button></div>`, { size: 'md' });
@@ -672,9 +674,7 @@
     if (!root.dataset.built) {
       root.dataset.built = '1';
       root.innerHTML = `
-        <div class="view-toolbar"><p class="view-hint">Quotations and invoices can be made in any active currency. The rate is saved on each document, so changing it later does not change documents already made.</p>
-          <button type="button" class="btn btn-primary" data-act="new">+ Add currency</button></div>
-        <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>Currency</th><th>Symbol</th><th class="num">1 unit in rupees</th><th>In words</th><th>Status</th><th></th></tr></thead><tbody data-el="rows"></tbody></table></div></div>`;
+        <div class="card"><div class="card-bar"><span class="card-bar-note" data-el="count"></span><button type="button" class="btn btn-primary" data-act="new">+ Add currency</button></div><div class="table-wrap"><table class="table sa-cur-table"><thead><tr><th>Currency</th><th>Symbol</th><th class="num">1 unit in rupees</th><th>In words</th><th>Actions</th></tr></thead><tbody data-el="rows"></tbody></table></div></div>`;
       root.querySelector('[data-act="new"]').addEventListener('click', () => editCurrency(null));
       root.querySelector('[data-el="rows"]').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-cact]');
@@ -682,9 +682,9 @@
         const c = root._cur.find((x) => x.id === Number(b.dataset.id));
         try {
           if (b.dataset.cact === 'edit') editCurrency(c);
-          if (b.dataset.cact === 'toggle') { await api(`/api/sales-setup/currencies/${c.id}`, { method: 'PUT', body: { isActive: !c.isActive } }); currencies(); }
-          if (b.dataset.cact === 'delete' && await confirmBox(`Delete ${c.code}?`, 'Only currencies never used on a document can be deleted.', 'Delete', true)) {
+          if (b.dataset.cact === 'delete' && await confirmBox(`Delete ${c.code}?`, 'This can\'t be undone. A currency already used on a quotation or invoice can\'t be deleted.', 'Delete', true)) {
             await api(`/api/sales-setup/currencies/${c.id}`, { method: 'DELETE' });
+            cfg.toast(`${c.code} deleted`);
             currencies();
           }
         } catch (err) { cfg.toast(err.message, true); }
@@ -694,20 +694,24 @@
     try {
       const { currencies: list } = await api('/api/sales-setup/currencies');
       root._cur = list;
-      tbody.innerHTML = list.map((c) => `
-        <tr class="${c.isActive ? '' : 'row-muted'}">
-          <td><b>${esc(c.code)}</b><div class="cell-sub">${esc(c.name)}</div></td>
+      root.querySelector('[data-el="count"]').textContent = `${list.length} currenc${list.length === 1 ? 'y' : 'ies'}`;
+      const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
+      tbody.innerHTML = list.map((c) => {
+        const base = c.code === 'INR';
+        return `
+        <tr>
+          <td><span class="sa-name-cell"><b>${esc(c.code)}</b>${base ? '<span class="badge badge-blue">Base</span>' : ''}</span><div class="cell-sub">${esc(c.name)}</div></td>
           <td>${esc(c.symbol)}</td>
-          <td class="num tabular">${c.code === 'INR' ? '1 (base)' : `\u20b9${c.rate.toLocaleString('en-IN', { maximumFractionDigits: 4 })}`}<div class="cell-sub">${c.code === 'INR' ? '' : `updated ${esc(D().fmtDate(c.updatedAt))}`}</div></td>
+          <td class="num tabular">${base ? '1' : `\u20b9${c.rate.toLocaleString('en-IN', { maximumFractionDigits: 4 })}`}<div class="cell-sub">${base ? 'all rates are against it' : `updated ${esc(D().fmtDate(c.updatedAt))}`}</div></td>
           <td>${esc(c.unitName)}${c.fractionName ? ` / ${esc(c.fractionName)}` : ''}</td>
-          <td>${c.isActive ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-gray">Hidden</span>'}</td>
-          <td class="num sa-row-actions">${c.code === 'INR' ? '<span class="cell-sub">Base currency</span>' : `
-            <button type="button" class="btn btn-sm btn-ghost" data-cact="edit" data-id="${c.id}">Edit rate</button>
-            <button type="button" class="btn btn-sm btn-ghost" data-cact="toggle" data-id="${c.id}">${c.isActive ? 'Hide' : 'Show'}</button>
-            <button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-cact="delete" data-id="${c.id}">Delete</button>`}</td>
-        </tr>`).join('');
+          <td class="num">${base ? '' : `<span class="sa-icon-actions">
+            <button type="button" class="sa-icon-btn" data-cact="edit" data-id="${c.id}" title="Edit rate" aria-label="Edit ${esc(c.code)} rate">${ic('edit')}</button>
+            <button type="button" class="sa-icon-btn is-danger" data-cact="delete" data-id="${c.id}" title="Delete" aria-label="Delete ${esc(c.code)}">${ic('trash')}</button>
+          </span>`}</td>
+        </tr>`;
+      }).join('');
     } catch (err) {
-      tbody.innerHTML = empty(esc(err.message), 6);
+      tbody.innerHTML = empty(esc(err.message), 5);
     }
   }
 
@@ -734,102 +738,364 @@
   }
 
   // ===========================================================================
-  // PRINT TEMPLATES
+  // DOCUMENT TEMPLATES: Templates > Quotation, Proforma invoice, Tax invoice, Credit note.
+  // Each page lists that document's PDF designs and holds what every new one starts with.
   // ===========================================================================
-  async function printTemplates() {
-    const root = mount('print-templates');
+  const DOC_WORDS = {
+    quotation: ['Quotation', 'quotation', 'quotations'],
+    proforma: ['Proforma invoice', 'proforma invoice', 'proforma invoices'],
+    invoice: ['Tax invoice', 'tax invoice', 'tax invoices'],
+    credit_note: ['Credit note', 'credit note', 'credit notes'],
+  };
+  const DOC_DEFAULTS = {
+    quotation: { days: ['quotation_validity_days', 'Valid for (days)', 'Sets the "valid until" date of a new quotation.'], terms: 'quotation_terms' },
+    proforma: { days: ['proforma_validity_days', 'Pay within (days)', 'Sets the "pay by" date of a new proforma invoice.'], terms: 'proforma_terms' },
+    invoice: { days: ['invoice_due_days', 'Due in (days)', 'Sets the due date of a new tax invoice.'], terms: 'invoice_terms' },
+    credit_note: {},
+  };
+
+  // Templates > Quotation / Proforma invoice / Tax invoice / Credit note: the PDF designs of one document type.
+  async function docTemplates(type) {
+    const root = mount(`tpl-${type.replace('_', '-')}`);
+    if (!root || !DOC_WORDS[type]) return;
+    const [Label, one, many] = DOC_WORDS[type];
+    const reload = () => docTemplates(type);
     if (!root.dataset.built) {
       root.dataset.built = '1';
-      root.addEventListener('click', async (e) => {
+      root.innerHTML = `
+        <div class="card">
+          <div class="card-bar"><div class="card-bar-head"><h3 class="card-title">Designs</h3><span class="card-bar-note" data-el="count"></span></div>
+            <button type="button" class="btn btn-primary" data-act="new">+ New design</button></div>
+          <div class="docs-warn hidden" data-el="engine">Google Chrome was not found on the server, so PDFs use the built-in design and these designs are not used yet. Install Chrome (or set CHROME_PATH) to print with them.</div>
+          <div class="table-wrap"><table class="table sa-tpl-table"><thead><tr><th>Name</th><th>Used for</th><th>Last changed</th><th>Actions</th></tr></thead><tbody data-el="rows"><tr><td colspan="4" class="empty-state">Loading&hellip;</td></tr></tbody></table></div>
+        </div>`;
+      const findT = (id) => (root._list || []).find((x) => x.id === Number(id));
+      root.querySelector('[data-act="new"]').addEventListener('click', () => {
+        const base = (root._list || []).find((x) => x.isDefault) || (root._list || [])[0];
+        templateEditor(null, { type, baseId: base && base.id, name: `New ${one} design`, after: reload });
+      });
+      root.querySelector('[data-el="rows"]').addEventListener('click', async (e) => {
         const b = e.target.closest('[data-pact]');
-        if (!b) return;
-        const id = Number(b.dataset.id);
+        const tr = e.target.closest('tr[data-id]');
+        if (!b) { if (tr) templateEditor(Number(tr.dataset.id), { after: reload }); return; }
+        const t = findT(b.dataset.id);
+        if (!t) return;
         try {
-          if (b.dataset.pact === 'edit') templateEditor(id);
-          if (b.dataset.pact === 'copy') {
-            const { template } = await api('/api/sales-setup/print-templates', { method: 'POST', body: { copyFromId: id, name: `${b.dataset.name} (copy)` } });
-            cfg.toast('Copy made. Edit it, then make it the default when it is ready.');
-            await printTemplates();
-            templateEditor(template.id);
+          if (b.dataset.pact === 'edit') templateEditor(t.id, { after: reload });
+          if (b.dataset.pact === 'copy') templateEditor(null, { type, baseId: t.id, name: `${t.name} (copy)`, after: reload });
+          if (b.dataset.pact === 'default') {
+            await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body: { isDefault: true } });
+            cfg.toast(`New ${many} now use "${t.name}"`);
+            reload();
           }
-          if (b.dataset.pact === 'default') { await api(`/api/sales-setup/print-templates/${id}`, { method: 'PUT', body: { isDefault: true } }); cfg.toast('Default design changed'); printTemplates(); }
-          if (b.dataset.pact === 'delete' && await confirmBox('Delete this design?', 'Documents that used it will print with the default design.', 'Delete', true)) {
-            await api(`/api/sales-setup/print-templates/${id}`, { method: 'DELETE' });
-            printTemplates();
+          if (b.dataset.pact === 'delete' && await confirmBox(`Delete "${t.name}"?`, `This can't be undone. ${Label}s made with it will print with the default design.`, 'Delete', true)) {
+            await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'DELETE' });
+            cfg.toast('Design deleted');
+            reload();
           }
         } catch (err) { cfg.toast(err.message, true); }
       });
     }
+    const rows = root.querySelector('[data-el="rows"]');
     try {
       const data = await api('/api/sales-setup/print-templates');
-      root.innerHTML = `
-        <div class="view-toolbar"><p class="view-hint">Each document type prints with its default design. Make a copy to change the HTML and CSS; a salesperson can also pick another active design when making a document.</p></div>
-        ${data.engine === 'builtin' ? '<div class="docs-warn">Google Chrome was not found on the server, so PDFs use the built-in design and these templates are not used yet. Install Chrome (or set CHROME_PATH) to print with them.</div>' : ''}
-        <div class="sa-tpl-grid">${Object.entries(data.types).map(([type, label]) => {
-          const list = data.templates.filter((t) => t.docType === type);
-          return `<div class="card sa-tpl-card"><div class="card-header"><h3 class="card-title">${esc(label)}</h3><span class="badge badge-gray">${list.length}</span></div>
-            <div class="sa-tpl-list">${list.map((t) => `
-              <div class="sa-tpl-row">
-                <div><b>${esc(t.name)}</b>${t.isDefault ? ' <span class="badge badge-blue">Default</span>' : ''}${t.isSystem ? ' <span class="badge badge-gray">Built in</span>' : ''}
-                  <div class="cell-sub">Changed ${esc(D().fmtDate(t.updatedAt))}</div></div>
-                <div class="sa-row-actions">
-                  <button type="button" class="btn btn-sm btn-secondary" data-pact="edit" data-id="${t.id}">Edit</button>
-                  <button type="button" class="btn btn-sm btn-ghost" data-pact="copy" data-id="${t.id}" data-name="${esc(t.name)}">Copy</button>
-                  ${t.isDefault ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-pact="default" data-id="${t.id}">Make default</button>`}
-                  ${t.isDefault || t.isSystem ? '' : `<button type="button" class="btn btn-sm btn-ghost sa-danger-text" data-pact="delete" data-id="${t.id}">Delete</button>`}
-                </div>
-              </div>`).join('')}</div></div>`;
-        }).join('')}</div>`;
+      const list = data.templates.filter((t) => t.docType === type);
+      root._list = list;
+      root.querySelector('[data-el="engine"]').classList.toggle('hidden', data.engine !== 'builtin');
+      root.querySelector('[data-el="count"]').textContent = `${list.length} design${list.length === 1 ? '' : 's'}`;
+      const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
+      rows.innerHTML = list.map((t) => `
+        <tr data-id="${t.id}" class="sa-click-row" title="Open the design">
+          <td><span class="sa-name-cell"><b>${esc(t.name)}</b>${t.isDefault ? '<span class="badge badge-blue">Default</span>' : `<button type="button" class="sa-default-btn" data-pact="default" data-id="${t.id}" title="Use this design for new ${many}">Set as default</button>`}${t.isSystem ? '<span class="badge badge-gray">Built in</span>' : ''}</span></td>
+          <td class="cell-sub">${t.isDefault ? `Every new ${one}` : 'When chosen on a document'}</td>
+          <td class="nowrap">${esc(D().fmtDate(t.updatedAt))}</td>
+          <td class="num"><span class="sa-icon-actions">
+            <button type="button" class="sa-icon-btn" data-pact="edit" data-id="${t.id}" title="Edit" aria-label="Edit ${esc(t.name)}">${ic('edit')}</button>
+            <button type="button" class="sa-icon-btn" data-pact="copy" data-id="${t.id}" title="Make a copy" aria-label="Copy ${esc(t.name)}">${ic('copy')}</button>
+            ${t.isDefault || t.isSystem ? '' : `<button type="button" class="sa-icon-btn is-danger" data-pact="delete" data-id="${t.id}" title="Delete" aria-label="Delete ${esc(t.name)}">${ic('trash')}</button>`}
+          </span></td>
+        </tr>`).join('') || empty('No designs yet. Click "+ New design".', 4);
     } catch (err) {
-      root.innerHTML = `<div class="card"><div class="card-body empty-state">${esc(err.message)}</div></div>`;
+      rows.innerHTML = empty(esc(err.message), 4);
     }
   }
 
+  // Settings > Documents: what every new quotation / proforma / tax invoice starts with (days, terms),
+  // and the Meta template that carries each document's PDF on WhatsApp. One form, one Save.
+  const DOC_ICONS = { quotation: 'file', proforma: 'note', invoice: 'receipt', credit_note: 'reply' };
+  const DOC_INTRO = {
+    quotation: 'The offer you send a visitor after the exhibition.',
+    proforma: 'Asks for payment before the goods are dispatched.',
+    invoice: 'The GST bill. Locked once it is issued.',
+    credit_note: 'Reduces or cancels a tax invoice that was already issued.',
+  };
+  const LANG_NAMES = {
+    en: 'English', en_US: 'English (US)', en_GB: 'English (UK)', hi: 'Hindi', gu: 'Gujarati', mr: 'Marathi', ta: 'Tamil',
+    te: 'Telugu', kn: 'Kannada', ml: 'Malayalam', bn: 'Bengali', pa: 'Punjabi', ur: 'Urdu', ar: 'Arabic',
+  };
+  const langName = (c) => LANG_NAMES[c] || LANG_NAMES[String(c || '').split('_')[0]] || c || 'English';
+  const dd = { settings: {}, templates: [], loaded: false };
+
+  // The template list of one document: its saved choice first, then every template with a document header.
+  function waOptions(name, lang) {
+    const docTpls = dd.templates.filter((t) => t.headerFormat === 'DOCUMENT');
+    const key = name ? `${name}|${lang}` : '';
+    const opt = (value, label) => `<option value="${esc(value)}"${value === key ? ' selected' : ''}>${esc(label)}</option>`;
+    const status = (t) => (t.status === 'APPROVED' ? '' : ` (${String(t.status || 'not approved').toLowerCase()} at Meta)`);
+    let html = opt('', 'None: send only inside an open chat');
+    if (key && !docTpls.some((t) => `${t.name}|${t.language}` === key)) {
+      const other = dd.templates.find((t) => t.name === name && String(t.language).toLowerCase() === String(lang).toLowerCase());
+      html += opt(key, `${name} · ${langName(lang)} (${other ? 'no document header' : 'not found at Meta'})`);
+    }
+    html += docTpls.map((t) => opt(`${t.name}|${t.language}`, `${t.name} · ${langName(t.language)}${status(t)}`)).join('');
+    return html;
+  }
+
+  function waStatus(sel) {
+    const box = sel.closest('.dd-wa').querySelector('[data-el="waStatus"]');
+    const [name, lang] = sel.value.split('|');
+    const t = name ? dd.templates.find((x) => x.name === name && String(x.language).toLowerCase() === String(lang).toLowerCase()) : null;
+    let cls = 'is-muted';
+    let text = 'Sent only in a chat the visitor started in the last 24 hours.';
+    if (name && !t) { cls = 'is-warn'; text = 'Not in the templates loaded from Meta. Refresh them, or choose another.'; }
+    else if (t && t.headerFormat !== 'DOCUMENT') { cls = 'is-bad'; text = 'This template has no document header, so it cannot carry the PDF.'; }
+    else if (t && t.status === 'APPROVED') { cls = 'is-ok'; text = 'Approved at Meta. Sends the PDF at any time.'; }
+    else if (t && t.status === 'REJECTED') { cls = 'is-bad'; text = 'Rejected by Meta. Choose another template.'; }
+    else if (t) { cls = 'is-warn'; text = 'Waiting for Meta to approve it. Until then it cannot be sent.'; }
+    box.className = `dd-wa-status ${cls}`;
+    box.textContent = text;
+  }
+
+  async function docDefaults() {
+    const root = mount('doc-defaults');
+    if (!root) return;
+    const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
+    if (!root.dataset.built) {
+      root.dataset.built = '1';
+      const card = (type) => {
+        const [Label, one] = DOC_WORDS[type];
+        const d = DOC_DEFAULTS[type];
+        const fid = (k) => `dd_${type}_${k}`;
+        const body = d.days || d.terms ? `
+          <div class="dd-card-body">
+            ${d.days ? `<div class="form-group dd-days-group"><label class="form-label" for="${fid('days')}">${d.days[1].replace(' (days)', '')}</label>
+              <div class="dd-days"><input id="${fid('days')}" type="number" min="0" max="365" step="1" inputmode="numeric" class="form-control" data-k="${d.days[0]}"><span>days</span></div>
+              <p class="field-hint">${d.days[2]}</p></div>` : ''}
+            ${d.terms ? `<div class="form-group dd-terms-group"><label class="form-label" for="${fid('terms')}">Terms and conditions <span class="dd-label-hint">Printed at the bottom of the PDF. Can be changed on each ${one}.</span></label><textarea id="${fid('terms')}" class="form-control" rows="4" maxlength="4000" data-k="${d.terms}"></textarea></div>` : ''}
+          </div>` : '';
+        return `<section class="card dd-card">
+          <div class="dd-card-head">
+            <span class="dd-icon">${ic(DOC_ICONS[type])}</span>
+            <div class="dd-card-titles"><h3 class="card-title">${Label}</h3><p class="dd-card-sub">${DOC_INTRO[type]}</p></div>
+            <div class="dd-wa">
+              <label class="form-label" for="${fid('wa')}">WhatsApp template</label>
+              <select id="${fid('wa')}" class="form-control" data-wa="${type}"></select>
+              <p class="dd-wa-status is-muted" data-el="waStatus"></p>
+            </div>
+          </div>
+          ${body}
+        </section>`;
+      };
+      root.innerHTML = `
+        <form data-el="form" class="dd-form" novalidate>
+          <div class="dd-note" data-el="note">
+            <span class="dd-note-icon">${ic('whatsapp')}</span>
+            <p class="dd-note-text" data-el="noteText"></p>
+            <button type="button" class="btn btn-secondary btn-sm" data-act="sync">${ic('refresh')}Refresh templates from Meta</button>
+          </div>
+          ${Object.keys(DOC_WORDS).map(card).join('')}
+          <div class="dd-bar">
+            <span class="dd-bar-status" data-save-status aria-live="polite"></span>
+            <span class="form-error hidden" data-el="error" role="alert"></span>
+            <button type="button" class="btn btn-secondary" data-act="discard" data-save-btn>Discard</button>
+            <button type="submit" class="btn btn-primary" data-el="save">Save changes</button>
+          </div>
+        </form>`;
+      const form = root.querySelector('[data-el="form"]');
+      const showErr = (msg) => {
+        const err = form.querySelector('[data-el="error"]');
+        err.textContent = msg || '';
+        err.classList.toggle('hidden', !msg);
+      };
+      form.addEventListener('change', (e) => { if (e.target.matches('[data-wa]')) waStatus(e.target); });
+      form.querySelector('[data-act="discard"]').addEventListener('click', () => { showErr(''); fillDocDefaults(form); });
+      form.querySelector('[data-act="sync"]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await api('/api/channels/whatsapp/templates/sync', { method: 'POST' });
+          dd.templates = res.templates || [];
+          window.LiscoInbox?.invalidateTemplates?.();
+          form.querySelectorAll('[data-wa]').forEach((sel) => {
+            const [name, lang] = sel.value.split('|');
+            sel.innerHTML = waOptions(name || '', lang || '');
+            waStatus(sel);
+          });
+          cfg.toast(`${res.count} template${res.count === 1 ? '' : 's'} loaded from Meta`);
+        } catch (err) { cfg.toast(err.message, true); } finally { btn.disabled = false; }
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector('[data-el="save"]');
+        showErr('');
+        btn.disabled = true;
+        try {
+          const body = {};
+          form.querySelectorAll('[data-k]').forEach((f) => { body[f.dataset.k] = f.value.trim(); });
+          form.querySelectorAll('[data-wa]').forEach((sel) => {
+            const [name, lang] = sel.value.split('|');
+            body[`doc_${sel.dataset.wa}_template`] = name || '';
+            body[`doc_${sel.dataset.wa}_template_language`] = name ? (lang || '') : '';
+          });
+          const res = await api('/api/documents/settings', { method: 'PUT', body });
+          dd.settings = res.settings || { ...dd.settings, ...body };
+          window.LiscoSaveState?.reset(form);
+          window.LiscoUnsaved?.clear?.();
+          cfg.toast('Document settings saved');
+        } catch (ex) {
+          showErr(ex.message);
+        } finally { btn.disabled = false; }
+      });
+    }
+    const form = root.querySelector('[data-el="form"]');
+    try {
+      const [st, tpl, ch] = await Promise.all([
+        api('/api/documents/settings'),
+        api('/api/inbox/templates?all=1').catch(() => ({ templates: [] })),
+        api('/api/channels/status').catch(() => ({})),
+      ]);
+      dd.templates = tpl.templates || [];
+      const noteText = root.querySelector('[data-el="noteText"]');
+      root.querySelector('[data-el="note"]').classList.toggle('is-warn', !st.publicBaseUrl);
+      noteText.innerHTML = st.publicBaseUrl
+        ? '<b>How the PDF reaches WhatsApp.</b> In a chat the visitor started in the last 24 hours, it is sent directly. At other times it needs an approved Meta template with a document header, chosen below.'
+        : '<b>PUBLIC_BASE_URL is not set</b>, so Meta templates cannot carry the PDF. Documents can still be downloaded, emailed, and sent in a chat the visitor started in the last 24 hours.';
+      const sync = root.querySelector('[data-act="sync"]');
+      const canSync = Boolean(ch.whatsapp && ch.whatsapp.templatesEnabled);
+      sync.classList.toggle('hidden', !canSync);
+      // Unsaved typing is kept when the page is opened again.
+      if (window.LiscoSaveState?.changed(form) !== true) {
+        dd.settings = st.settings || {};
+        fillDocDefaults(form);
+      }
+    } catch (err) {
+      const box = form.querySelector('[data-el="error"]');
+      box.textContent = err.message;
+      box.classList.remove('hidden');
+    }
+  }
+
+  function fillDocDefaults(form) {
+    const s = dd.settings;
+    form.querySelectorAll('[data-k]').forEach((f) => { f.value = s[f.dataset.k] ?? ''; });
+    form.querySelectorAll('[data-wa]').forEach((sel) => {
+      const t = sel.dataset.wa;
+      const name = s[`doc_${t}_template`] || '';
+      sel.innerHTML = waOptions(name, s[`doc_${t}_template_language`] || s.doc_template_language || 'en');
+      waStatus(sel);
+    });
+    window.LiscoSaveState?.reset(form);
+  }
+
   let guideCache = null;
-  async function templateEditor(id) {
+  // opts: { after } runs after a save. A new design (id null) needs { type, baseId, name }: it starts as a
+  // copy of the base design and is only created when it is saved.
+  async function templateEditor(id, opts = {}) {
     let t;
     try {
-      t = (await api(`/api/sales-setup/print-templates/${id}`)).template;
+      if (id) {
+        t = (await api(`/api/sales-setup/print-templates/${id}`)).template;
+      } else {
+        const base = opts.baseId ? (await api(`/api/sales-setup/print-templates/${opts.baseId}`)).template : null;
+        t = { id: null, name: opts.name || 'New design', docType: opts.type, docTypeLabel: DOC_WORDS[opts.type][0], html: base ? base.html : '', css: base ? base.css : '', isDefault: false, isSystem: false };
+      }
       if (!guideCache) guideCache = (await api('/api/sales-setup/print-templates/guide')).guide;
     } catch (err) { cfg.toast(err.message, true); return; }
+    const subLabel = () => `${esc(t.docTypeLabel)}${t.isDefault ? ' &middot; default design' : ''}${t.id ? '' : ' &middot; new, not saved yet'}`;
+    const ic = (n) => (window.LeadProIcon ? window.LeadProIcon(n) : '');
     const s = sheet(`
-      <div class="docs-head">
-        <div class="sa-ed-title"><input data-el="name" maxlength="120" value="${esc(t.name)}" aria-label="Design name"><span class="docs-sub">${esc(t.docTypeLabel)}${t.isDefault ? ' &middot; default' : ''}</span></div>
+      <div class="docs-head sa-ed-head">
+        <div class="sa-ed-id">
+          <span class="sa-ed-icon">${ic(DOC_ICONS[t.docType] || 'file')}</span>
+          <div class="sa-ed-title"><input data-el="name" maxlength="120" value="${esc(t.name)}" aria-label="Design name" title="Click to rename"><span class="docs-sub" data-el="sub">${subLabel()}</span></div>
+        </div>
         <div class="sa-ed-actions">
           ${t.isSystem ? '<button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-act="restore">Restore original</button>' : ''}
           <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-act="pdf">Preview PDF</button>
-          <button type="button" class="docs-btn docs-btn-primary docs-btn-sm" data-act="save">Save</button>
           <button type="button" class="docs-x" data-act="close" aria-label="Close">&times;</button>
         </div>
       </div>
       <div class="sa-ed">
         <div class="sa-ed-left">
-          <div class="sa-tabs" role="tablist"><button type="button" class="active" data-etab="html">HTML</button><button type="button" data-etab="css">CSS</button><button type="button" data-etab="vars">Fields</button></div>
-          <textarea class="sa-code" data-code="html" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(t.html)}</textarea>
-          <textarea class="sa-code hidden" data-code="css" spellcheck="false" autocapitalize="off" autocomplete="off">${esc(t.css)}</textarea>
+          <div class="sa-ed-bar">
+            <div class="sa-seg" role="tablist"><button type="button" class="active" data-etab="html">HTML</button><button type="button" data-etab="css">CSS</button><button type="button" data-etab="vars">Fields</button></div>
+            <span class="sa-ed-tip">Tab adds spaces &middot; Ctrl/&#8984; + S saves</span>
+          </div>
+          <textarea class="sa-code" data-code="html" spellcheck="false" autocapitalize="off" autocomplete="off" autofocus aria-label="HTML">${esc(t.html)}</textarea>
+          <textarea class="sa-code hidden" data-code="css" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="CSS">${esc(t.css)}</textarea>
           <div class="sa-vars hidden" data-el="vars">
-            <p class="cell-sub">Click a field to put it in the HTML where the cursor is. Text is made safe automatically; <code>{{#if x}}...{{/if}}</code> shows a part only when x is set, <code>{{#each items}}...{{/each}}</code> repeats for every line.</p>
+            <p class="sa-vars-intro">Click a field to put it in the HTML where the cursor is. Text is made safe automatically. <code>{{#if x}}...{{/if}}</code> shows a part only when x is set; <code>{{#each items}}...{{/each}}</code> repeats for every line.</p>
             ${guideCache.map((g) => `<div class="sa-var-group"><h5>${esc(g.group)}</h5>${g.vars.map(([k, d]) => `<button type="button" class="sa-var" data-var="${esc(k)}"><code>${esc(k)}</code><span>${esc(d)}</span></button>`).join('')}</div>`).join('')}
           </div>
         </div>
         <div class="sa-ed-right">
-          <div class="sa-ed-preview-head"><span>Live preview with sample data</span><span class="sa-ed-status" data-el="status"></span></div>
+          <div class="sa-ed-bar">
+            <span class="sa-ed-label">Live preview</span>
+            <span class="sa-ed-note">Sample data &middot; A4</span>
+            <span class="sa-ed-status" data-el="status"></span>
+            <div class="sa-seg sa-zoom" role="group" aria-label="Preview size"><button type="button" data-zoom="width" data-save-ignore>Fit width</button><button type="button" data-zoom="page" data-save-ignore>Whole page</button></div>
+          </div>
           <div class="docs-error hidden" data-el="error" role="alert"></div>
-          <div class="sa-preview-wrap" data-el="frameWrap"><iframe class="sa-preview" sandbox="" title="Preview" data-el="frame"></iframe></div>
+          <div class="sa-preview-wrap" data-el="frameWrap"><div class="sa-page" data-el="page"><iframe class="sa-preview" sandbox="allow-same-origin" scrolling="no" tabindex="-1" title="Preview" data-el="frame"></iframe></div></div>
         </div>
-      </div>`, { size: 'full' });
-    s.el.querySelector('.docs-sheet').setAttribute('data-guard', '');
+      </div>
+      <div class="docs-foot sa-ed-foot">
+        <span class="form-actions-status" data-save-status aria-live="polite"></span>
+        <button type="button" class="docs-btn docs-btn-ghost" data-act="close">Cancel</button>
+        <button type="button" class="docs-btn docs-btn-primary" data-act="save">Save design</button>
+      </div>`, { size: 'editor' });
+    const sheetEl = s.el.querySelector('.docs-sheet');
+    sheetEl.setAttribute('data-guard', '');
+    if (!t.id) sheetEl.setAttribute('data-save-ready', '');
     const codeOf = (k) => s.$(`[data-code="${k}"]`).value;
-    // The page is laid out at A4 width (794px) and shrunk to fit the pane, so the preview shows the whole width.
+    // The page is laid out at A4 size (794 x 1123px) and shrunk to fit the pane's width. The frame is as tall as
+    // its content, so the pane scrolls like a page in a PDF viewer and the frame never shows its own scrollbar.
+    // 'Fit width' fills the pane's width; 'Whole page' shows the whole first A4 page at once.
     const PAGE_W = 794;
+    const PAGE_H = 1123;
+    let pageH = PAGE_H;
+    let zoom = localStorage.getItem('lisco_tpl_zoom') === 'page' ? 'page' : 'width';
     const fitFrame = () => {
-      const wrap = s.$('[data-el="frameWrap"]'); const frame = s.$('[data-el="frame"]');
-      if (!wrap || !frame) return;
-      const scale = Math.min(1, wrap.clientWidth / PAGE_W) || 1;
+      const wrap = s.$('[data-el="frameWrap"]'); const page = s.$('[data-el="page"]'); const frame = s.$('[data-el="frame"]');
+      if (!wrap || !page || !frame) return;
+      const cs = getComputedStyle(wrap);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const byWidth = (wrap.clientWidth - padX) / PAGE_W;
+      const byHeight = (wrap.clientHeight - padY) / PAGE_H;
+      const scale = Math.max(0.2, Math.min(1, zoom === 'page' ? Math.min(byWidth, byHeight) : byWidth)) || 1;
       frame.style.width = PAGE_W + 'px';
-      frame.style.height = (wrap.clientHeight / scale) + 'px';
+      frame.style.height = pageH + 'px';
       frame.style.transform = `scale(${scale})`;
+      page.style.width = Math.floor(PAGE_W * scale) + 'px';
+      page.style.height = Math.ceil(pageH * scale) + 'px';
     };
+    s.$('[data-el="frame"]').addEventListener('load', () => {
+      const frame = s.$('[data-el="frame"]');
+      try {
+        frame.style.height = PAGE_H + 'px';
+        const doc = frame.contentDocument;
+        pageH = Math.max(PAGE_H, doc ? doc.documentElement.scrollHeight : 0);
+      } catch { pageH = PAGE_H; }
+      fitFrame();
+    });
+    const setZoom = (z) => {
+      zoom = z;
+      localStorage.setItem('lisco_tpl_zoom', z);
+      s.el.querySelectorAll('[data-zoom]').forEach((b) => { b.classList.toggle('active', b.dataset.zoom === z); b.setAttribute('aria-pressed', String(b.dataset.zoom === z)); });
+      fitFrame();
+    };
+    setZoom(zoom);
     if (window.ResizeObserver) new ResizeObserver(fitFrame).observe(s.$('[data-el="frameWrap"]'));
     fitFrame();
     let timer = null;
@@ -865,6 +1131,8 @@
     let lastHtmlCursor = null;
     s.$('[data-code="html"]').addEventListener('blur', (e) => { lastHtmlCursor = [e.target.selectionStart, e.target.selectionEnd]; });
     s.el.addEventListener('click', async (e) => {
+      const z = e.target.closest('[data-zoom]');
+      if (z) { setZoom(z.dataset.zoom); return; }
       const tab = e.target.closest('[data-etab]');
       if (tab) {
         s.el.querySelectorAll('[data-etab]').forEach((x) => x.classList.toggle('active', x === tab));
@@ -902,19 +1170,27 @@
           const { template } = await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body: { restoreOriginal: true } });
           s.$('[data-code="html"]').value = template.html;
           s.$('[data-code="css"]').value = template.css;
+          window.LiscoSaveState?.reset(sheetEl);
           preview();
           cfg.toast('Original design restored');
         } catch (err) { formError(s, err.message); }
       }
       if (act === 'save') {
         saving(s, e.target.closest('[data-act]'), async () => {
-          await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body: { name: s.$('[data-el="name"]').value.trim(), html: codeOf('html'), css: codeOf('css') } });
+          const body = { name: s.$('[data-el="name"]').value.trim(), html: codeOf('html'), css: codeOf('css') };
+          if (t.id) await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body });
+          else {
+            const { template } = await api('/api/sales-setup/print-templates', { method: 'POST', body: { ...body, docType: t.docType } });
+            t = { ...t, ...template };
+            s.$('[data-el="sub"]').innerHTML = subLabel();
+          }
           const btn = s.$('[data-act="save"]');
-          btn.disabled = false;
-          btn.textContent = 'Save';
+          btn.textContent = 'Save design';
+          sheetEl.removeAttribute('data-save-ready');
+          window.LiscoSaveState?.reset(sheetEl);
           window.LiscoUnsaved?.clear?.();
           cfg.toast('Design saved');
-          printTemplates();
+          if (opts.after) opts.after();
         });
       }
     });
@@ -988,7 +1264,8 @@
     taxes,
     currencies,
     branchesAndBanks,
-    printTemplates,
+    docTemplates,
+    docDefaults,
     importWizard,
   };
 })();

@@ -347,7 +347,7 @@
         ${type === 'invoice' ? '<div class="docs-warn docs-warn-soft">Check everything before saving: a tax invoice cannot be edited once issued.</div>' : ''}
       </div>
       <div class="docs-foot">
-        <button type="button" class="docs-btn docs-btn-ghost" data-act="save">Save &amp; download PDF</button>
+        <button type="button" class="docs-btn docs-btn-ghost" data-act="save" data-save-free>Save &amp; download PDF</button>
         <button type="button" class="docs-btn docs-btn-ghost" data-act="sendEmail" ${draft.canSendEmail || state.customer.email ? '' : 'disabled title="Add the customer\'s email address to send it by email"'}>Save &amp; email</button>
         <button type="button" class="docs-btn docs-btn-primary" data-act="send" ${draft.canSendWhatsApp ? '' : 'disabled title="This visitor has no WhatsApp number or did not agree to WhatsApp messages"'}>Save &amp; send on WhatsApp</button>
       </div>

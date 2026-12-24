@@ -2040,7 +2040,7 @@
               </div>
             </div>`).join('') : '<div style="font-size:12.5px; color:var(--text-muted);">No products on this enquiry yet.</div>'}
         </div>
-        <div class="rep-prod-add">
+        <div class="rep-prod-add" data-save-ignore>
           <select id="repProdAddSelect" class="form-control" aria-label="Product to add">${options || '<option value="">No more products available</option>'}</select>
           <input type="number" id="repProdAddQty" class="form-control" min="1" max="100000" step="1" value="1" aria-label="Quantity to add" />
           <button type="button" class="btn btn-secondary btn-sm" id="repProdAddBtn">Add</button>
@@ -2071,10 +2071,14 @@
       quantity: Number(p.quantity),
       requirement_notes: p.requirement_notes || '',
     }));
+    // The form is drawn again after every add / remove, so it says itself whether the lines differ.
+    const linesKey = () => JSON.stringify(lines.map((l) => [l.product_id, Number(l.quantity), l.requirement_notes || '']));
+    const startKey = linesKey();
 
     const render = () => {
       body.innerHTML = repProductLinesHtml(lines);
       $('repProdTotal').innerHTML = repProductTotals(lines);
+      window.LiscoSaveState?.ready($('repProdForm'), linesKey() !== startKey);
 
       const clampQty = (idx, value) => {
         const line = lines[idx];

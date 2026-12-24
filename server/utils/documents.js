@@ -80,6 +80,11 @@ const SETTING_DEFAULTS = {
   doc_invoice_template: '',
   doc_credit_note_template: '',
   doc_template_language: 'en',
+  // Per document type; empty means doc_template_language.
+  doc_quotation_template_language: '',
+  doc_proforma_template_language: '',
+  doc_invoice_template_language: '',
+  doc_credit_note_template_language: '',
 };
 
 class DocumentError extends Error {

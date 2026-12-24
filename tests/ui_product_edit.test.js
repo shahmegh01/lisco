@@ -212,8 +212,12 @@ test('UI PROD20: the rep app edits product lines on their own enquiry', async ()
   // Cancel leaves the lines alone.
   await page.click('#editMyEnqProductsBtn');
   await page.waitForSelector('#repProdForm');
+  assert.ok(await page.isDisabled('#saveRepProdBtn'), 'Save is off until something changes');
   await page.locator('.rep-qty-plus').first().click();
+  await page.waitForFunction(() => !document.querySelector('#saveRepProdBtn').disabled);
+  // A changed quantity is an unsaved edit: Cancel asks first.
   await page.click('#cancelRepProdBtn');
+  await page.click('.unsaved-layer [data-leave]');
   await page.waitForSelector('#editMyEnqProductsBtn');
   assert.equal((await fetchEnquiry()).products_total_quantity, 10);
 

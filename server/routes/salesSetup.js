@@ -106,7 +106,7 @@ router.delete('/taxes/:id', requireAuth, requireAdmin, async (req, res) => {
     if (Number(t.is_default)) throw new InputError('The default tax rate cannot be deleted');
     const products = await db.get('SELECT COUNT(*) AS n FROM products WHERE tax_template_id = ?', [id]);
     const lines = await db.get('SELECT COUNT(*) AS n FROM sales_document_items WHERE tax_template_id = ?', [id]);
-    if (Number(products.n) || Number(lines.n)) throw new InputError('This rate is used by products or documents. Switch it off instead.', 409);
+    if (Number(products.n) || Number(lines.n)) throw new InputError('This rate is used by products or documents, so it can\'t be deleted.', 409);
     await db.run('DELETE FROM tax_templates WHERE id = ?', [id]);
     await logActivity({ actorUserId: req.user.id, entityType: 'tax_template', entityId: id, action: 'tax_deleted', details: { name: t.name }, ipAddress: req.ip });
     res.json({ ok: true });
@@ -216,7 +216,7 @@ router.delete('/branches/:id', requireAuth, requireAdmin, async (req, res) => {
     if (!existing) throw new InputError('Branch not found', 404);
     if (Number(existing.is_default)) throw new InputError('The default branch cannot be deleted');
     const used = await db.get('SELECT COUNT(*) AS n FROM sales_documents WHERE company_branch_id = ?', [id]);
-    if (Number(used.n)) throw new InputError(`${used.n} document${Number(used.n) === 1 ? ' was' : 's were'} made from this branch. Hide it instead.`, 409);
+    if (Number(used.n)) throw new InputError(`${used.n} document${Number(used.n) === 1 ? ' was' : 's were'} made from this branch, so it can't be deleted.`, 409);
     await db.run('UPDATE bank_accounts SET branch_id = NULL WHERE branch_id = ?', [id]);
     await db.run('DELETE FROM company_branches WHERE id = ?', [id]);
     res.json({ ok: true });
@@ -282,7 +282,7 @@ router.delete('/banks/:id', requireAuth, requireAdmin, async (req, res) => {
     if (!existing) throw new InputError('Bank account not found', 404);
     if (Number(existing.is_default)) throw new InputError('The default account cannot be deleted');
     const used = await db.get('SELECT COUNT(*) AS n FROM sales_documents WHERE bank_account_id = ?', [id]);
-    if (Number(used.n)) throw new InputError(`${used.n} document${Number(used.n) === 1 ? ' shows' : 's show'} this account. Hide it instead.`, 409);
+    if (Number(used.n)) throw new InputError(`${used.n} document${Number(used.n) === 1 ? ' shows' : 's show'} this account, so it can't be deleted.`, 409);
     await db.run('DELETE FROM bank_accounts WHERE id = ?', [id]);
     res.json({ ok: true });
   } catch (err) { fail(res, err); }
@@ -360,7 +360,7 @@ router.delete('/currencies/:id', requireAuth, requireAdmin, async (req, res) => 
     if (!c) throw new InputError('Currency not found', 404);
     if (c.code === 'INR') throw new InputError('Rupees cannot be deleted');
     const used = await db.get('SELECT COUNT(*) AS n FROM sales_documents WHERE currency_code = ?', [c.code]);
-    if (Number(used.n)) throw new InputError('Documents use this currency. Switch it off instead.', 409);
+    if (Number(used.n)) throw new InputError('Documents use this currency, so it can\'t be deleted.', 409);
     await db.run('DELETE FROM currencies WHERE id = ?', [id]);
     res.json({ ok: true });
   } catch (err) {
@@ -502,7 +502,7 @@ router.post('/print-templates/preview', requireAuth, requireAdmin, async (req, r
     const docType = print.TEMPLATE_TYPES[b.docType] ? b.docType : 'quotation';
     if (/<script\b/i.test(String(b.html || ''))) throw new InputError('Templates cannot contain <script>');
     const ctx = await previewContext(b, req.user, docType);
-    const html = print.documentHtml({ html: String(b.html || ''), css: String(b.css || '') }, ctx, { screen: true });
+    const html = print.documentHtml({ html: String(b.html || ''), css: String(b.css || '') }, ctx, { screen: 'frame' });
     res.json({ html });
   } catch (err) {
     fail(res, err);

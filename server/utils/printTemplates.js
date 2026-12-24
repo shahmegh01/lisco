@@ -360,9 +360,13 @@ function sampleContext(docType, settings, currency) {
 function documentHtml(template, context, { screen = false } = {}) {
   const body = compile(template.html)(context);
   const css = String(template.css || '').replace(/<\/style/gi, '<\\/style');
-  const screenCss = screen
-    ? '@media screen { html { background: #e5e7eb; } body { margin: 0; padding: 18px 0; } .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 14mm 12mm 16mm; box-shadow: 0 2px 14px rgba(15,23,42,.15); } }'
-    : '';
+  // screen: a page on a grey background (opened in a browser tab). 'frame': just the A4 page, for the
+  // design editor's preview, which draws the page edge and background itself.
+  const screenCss = screen === 'frame'
+    ? '@media screen { html, body { margin: 0; padding: 0; background: #fff; } .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0; padding: 14mm 12mm 16mm; box-shadow: none; } }'
+    : screen
+      ? '@media screen { html { background: #e5e7eb; } body { margin: 0; padding: 18px 0; } .page { background: #fff; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 14mm 12mm 16mm; box-shadow: 0 2px 14px rgba(15,23,42,.15); } }'
+      : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${Handlebars.escapeExpression(context.doc.number || '')}</title><style>${css}</style><style>${screenCss}</style></head><body>${body}</body></html>`;
 }
 
