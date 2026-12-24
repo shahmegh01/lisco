@@ -195,7 +195,7 @@ async function ocrUpload(c, token, file, prepared) {
   // ---------- QR: decode in the browser at desktop and phone speed, then parse on the server ----------
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto(`${base}/app`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/app`, { waitUntil: 'load' });
   const cdp = await ctx.newCDPSession(page);
   const setCpu = (rate) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
 
@@ -323,7 +323,7 @@ async function ocrUpload(c, token, file, prepared) {
     const p = await ectx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
-    await p.goto(`${base}/app`, { waitUntil: 'networkidle' });
+    await p.goto(`${base}/app`, { waitUntil: 'load' });
     if (await p.locator('#loginForm').isVisible().catch(() => false)) {
       await p.fill('#loginIdentifier', 'rahul');
       await p.fill('#loginPassword', qa.SALES_PASSWORD);
@@ -363,7 +363,7 @@ async function ocrUpload(c, token, file, prepared) {
         return c.captureStream(15);
       };
     }, { src, w, h, frac });
-    await p.goto(`${base}/app`, { waitUntil: 'networkidle' });
+    await p.goto(`${base}/app`, { waitUntil: 'load' });
     if (await p.locator('#loginForm').isVisible().catch(() => false)) {
       await p.fill('#loginIdentifier', 'rahul');
       await p.fill('#loginPassword', qa.SALES_PASSWORD);
