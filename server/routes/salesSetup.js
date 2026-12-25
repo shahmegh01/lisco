@@ -8,12 +8,16 @@ const sales = require('../utils/sales');
 const branches = require('../utils/branches');
 const { logActivity } = require('../utils/activity');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { InputError, text, isUniqueViolation } = require('../utils/validate');
+const { InputError, text, isUniqueViolation, EMAIL_FORMAT_RE } = require('../utils/validate');
 
 const router = express.Router();
 
+// `field` names the field a message is about (a branch's email, state ...), so a form can show the
+// message next to it.
 function fail(res, err) {
-  if (err instanceof InputError || err instanceof print.TemplateError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof InputError || err instanceof print.TemplateError) {
+    return res.status(err.status).json(err.field ? { error: err.message, field: err.field } : { error: err.message });
+  }
   if (isUniqueViolation(err)) return res.status(409).json({ error: 'That name is already used' });
   console.error('[sales-setup]', err);
   return res.status(500).json({ error: 'Something went wrong. Please try again.' });
@@ -122,22 +126,92 @@ router.delete('/taxes/:id', requireAuth, requireAdmin, async (req, res) => {
 const GSTIN_RE = docs.GSTIN_RE;
 const nowTs = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
+const STATE_NAMES = new Set(Object.values(docs.GST_STATES));
+// Office numbers as people write them: "+91 79 2658 1234", "079-26581234 / 26581235",
+// "+91 79 2658 1234, +91 98250 12345", "079 2658 1234 extn 12". Letters other than ext / extn / x
+// are refused.
+const PHONE_RE = /^[0-9+\-\s().,/;]+$/;
+const PHONE_EXT_RE = /(?<![a-z])(?:extn|ext|x)\.?(?![a-z])/gi;
+const WEBSITE_RE = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d{1,5})?(\/\S*)?$/i;
+const GSTIN_EXAMPLE = '24ABCDE1234F1Z6'; // passes the check digit
+
+// An error about one field of the form.
+const fieldError = (field, message) => Object.assign(new InputError(message), { field });
+
+// Edit distance, to suggest the state a misspelt one was meant to be.
+function distance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function closestState(value) {
+  const v = String(value).toLowerCase().replace(/\s+/g, ' ');
+  let best = null;
+  for (const name of STATE_NAMES) {
+    const d = distance(v, name.toLowerCase());
+    if (!best || d < best.d) best = { name, d };
+  }
+  if (best && best.d <= Math.max(2, Math.floor(v.length / 4))) return best.name;
+  // "Bengal" for West Bengal, "Delhi NCR" for Delhi.
+  if (v.length < 4) return '';
+  return [...STATE_NAMES].find((name) => name.toLowerCase().includes(v) || v.includes(name.toLowerCase())) || '';
+}
+
+// The company details printed on documents. A value is checked when it is new or changed, so a
+// branch saved before these checks can still be edited.
 function parseBranch(b, existing = {}) {
   const pick = (k, col) => (b[k] !== undefined ? b[k] : existing[col]);
-  const out = {
-    name: text(pick('name', 'name'), 'Branch name', { max: 80, required: true }),
-    legal_name: text(pick('legalName', 'legal_name'), 'Legal name', { max: 160, required: true }),
-    gstin: text(pick('gstin', 'gstin'), 'GSTIN', { max: 15 }).toUpperCase(),
-    address: text(pick('address', 'address'), 'Address', { max: 400 }),
-    state: docs.normaliseState(text(pick('state', 'state'), 'State', { max: 60 })),
-    phone: text(pick('phone', 'phone'), 'Phone', { max: 40 }),
-    email: text(pick('email', 'email'), 'Email', { max: 160 }),
-    website: text(pick('website', 'website'), 'Website', { max: 200 }),
+  const read = (k, col, label, opts) => {
+    try { return text(pick(k, col), label, opts); } catch (err) { err.field = k; throw err; }
   };
-  if (out.gstin && !GSTIN_RE.test(out.gstin)) throw new InputError('GSTIN is not valid (15 characters, e.g. 24ABCDE1234F1Z5)');
+  const out = {
+    name: read('name', 'name', 'Branch name', { max: 80, required: true }),
+    legal_name: read('legalName', 'legal_name', 'Legal name', { max: 160, required: true }),
+    gstin: read('gstin', 'gstin', 'GSTIN', { max: 15 }).toUpperCase(),
+    address: read('address', 'address', 'Address', { max: 400 }),
+    state: docs.normaliseState(read('state', 'state', 'State', { max: 60 })),
+    phone: read('phone', 'phone', 'Phone', { max: 40 }),
+    email: read('email', 'email', 'Email', { max: 160 }),
+    website: read('website', 'website', 'Website', { max: 200 }),
+  };
+  const changed = (k, col) => out[k] && out[k] !== String(existing[col] || '');
+  if (out.gstin && !GSTIN_RE.test(out.gstin)) {
+    throw fieldError('gstin', out.gstin.length !== 15
+      ? `GSTIN is not valid: a GSTIN has 15 characters (this one has ${out.gstin.length}), e.g. ${GSTIN_EXAMPLE}`
+      : `GSTIN is not valid: a GSTIN is 2 digits, the 10-character PAN, then 3 more characters, e.g. ${GSTIN_EXAMPLE}`);
+  }
+  if (changed('gstin', 'gstin')) {
+    const problem = docs.gstinProblem(out.gstin);
+    if (problem) throw fieldError('gstin', problem);
+  }
+  if (changed('state', 'state') && !STATE_NAMES.has(out.state)) {
+    const near = closestState(out.state);
+    throw fieldError('state', near
+      ? `"${out.state}" is not an Indian state or union territory. Did you mean ${near}?`
+      : `"${out.state}" is not an Indian state or union territory. Choose one from the list, e.g. Gujarat.`);
+  }
+  if (changed('email', 'email') && !EMAIL_FORMAT_RE.test(out.email)) throw fieldError('email', 'Email is not valid (e.g. accounts@example.com)');
+  if (changed('phone', 'phone')) {
+    const digits = out.phone.replace(/\D/g, '').length;
+    if (!PHONE_RE.test(out.phone.replace(PHONE_EXT_RE, ' '))) {
+      throw fieldError('phone', 'Phone is not valid: use digits with spaces, +, -, brackets, / or "ext" (e.g. +91 79 2658 1234, ext 21)');
+    }
+    if (digits < 6 || digits > 30) {
+      throw fieldError('phone', `Phone is not valid: it has too ${digits < 6 ? 'few' : 'many'} digits (e.g. +91 79 2658 1234)`);
+    }
+  }
+  if (changed('website', 'website') && !WEBSITE_RE.test(out.website)) {
+    throw fieldError('website', 'Website is not valid (e.g. www.example.com)');
+  }
   if (out.gstin && !out.state) out.state = docs.stateFromGstin(out.gstin);
   if (out.gstin && out.state && docs.stateFromGstin(out.gstin) && docs.stateFromGstin(out.gstin) !== out.state) {
-    throw new InputError(`This GSTIN is registered in ${docs.stateFromGstin(out.gstin)}, not ${out.state}`);
+    throw fieldError('state', `This GSTIN is registered in ${docs.stateFromGstin(out.gstin)}, not ${out.state}`);
   }
   return out;
 }
@@ -361,6 +435,8 @@ router.delete('/currencies/:id', requireAuth, requireAdmin, async (req, res) => 
     if (c.code === 'INR') throw new InputError('Rupees cannot be deleted');
     const used = await db.get('SELECT COUNT(*) AS n FROM sales_documents WHERE currency_code = ?', [c.code]);
     if (Number(used.n)) throw new InputError('Documents use this currency, so it can\'t be deleted.', 409);
+    const customers = await db.get('SELECT COUNT(*) AS n FROM customers WHERE currency_code = ?', [c.code]);
+    if (Number(customers.n)) throw new InputError(`${customers.n} customer${Number(customers.n) === 1 ? ' uses' : 's use'} this currency, so it can't be deleted. Change their currency first.`, 409);
     await db.run('DELETE FROM currencies WHERE id = ?', [id]);
     res.json({ ok: true });
   } catch (err) {
@@ -394,9 +470,10 @@ router.get('/print-templates/guide', requireAuth, requireAdmin, (req, res) => {
 
 router.get('/print-templates/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
+    await print.upgradeSystemDesigns();
     const t = await db.get('SELECT * FROM print_templates WHERE id = ?', [idOf(req.params.id)]);
     if (!t) throw new InputError('Template not found', 404);
-    res.json({ template: templateView(t, true) });
+    res.json({ template: templateView(t, true), warnings: print.templateWarnings(t.html, t.doc_type) });
   } catch (err) {
     fail(res, err);
   }
@@ -410,8 +487,9 @@ function parseTemplate(b, existing = {}) {
   if (!html.trim()) throw new InputError('The template HTML is empty');
   if (html.length > 200000 || css.length > 100000) throw new InputError('The template is too large');
   if (/<script\b/i.test(html)) throw new InputError('Templates cannot contain <script>: they are printed with JavaScript switched off');
-  print.compile(html);
-  return { name: text(b.name ?? existing.name, 'Name', { max: 120, required: true }), doc_type: docType, html, css };
+  // Errors stop the save; fields LISCO does not fill in only give warnings (shown under the editor).
+  const { warnings } = print.checkTemplate(html, docType);
+  return { name: text(b.name ?? existing.name, 'Name', { max: 120, required: true }), doc_type: docType, html, css, warnings };
 }
 
 async function setDefaultTemplate(id, docType) {
@@ -437,7 +515,7 @@ router.post('/print-templates', requireAuth, requireAdmin, async (req, res) => {
     const others = await db.get('SELECT COUNT(*) AS n FROM print_templates WHERE doc_type = ? AND is_default = 1', [t.doc_type]);
     if (b.isDefault || !Number(others.n)) await setDefaultTemplate(id, t.doc_type);
     await logActivity({ actorUserId: req.user.id, entityType: 'print_template', entityId: id, action: 'print_template_created', details: { name: t.name, docType: t.doc_type }, ipAddress: req.ip });
-    res.status(201).json({ template: templateView(await db.get('SELECT * FROM print_templates WHERE id = ?', [id]), true) });
+    res.status(201).json({ template: templateView(await db.get('SELECT * FROM print_templates WHERE id = ?', [id]), true), warnings: t.warnings });
   } catch (err) {
     fail(res, err);
   }
@@ -461,7 +539,7 @@ router.put('/print-templates/:id', requireAuth, requireAdmin, async (req, res) =
       [t.name, t.doc_type, t.html, t.css, active, req.user.id, sales.nowStr(), id]);
     if (b.isDefault) await setDefaultTemplate(id, t.doc_type);
     await logActivity({ actorUserId: req.user.id, entityType: 'print_template', entityId: id, action: b.restoreOriginal ? 'print_template_restored' : 'print_template_updated', details: { name: t.name }, ipAddress: req.ip });
-    res.json({ template: templateView(await db.get('SELECT * FROM print_templates WHERE id = ?', [id]), true) });
+    res.json({ template: templateView(await db.get('SELECT * FROM print_templates WHERE id = ?', [id]), true), warnings: t.warnings });
   } catch (err) {
     fail(res, err);
   }
@@ -483,14 +561,15 @@ router.delete('/print-templates/:id', requireAuth, requireAdmin, async (req, res
   }
 });
 
-// Preview of unsaved HTML/CSS: with a real document when one is given, else a sample one.
+// Preview of unsaved HTML/CSS: with a real document when one is given (filled exactly as its PDF
+// is), else a sample one.
 async function previewContext(b, user, docType) {
   const settings = await docs.getSettings();
   if (b.documentId) {
     const documentRoutes = require('./documents');
     const { docRow } = await documentRoutes.documentFor(b.documentId, user);
     const items = await db.query('SELECT * FROM sales_document_items WHERE document_id = ? ORDER BY id', [docRow.id]);
-    return print.buildContext(docRow, items, { settings, currency: await docs.getCurrency(docRow.currency_code) });
+    return print.buildContext(docRow, items, await documentRoutes.printExtras(docRow));
   }
   const currency = b.currency ? await docs.getCurrency(b.currency) : null;
   return print.sampleContext(docType, settings, currency);
@@ -503,7 +582,7 @@ router.post('/print-templates/preview', requireAuth, requireAdmin, async (req, r
     if (/<script\b/i.test(String(b.html || ''))) throw new InputError('Templates cannot contain <script>');
     const ctx = await previewContext(b, req.user, docType);
     const html = print.documentHtml({ html: String(b.html || ''), css: String(b.css || '') }, ctx, { screen: 'frame' });
-    res.json({ html });
+    res.json({ html, warnings: print.templateWarnings(String(b.html || ''), docType) });
   } catch (err) {
     fail(res, err);
   }

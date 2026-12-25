@@ -310,11 +310,11 @@ test('NAV13 Company profile: edit the company name and head office in one form',
   await page.click('#cpSaveBtn');
   await page.waitForFunction(() => /Company profile saved/.test(document.querySelector('#toastContainer')?.textContent || ''));
   assert.equal(await page.textContent('#companyBrandLabel'), 'QA Profile Co', 'the sidebar shows the new name');
-  // A bad GSTIN is refused with a message and nothing else changes.
+  // A bad GSTIN is refused with a message under the GSTIN field and nothing else changes.
   await page.fill('#cpGstin', 'NOTAGSTIN');
   await page.click('#cpSaveBtn');
-  await page.waitForSelector('#companyProfileForm [data-el="error"]:not(.hidden)');
-  assert.match(await page.textContent('#companyProfileForm [data-el="error"]'), /GSTIN/);
+  await page.waitForSelector('#cpGstinError');
+  assert.match(await page.textContent('#cpGstinError'), /GSTIN/);
   // After a refresh the saved values are back (a leave-page question, if any, is accepted).
   page.on('dialog', (d) => d.accept());
   await page.reload({ waitUntil: 'load' });

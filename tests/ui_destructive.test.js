@@ -145,16 +145,23 @@ test('Salesperson Deactivate: cancel keeps active, confirm flips to Activate, an
 
 test('Inverted date ranges are refused with a message in Reports, Enquiries and Dashboard', async () => {
   const { page, context, errors } = await adminPage();
-  for (const [view, from, to, trigger] of [
-    ['reports', '#repDateFrom', '#repDateTo', null], // Reports apply a date as soon as it changes
-    ['enquiries', '#enqFilterFrom', '#enqFilterTo', '#applyEnqFiltersBtn, #view-enquiries button:has-text("Apply Filters")'],
+  // Every page applies a date as soon as it changes. Reports and the Dashboard say so beside the
+  // dates (and keep the figures they had); Enquiries says so in a toast.
+  for (const [view, from, to, inline] of [
+    ['reports', '#repDateFrom', '#repDateTo', '#repRangeError'],
+    ['dashboard', '#dashDateFrom', '#dashDateTo', '#dashRangeError'],
+    ['enquiries', '#enqFilterFrom', '#enqFilterTo', null],
   ]) {
     await openView(page, view);
     await page.fill(from, '2026-12-31');
     await page.fill(to, '2026-12-01');
-    if (trigger) await page.locator(trigger).first().click();
-    await page.waitForSelector('.toast.error');
-    assert.match(await page.textContent('.toast.error'), /after the "to" date/);
+    if (inline) {
+      await page.waitForSelector(`${inline}:not(.hidden)`);
+      assert.match(await page.textContent(inline), /From date is after the To date/);
+    } else {
+      await page.waitForSelector('.toast.error');
+      assert.match(await page.textContent('.toast.error'), /after the "to" date/);
+    }
     assert.equal(await page.getAttribute(from, 'aria-invalid'), 'true');
   }
   assert.deepEqual(errors, []);

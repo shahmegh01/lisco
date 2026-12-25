@@ -1,5 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
+const https = require('node:https');
+const zlib = require('node:zlib');
 const { execFile } = require('node:child_process');
 const dns = require('node:dns').promises;
 const net = require('node:net');
@@ -24,7 +27,8 @@ function findPythonExecutable() {
   return null;
 }
 
-function runPythonCrawler(urlStr) {
+// signal: the read this belongs to has stopped (out of time); the Python process is ended with it.
+function runPythonCrawler(urlStr, signal) {
   return new Promise((resolve, reject) => {
     const pyExe = findPythonExecutable();
     if (!pyExe || !fs.existsSync(PY_CRAWLER_PATH)) {
@@ -33,7 +37,7 @@ function runPythonCrawler(urlStr) {
     execFile(
       pyExe,
       [PY_CRAWLER_PATH, urlStr],
-      { timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      { timeout: 15000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, signal },
       (err, stdout) => {
         const out = String(stdout || '').trim();
         if (out) {
@@ -68,46 +72,108 @@ function findBrowserExecutable() {
   return CHROME_PATHS.find((p) => p && fs.existsSync(p)) || null;
 }
 
+// Addresses the website reader never connects to, whatever a name resolves to: this machine,
+// private and shared networks (carrier-grade NAT, where Alibaba Cloud's metadata service
+// 100.100.100.200 sits), link-local (cloud metadata at 169.254.169.254), test and benchmark ranges,
+// multicast, and the IPv6 forms that wrap an IPv4 address (IPv4-compatible ::/96, 6to4, the local
+// NAT64 prefix 64:ff9b:1::/48). py_crawler.py keeps the same list.
+const BLOCKED_IPV4 = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3],
+];
+const BLOCKED_ADDRESSES = new net.BlockList();
+BLOCKED_IPV4.forEach(([address, bits]) => BLOCKED_ADDRESSES.addSubnet(address, bits, 'ipv4'));
+[
+  ['::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
+  ['2002::', 16], ['3fff::', 20], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+].forEach(([address, bits]) => BLOCKED_ADDRESSES.addSubnet(address, bits, 'ipv6'));
+// An IPv4-mapped IPv6 address (::ffff:127.0.0.1) is judged by the IPv4 address inside it.
+const IPV4_MAPPED = new net.BlockList();
+IPV4_MAPPED.addSubnet('::ffff:0:0', 96, 'ipv6');
+// So is an address under the well-known NAT64 prefix, by its last 32 bits (64:ff9b::808:808 is
+// 8.8.8.8): on an IPv6-only network, DNS64 gives one for every site that has only IPv4. NAT64_REFUSED
+// is the refused IPv4 ranges above behind that prefix (64:ff9b::169.254.0.0/112, and so on).
+const NAT64 = new net.BlockList();
+NAT64.addSubnet('64:ff9b::', 96, 'ipv6');
+const NAT64_REFUSED = new net.BlockList();
+BLOCKED_IPV4.forEach(([address, bits]) => NAT64_REFUSED.addSubnet(`64:ff9b::${address}`, 96 + bits, 'ipv6'));
+// Every public IPv6 address is in 2000::/3; anything outside it is local or reserved.
+const PUBLIC_IPV6 = new net.BlockList();
+PUBLIC_IPV6.addSubnet('2000::', 3, 'ipv6');
+
 function isPrivateIp(ip) {
-  if (!ip) return true;
-  const normalized = ip.replace(/^::ffff:/i, '');
-  if (net.isIPv4(normalized)) {
-    const parts = normalized.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (net.isIPv6(normalized)) {
-    const low = normalized.toLowerCase();
-    if (low === '::' || low === '::1') return true;
-    if (low.startsWith('fc') || low.startsWith('fd') || low.startsWith('fe80')) return true;
-    return false;
+  const address = String(ip || '').replace(/^\[|\]$/g, '');
+  try {
+    const family = net.isIP(address);
+    if (family === 4) return BLOCKED_ADDRESSES.check(address, 'ipv4');
+    if (family === 6) {
+      if (IPV4_MAPPED.check(address, 'ipv6')) return BLOCKED_ADDRESSES.check(address, 'ipv6');
+      if (NAT64.check(address, 'ipv6')) return NAT64_REFUSED.check(address, 'ipv6');
+      return !PUBLIC_IPV6.check(address, 'ipv6') || BLOCKED_ADDRESSES.check(address, 'ipv6');
+    }
+  } catch {
+    // Not readable as an address: refused below.
   }
   return true;
 }
 
-async function assertSafePublicUrl(urlStr) {
-  const parsed = new URL(urlStr);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Only HTTP/HTTPS URLs can be crawled');
+// A refusal by the address check. It is final: never retried with another spelling of the
+// address, and never handed to the headless browser.
+function refusal(message) {
+  const err = new Error(message);
+  err.refused = true;
+  return err;
+}
+
+// Looks a host up and returns the addresses to connect to. Every answer must be public, not only
+// the first.
+async function checkHost(hostname) {
+  const host = String(hostname || '').replace(/^\[|\]$/g, '');
+  if (!host || host.toLowerCase() === 'localhost') {
+    throw refusal('Localhost URLs cannot be crawled');
   }
-  const hostname = parsed.hostname;
-  if (!hostname || hostname.toLowerCase() === 'localhost') {
-    throw new Error('Localhost URLs cannot be crawled');
+  const family = net.isIP(host);
+  if (family) {
+    if (isPrivateIp(host)) throw refusal('Private network IP addresses cannot be crawled');
+    return { host, records: [{ address: host, family }] };
   }
-  if (net.isIP(hostname)) {
-    if (isPrivateIp(hostname)) throw new Error('Private network IP addresses cannot be crawled');
-    return parsed;
-  }
-  const records = await dns.lookup(hostname, { all: true });
+  const records = await dns.lookup(host, { all: true });
   if (!records || records.length === 0 || records.some((r) => isPrivateIp(r.address))) {
-    throw new Error('URL resolves to a restricted or private address');
+    throw refusal('URL resolves to a restricted or private address');
   }
-  return parsed;
+  return { host, records: records.map((r) => ({ address: r.address, family: r.family || net.isIP(r.address) })) };
+}
+
+// Checked before any request is made to a URL: http(s) only, and only to public addresses.
+async function checkUrl(urlStr) {
+  const url = new URL(urlStr);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw refusal('Only HTTP/HTTPS URLs can be crawled');
+  }
+  return { url, ...(await checkHost(url.hostname)) };
+}
+
+async function assertSafePublicUrl(urlStr) {
+  return (await checkUrl(urlStr)).url;
+}
+
+// The connection goes to the addresses that passed the check; the name is not looked up again,
+// so a name that answered with a public address for the check cannot answer with a private one
+// for the connection. options.dial lets a test stand a server on this machine in for a public
+// site; the check itself is never skipped.
+function connectionLookup(target, dial) {
+  const records = dial
+    ? target.records.map((r) => {
+      const address = dial(r.address, r.family);
+      return { address, family: net.isIP(address) };
+    })
+    : target.records;
+  return (hostname, opts, cb) => {
+    const done = typeof opts === 'function' ? opts : cb;
+    if (opts && opts.all) return done(null, records);
+    return done(null, records[0].address, records[0].family);
+  };
 }
 
 function decodeHtmlEntities(str) {
@@ -382,10 +448,19 @@ function chooseCompanyName(candidates, pageUrl) {
 
 // A domain with nothing on it yet: a parked page, a hosting company's placeholder, or a web server's
 // own test page. There is no company to read there, and the salesperson should be told so.
-const PLACEHOLDER_PAGE = /\b(?:Test Page for (?:the )?(?:Apache|Nginx)|Red Hat Enterprise Linux Test Page|Welcome to nginx!|Apache2 (?:Ubuntu|Debian) Default Page|It works!|This domain (?:is|may be) (?:parked|for sale)|domain (?:is )?for sale|Buy this domain|parked (?:free|domain)|Index of \/|Website (?:is )?coming soon|Under construction|Account Suspended|This Account has been suspended|cgi-sys\/defaultwebpage)\b/i;
+// A word boundary closes the phrases that end in a letter. Those that end in "!" or "/" ("Welcome
+// to nginx!", Apache's "It works!", "Index of /") take none: after "!" a boundary needs a letter
+// next, so the line break, space or end of text that really follows them never matched. Those
+// three are headings of their own, so they count only at the start of a line: a company's "See how
+// it works!", a blog quoting "Welcome to nginx!" or "Index of /products: pumps" does not. "Welcome
+// to nginx on Red Hat Enterprise Linux!" names a system of several words. CentOS and Rocky/Alma
+// say "HTTP Server Test Page". py_crawler.py keeps the same list.
+const PLACEHOLDER_PAGE = /\b(?:Test Page for (?:the )?(?:Apache|Nginx)|Red Hat Enterprise Linux Test Page|Apache2 (?:Ubuntu|Debian) Default Page|This domain (?:is|may be) (?:parked|for sale)|domain (?:is )?for sale|Buy this domain|parked (?:free|domain)|Website (?:is )?coming soon|Under construction|Account Suspended|This Account has been suspended|cgi-sys\/defaultwebpage)\b|\b(?:Apache )?HTTP Server Test Page\b|^[ \t]*Welcome to nginx(?: on [A-Za-z][A-Za-z .]{0,40})?!|^[ \t]*It works!|^[ \t]*Index of \/\S*(?=[ \t]*$|[ \t]+Index of \/)/im;
 function isPlaceholderPage(text) {
   const t = String(text || '');
-  return t.length < 4000 && PLACEHOLDER_PAGE.test(t);
+  // Length is counted with runs of spaces and line breaks as one, so both readers agree however
+  // the page was indented.
+  return t.replace(/\s+/g, ' ').trim().length < 4000 && PLACEHOLDER_PAGE.test(t);
 }
 
 function extractHtmlCardFields(html, pageUrl, renderedInnerText = '') {
@@ -514,7 +589,238 @@ function hasCaptchaChallenge(html) {
   return visible.length < 600;
 }
 
-async function renderWithHeadlessBrowser(urlStr) {
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+// Headers that belong to one connection, not to the request or response passed along.
+const HOP_HEADERS = ['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'proxy-authenticate', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
+function endToEndHeaders(headers) {
+  const out = { ...headers };
+  for (const name of String(headers.connection || '').split(',')) delete out[name.trim().toLowerCase()];
+  for (const name of HOP_HEADERS) delete out[name];
+  return out;
+}
+
+// "host:port" of a URL, the way the browser guard records the places it refused.
+function endpointOf(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return `${u.hostname.replace(/^\[|\]$/g, '').toLowerCase()}:${u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? '443' : '80')}`;
+  } catch {
+    return '';
+  }
+}
+
+// The statuses a site's answer is passed on with: final ones (RFC 9110 allows 100-599, and 1xx is
+// never final). Anything else ("HTTP/1.1 000 OK", a 101 nobody asked for, 600-999) becomes 502.
+function isFinalStatus(code) {
+  return Number.isInteger(code) && code >= 200 && code <= 599;
+}
+
+// Ends a plain-http request to the browser guard with an error status, or cuts the answer off when
+// it has already begun, so the browser is never left waiting. Never throws.
+function failRequest(res, status) {
+  try {
+    if (res.writableEnded) return;
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    res.writeHead(status, { 'Content-Type': 'text/plain' });
+    res.end();
+  } catch {
+    res.destroy();
+  }
+}
+
+// Answers a CONNECT the browser guard does not open. Never throws.
+function failTunnel(socket, status) {
+  try {
+    if (socket.destroyed || socket.writableEnded) return;
+    socket.end(status === 403 ? 'HTTP/1.1 403 Forbidden\r\n\r\n' : 'HTTP/1.1 502 Bad Gateway\r\n\r\n');
+  } catch {
+    socket.destroy();
+  }
+}
+
+// While the headless browser reads a page, all of its traffic goes through this proxy on this
+// machine: the page itself, every redirect hop, scripts, fetches and WebSockets. Each request gets
+// the same address check as the reader's own and is connected only to the address that passed it.
+// (The browser's own request interception is not called for redirect hops, so it cannot do this.)
+// The proxy runs inside the LISCO server, and what it is sent comes from websites, so nothing a
+// site or a request does may throw here: anything odd is answered 403 or 502 instead.
+async function startBrowserGuard({ dial } = {}) {
+  const refused = new Set();
+  const sockets = new Set();
+  const track = (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => {});
+    return socket;
+  };
+  const noteRefused = (endpoint) => {
+    if (endpoint) refused.add(endpoint);
+  };
+
+  // Plain http:// requests arrive whole: "GET http://site/path".
+  const onRequest = async (req, res) => {
+    let upstream = null;
+    let gone = false;
+    req.on('error', () => {});
+    res.on('error', () => {});
+    res.on('close', () => {
+      gone = true;
+      if (upstream) upstream.destroy();
+    });
+    let target;
+    try {
+      if (!/^http:\/\//i.test(req.url)) throw refusal('Only HTTP/HTTPS URLs can be crawled');
+      target = await checkUrl(req.url);
+    } catch (err) {
+      // A refused address is noted; a name that does not resolve is just a failed request.
+      if (err.refused) noteRefused(endpointOf(req.url));
+      failRequest(res, err.refused ? 403 : 502);
+      return;
+    }
+    // The browser gave up (or the read ended) while the name was being looked up.
+    if (gone) return;
+    let answer = null;
+    upstream = http.request({
+      hostname: target.host,
+      port: target.url.port || 80,
+      method: req.method,
+      path: `${target.url.pathname}${target.url.search}`,
+      headers: endToEndHeaders(req.headers),
+      agent: false,
+      lookup: connectionLookup(target, dial),
+    }, (up) => {
+      answer = up;
+      try {
+        up.on('error', () => {});
+        if (!isFinalStatus(up.statusCode)) {
+          up.destroy();
+          failRequest(res, 502);
+          return;
+        }
+        res.writeHead(up.statusCode, endToEndHeaders(up.headers));
+        // An answer cut off halfway is cut off for the browser too, not ended as if it were whole.
+        up.on('close', () => {
+          if (!up.complete) res.destroy();
+        });
+        up.pipe(res);
+      } catch {
+        up.destroy();
+        failRequest(res, 502);
+      }
+    });
+    // A site that switches protocols (101 with Upgrade) has nothing for a page read: closed, 502.
+    upstream.on('upgrade', (up, socket) => {
+      socket.destroy();
+      failRequest(res, 502);
+    });
+    // An error after the whole answer came in (bytes after a HEAD answer, say) leaves it to be passed on.
+    upstream.on('error', () => {
+      if (!(answer && answer.complete)) failRequest(res, 502);
+    });
+    // However else the request ends without an answer, the browser is told, not left waiting.
+    upstream.on('close', () => {
+      if (!res.headersSent) failRequest(res, 502);
+    });
+    req.pipe(upstream);
+  };
+
+  // https:// and wss:// arrive as "CONNECT site:443"; the browser does its own TLS inside the tunnel.
+  const onConnect = async (req, client, head) => {
+    track(client);
+    const m = /^\[?([^\]\s]+?)\]?:(\d+)$/.exec(req.url || '');
+    const port = m ? Number(m[2]) : 0;
+    let target;
+    try {
+      // A port outside 1-65535 is refused here; the connect below would throw on it.
+      if (!m || port < 1 || port > 65535) throw refusal('Only HTTP/HTTPS URLs can be crawled');
+      target = await checkHost(m[1]);
+    } catch (err) {
+      if (err.refused && m) noteRefused(`${m[1].toLowerCase()}:${m[2]}`);
+      failTunnel(client, err.refused ? 403 : 502);
+      return;
+    }
+    if (client.destroyed) return;
+    const upstream = track(net.connect({ host: target.host, port, lookup: connectionLookup(target, dial) }));
+    let open = false;
+    upstream.on('connect', () => {
+      open = true;
+      try {
+        client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (head && head.length) upstream.write(head);
+        upstream.pipe(client);
+        client.pipe(upstream);
+      } catch {
+        upstream.destroy();
+        client.destroy();
+      }
+    });
+    // A site that cannot be reached is answered 502, as a proxy does; an open tunnel just closes.
+    upstream.on('close', () => (open ? client.destroy() : failTunnel(client, 502)));
+    client.on('close', () => upstream.destroy());
+  };
+
+  // Neither handler's promise may reject: an unhandled rejection would stop the whole server.
+  const server = http.createServer((req, res) => {
+    onRequest(req, res).catch(() => failRequest(res, 502));
+  });
+  server.on('connect', (req, client, head) => {
+    onConnect(req, client, head).catch(() => client.destroy());
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  // Once listening, a server error (a connection that could not be accepted) fails only that one.
+  server.on('error', () => {});
+  // Stops listening and cuts every connection. Safe to call more than once: every call gets the same
+  // promise.
+  let closing = null;
+  return {
+    address: `127.0.0.1:${server.address().port}`,
+    refused: (urlStr) => refused.has(endpointOf(urlStr)),
+    close: () => {
+      closing = closing || new Promise((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.closeAllConnections();
+        server.close(() => resolve());
+      });
+      return closing;
+    },
+  };
+}
+
+// The most the headless browser may spend on one page, from its launch to the last read of the
+// page, whatever the page does. When the time is up the browser is closed, which also ends any step
+// still waiting on the page.
+const BROWSER_SESSION_MS = 20000;
+// The most a loaded page may take to hand over its HTML, and then its text. Both come from the
+// page's own process, so a page whose script never stops gives neither.
+const PAGE_READ_MS = 5000;
+
+const tooSlow = () => new Error('The website took too long to respond (timeout)');
+
+// The promise, or a time-out error after ms (onLate is called then). Whatever the promise was waiting
+// on is not stopped here: whoever started it ends it.
+function timeLimit(promise, ms, onLate) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (onLate) onLate();
+      reject(tooSlow());
+    }, Math.max(1, ms));
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+// Reads a page in headless Chrome. Chrome and its guard are closed however the read ends: with the
+// page read, with an error, when BROWSER_SESSION_MS is up, or as soon as signal (the read this belongs
+// to has run out of time) is aborted. Nothing started here is left running.
+async function renderWithHeadlessBrowser(urlStr, { dial, signal } = {}) {
   const executablePath = findBrowserExecutable();
   if (!executablePath) return null;
 
@@ -524,81 +830,237 @@ async function renderWithHeadlessBrowser(urlStr) {
   } catch {
     return null;
   }
+  if (signal && signal.aborted) throw tooSlow();
 
-  let browser;
+  const guard = await startBrowserGuard({ dial });
+  let browser = null;
+  let browserClosed = null;
+  let cutOff = false;
+  // Closing the browser ends every step still waiting on the page. Safe to call more than once.
+  const shutDown = () => {
+    if (browser && !browserClosed) browserClosed = browser.close().catch(() => {});
+    return Promise.all([browserClosed, guard.close()]);
+  };
+  // Out of time: everything is closed now, not when the step under way gives up by itself (and a
+  // step with no limit of its own never would).
+  const stop = () => {
+    cutOff = true;
+    shutDown();
+  };
+  const timer = setTimeout(stop, BROWSER_SESSION_MS);
+  if (signal) {
+    signal.addEventListener('abort', stop);
+    if (signal.aborted) stop();
+  }
   try {
+    if (cutOff) throw tooSlow();
     browser = await chromium.launch({
       executablePath,
       headless: true,
-      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+      timeout: BROWSER_SESSION_MS,
+      args: [
+        '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
+        // Everything goes through the guard, this machine's own addresses included...
+        `--proxy-server=http://${guard.address}`,
+        '--proxy-bypass-list=<-loopback>',
+        // ...and nothing is looked up or reached around it.
+        '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+        // WebRTC sends no UDP except through the proxy, which takes none. Chrome reads the second
+        // switch; it ignores the first (sent UDP straight to 127.0.0.1 with it), kept for any build
+        // that does read it.
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+      ],
     });
-    const context = await browser.newContext({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    // Stopped while Chrome was starting: it is closed below before anything is opened in it.
+    if (cutOff) throw tooSlow();
+    const context = await browser.newContext({ userAgent: BROWSER_UA, serviceWorkers: 'block' });
+    // Reading a page needs no WebRTC, so this takes RTCPeerConnection away from the page and the
+    // frames that share its process. It does not reach a frame Chrome runs in a process of its own: a
+    // sandboxed frame without allow-same-origin (<iframe sandbox="allow-scripts" srcdoc=...>) still
+    // has RTCPeerConnection. The switch above is what keeps WebRTC's UDP from going around the guard.
+    await context.addInitScript(() => {
+      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+        try {
+          delete window[name];
+        } catch {
+          // Not there, or cannot be removed: the switch above still holds.
+        }
+      }
     });
     const page = await context.newPage();
 
-    // Block requests to private/loopback IPs and heavy media/fonts for speed & SSRF safety
-    await page.route('**/*', async (route) => {
+    // Skip images, video and fonts for speed; private addresses are refused here too, before the guard.
+    // The handler never rejects: Playwright would rethrow that as an unhandled rejection, which
+    // stops the server.
+    const screen = async (route) => {
       const req = route.request();
       const type = req.resourceType();
-      if (type === 'image' || type === 'media' || type === 'font') {
-        return route.abort();
-      }
+      if (type === 'image' || type === 'media' || type === 'font') return route.abort();
+      let safe = true;
       try {
         await assertSafePublicUrl(req.url());
-        return route.continue();
       } catch {
-        return route.abort();
+        safe = false;
+      }
+      return safe ? route.continue() : route.abort();
+    };
+    await page.route('**/*', (route) => screen(route).catch(() => {}));
+
+    // Every address the page itself was taken to, redirect hops included.
+    const visited = [];
+    page.on('request', (r) => {
+      try {
+        if (r.isNavigationRequest() && r.frame() === page.mainFrame()) visited.push(r.url());
+      } catch {
+        // Not a request from a page frame.
       }
     });
+    const sentToRefusedPlace = () => [...visited, page.url()].some((u) => guard.refused(u));
 
-    const response = await page.goto(urlStr, { waitUntil: 'domcontentloaded', timeout: 9000 });
+    let response;
+    try {
+      response = await page.goto(urlStr, { waitUntil: 'domcontentloaded', timeout: 9000 });
+    } catch (err) {
+      if (sentToRefusedPlace()) throw refusal('URL resolves to a restricted or private address');
+      throw err;
+    }
     await page.waitForLoadState('networkidle', { timeout: 3500 }).catch(() => {});
+    // A redirect or a script that took the page to a refused address leaves nothing to read.
+    if (sentToRefusedPlace()) throw refusal('URL resolves to a restricted or private address');
 
-    const html = await page.content();
+    const html = await timeLimit(page.content(), PAGE_READ_MS);
     if (hasCaptchaChallenge(html)) {
       throw new Error('Target site is protected by a CAPTCHA / anti-bot challenge');
     }
-    const innerText = await page.evaluate(() => document.body?.innerText || '');
+    const innerText = await timeLimit(page.evaluate(() => document.body?.innerText || ''), PAGE_READ_MS);
     return {
       status: response ? response.status() : 200,
       finalUrl: page.url(),
       html,
       innerText,
     };
+  } catch (err) {
+    // A step the browser was closed under failed for lack of time, whatever its own error says.
+    throw cutOff && !err.refused ? tooSlow() : err;
   } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
-    }
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', stop);
+    await shutDown();
   }
 }
 
-async function fetchUrlText(urlStr, allowNotFoundHtml = true) {
-  const resp = await fetch(urlStr, {
-    method: 'GET',
-    redirect: 'follow',
-    signal: AbortSignal.timeout(8000),
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      'Accept-Language': 'en-US,en;q=0.9',
-      Accept: 'text/vcard, text/x-vcard, text/html, application/xhtml+xml, application/json, text/plain;q=0.9',
-    },
+const PAGE_HEADERS = {
+  'User-Agent': BROWSER_UA,
+  'Accept-Language': 'en-US,en;q=0.9',
+  Accept: 'text/vcard, text/x-vcard, text/html, application/xhtml+xml, application/json, text/plain;q=0.9',
+  'Accept-Encoding': 'gzip, deflate, br',
+};
+const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+const PAGE_TIMEOUT_MS = 8000;
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+// One GET to an address that passed the check. A redirect comes back as it is, for the caller to check.
+function requestChecked(target, { dial, signal }) {
+  return new Promise((resolve, reject) => {
+    const { url } = target;
+    const req = (url.protocol === 'https:' ? https : http).request({
+      hostname: target.host,
+      port: url.port || undefined,
+      path: `${url.pathname}${url.search}`,
+      method: 'GET',
+      headers: PAGE_HEADERS,
+      agent: false,
+      lookup: connectionLookup(target, dial),
+      signal,
+    }, resolve);
+    req.on('error', reject);
+    req.end();
   });
-  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
-  if (!resp.ok && !(allowNotFoundHtml && contentType.includes('text/html'))) {
-    throw new Error(`Target URL returned HTTP ${resp.status}`);
+}
+
+// Reads a stream until it ends or maxBytes have arrived; the rest is never downloaded.
+function collect(stream, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(Buffer.concat(chunks).subarray(0, maxBytes));
+      stream.destroy();
+    };
+    stream.on('data', (chunk) => {
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size >= maxBytes) finish();
+    });
+    stream.on('end', () => finish());
+    stream.on('error', finish);
+    stream.on('close', () => finish(new Error('The website stopped sending the page')));
+  });
+}
+
+// Unpacks a gzip, deflate or brotli page as a browser does, keeping at most maxBytes.
+function unpack(raw, encoding, maxBytes) {
+  if (!raw.length) return Promise.resolve(raw);
+  const coding = String(encoding || '').trim().toLowerCase();
+  const flush = { flush: zlib.constants.Z_SYNC_FLUSH, finishFlush: zlib.constants.Z_SYNC_FLUSH };
+  let decoder = null;
+  if (coding === 'gzip' || coding === 'x-gzip') decoder = zlib.createGunzip(flush);
+  // "deflate" is sent both with and without its zlib header; the first byte tells which.
+  else if (coding === 'deflate') decoder = (raw[0] & 0x0f) === 0x08 ? zlib.createInflate(flush) : zlib.createInflateRaw(flush);
+  else if (coding === 'br') {
+    decoder = zlib.createBrotliDecompress({
+      flush: zlib.constants.BROTLI_OPERATION_FLUSH,
+      finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH,
+    });
   }
-  const buf = await resp.arrayBuffer();
-  const maxBytes = 2 * 1024 * 1024;
-  const body = buf.byteLength > maxBytes
-    ? Buffer.from(buf.slice(0, maxBytes)).toString('utf8')
-    : Buffer.from(buf).toString('utf8');
-  return {
-    status: resp.status,
-    contentType,
-    finalUrl: resp.url || urlStr,
-    body,
-  };
+  if (!decoder) return Promise.resolve(raw.subarray(0, maxBytes));
+  const out = collect(decoder, maxBytes);
+  decoder.end(raw);
+  return out;
+}
+
+// Reads one page. Redirects are followed by hand (at most 5): every request, the first included,
+// passes the address check and connects to the address that was checked. finalUrl is the last
+// address checked and read. stop: the read this belongs to has run out of time; the request is cut.
+async function fetchUrlText(urlStr, allowNotFoundHtml = true, { dial, signal: stop } = {}) {
+  const signal = stop ? AbortSignal.any([AbortSignal.timeout(PAGE_TIMEOUT_MS), stop]) : AbortSignal.timeout(PAGE_TIMEOUT_MS);
+  let url = urlStr;
+  try {
+    for (let hop = 0; ; hop += 1) {
+      const target = await checkUrl(url);
+      const resp = await requestChecked(target, { dial, signal });
+      const location = resp.headers.location;
+      if (REDIRECT_STATUSES.has(resp.statusCode) && location) {
+        resp.destroy();
+        if (hop >= MAX_REDIRECTS) throw new Error('The website redirects too many times');
+        url = new URL(location, target.url).href;
+        continue;
+      }
+      const contentType = String(resp.headers['content-type'] || '').toLowerCase();
+      const ok = resp.statusCode >= 200 && resp.statusCode < 300;
+      if (!ok && !(allowNotFoundHtml && contentType.includes('text/html'))) {
+        resp.destroy();
+        throw new Error(`Target URL returned HTTP ${resp.statusCode}`);
+      }
+      const raw = await collect(resp, MAX_PAGE_BYTES);
+      const body = await unpack(raw, resp.headers['content-encoding'], MAX_PAGE_BYTES);
+      return {
+        status: resp.statusCode,
+        contentType,
+        finalUrl: target.url.href,
+        body: body.toString('utf8'),
+      };
+    }
+  } catch (err) {
+    if (signal.aborted && !err.refused) throw new Error('The website took too long to respond (timeout)');
+    throw err;
+  }
 }
 
 function mergeFields(target, source, { preferSource = false } = {}) {
@@ -634,38 +1096,69 @@ function urlVariants(normalized) {
 // Errors where another spelling of the address may still work. A site that is private, blocked by a
 // bot check, or refused by our own safety rules is not retried.
 function isRetryableCrawlError(err) {
+  if (err && err.refused) return false;
   const msg = `${err && err.message || ''} ${err && (err.code || err.cause?.code) || ''}`;
   if (/Private|restricted|CAPTCHA|not allowed|Unsupported/i.test(msg)) return false;
   return /ENOTFOUND|EAI_AGAIN|getaddrinfo|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ETIMEDOUT|timeout|aborted|certificate|SSL|TLS|CERT|ERR_|fetch failed|HTTP 5\d\d|HTTP 403/i.test(msg);
 }
 
+// Runs one attempt, attempt(signal), with ms to finish (no limit when ms is not finite). When the time
+// is up the caller is answered at once and signal is aborted: the attempt closes its headless browser
+// and the browser's guard, and cuts any request still open, instead of running on unseen.
+function withinBudget(attempt, ms) {
+  const stop = new AbortController();
+  const running = attempt(stop.signal);
+  return Number.isFinite(ms) ? timeLimit(running, ms, () => stop.abort()) : running;
+}
+
+// A host typed or scanned without http(s):// is read over https://, including names normalizeUrl
+// leaves bare because a digit follows the first dot (shop.3m.com, app.1mg.com).
+function crawlableUrl(rawUrl) {
+  const url = normalizeUrl(rawUrl);
+  return /^(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::\d+)?(?:[/?#]|$)/i.test(url) ? `https://${url}` : url;
+}
+
+// options (all optional): budgetMs, the most time all attempts together may take; disablePython,
+// disableBrowser, noVariants, skipOriginFallback. Tests only: fetchImpl and skipSsrfCheck (no real
+// network), and dial (where a checked address is really connected to).
 async function crawlQrUrl(rawUrl, options = {}) {
-  const normalized = normalizeUrl(rawUrl);
+  const normalized = crawlableUrl(rawUrl);
+  const readOnce = (url) => (signal) => crawlQrUrlOnce(url, { ...options, signal });
   if (options.fetchImpl || options.noVariants) {
-    return crawlQrUrlOnce(normalized, options);
+    return withinBudget(readOnce(normalized), options.budgetMs || Infinity);
   }
+  // options.budgetMs: the most time all attempts together may take.
+  const deadline = options.budgetMs ? Date.now() + options.budgetMs : Infinity;
   let firstError;
   for (const candidate of urlVariants(normalized)) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
     try {
-      return await crawlQrUrlOnce(candidate, options);
+      return await withinBudget(readOnce(candidate), left);
     } catch (err) {
       if (!firstError || /CAPTCHA/i.test(err.message)) firstError = err;
       if (!isRetryableCrawlError(err)) throw err;
     }
   }
-  throw firstError;
+  throw firstError || new Error('The website took too long to respond (timeout)');
 }
+
+const noContentYet = () => new Error('Website has no content yet (placeholder or parked page)');
 
 async function crawlQrUrlOnce(rawUrl, options = {}) {
   const normalized = normalizeUrl(rawUrl);
+  // Every request below goes through the address check; dial is a test stand-in. signal: this read
+  // has run out of time (see withinBudget), so whatever it still has open is closed.
+  const netOpts = { dial: options.dial, signal: options.signal };
   if (!options.skipSsrfCheck) {
     await assertSafePublicUrl(normalized);
   }
 
-  // Prefer Python built-in standard-library crawler (urllib + html.parser) when available
-  if (!options.fetchImpl && !options.disablePython) {
+  // Prefer Python built-in standard-library crawler (urllib + html.parser) when available. It does
+  // its own address checks; it cannot use the test stand-in, so it is skipped when one is given.
+  if (!options.fetchImpl && !options.disablePython && !options.dial) {
     try {
-      const pyRes = await runPythonCrawler(normalized);
+      const pyRes = await runPythonCrawler(normalized, options.signal);
       if (pyRes && pyRes.crawled && pyRes.fields) {
         const f = pyRes.fields;
         const hasCore = Boolean(f.companyName && f.mobile && f.email && f.address);
@@ -673,7 +1166,7 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
 
         if (looksSpa && !options.disableBrowser) {
           try {
-            const rendered = await renderWithHeadlessBrowser(pyRes.finalUrl || normalized);
+            const rendered = await renderWithHeadlessBrowser(pyRes.finalUrl || normalized, netOpts);
             if (rendered && rendered.innerText.length > 100) {
               const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
               mergeFields(f, renderedParsed.fields, { preferSource: Number(pyRes.visibleLength || 0) < 250 });
@@ -683,13 +1176,15 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
             if (String(err.message).includes('CAPTCHA')) throw err;
           }
         }
+        // A server's test page or a parked domain, as the Node reader decides below.
+        if (pyRes.placeholder && !f.mobile && !f.email && !f.address) throw noContentYet();
         extractAddressParts(pyRes.fields);
         return pyRes;
       }
     } catch (err) {
-      if (String(err.message).includes('CAPTCHA') || String(err.message).includes('restricted') || String(err.message).includes('Private')) {
-        throw err;
-      }
+      const msg = String(err.message);
+      if (/CAPTCHA|no content yet/.test(msg)) throw err;
+      if (/restricted|Private|Localhost|Only HTTP/.test(msg)) throw err.refused ? err : refusal(msg);
       // Otherwise fall through to Node/Browser fallback
     }
   }
@@ -708,7 +1203,7 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
       }
       return r;
     }
-    return fetchUrlText(targetUrl);
+    return fetchUrlText(targetUrl, true, netOpts);
   };
 
   let primaryResp;
@@ -718,24 +1213,28 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
   try {
     primaryResp = await readTarget(normalized);
   } catch (err) {
-    // If static fetch failed (e.g. 403/503 JS challenge), try headless browser render
-    if (!options.fetchImpl && !options.disableBrowser) {
-      const rendered = await renderWithHeadlessBrowser(normalized);
-      if (rendered) {
-        primaryResp = {
-          status: rendered.status,
-          contentType: 'text/html',
-          finalUrl: rendered.finalUrl,
-          body: rendered.html,
-        };
-        renderedInnerText = rendered.innerText;
-        usedBrowser = true;
-      } else {
-        throw err;
-      }
-    } else {
+    // If static fetch failed (e.g. 403/503 JS challenge), try headless browser render. Not when the
+    // address check refused it (a redirect to a private address, say): that answer is final.
+    if (err.refused || options.fetchImpl || options.disableBrowser) throw err;
+    let rendered;
+    try {
+      rendered = await renderWithHeadlessBrowser(normalized, netOpts);
+    } catch (browserErr) {
+      // The browser being sent to a refused address, or stopped by a bot check, is the answer. Any
+      // other failure there ("page.goto: net::ERR_EMPTY_RESPONSE ... Call log ...") says less than
+      // the plain read's own error, since the browser reaches the site only through the guard.
+      if (browserErr && (browserErr.refused || /CAPTCHA/i.test(String(browserErr.message)))) throw browserErr;
       throw err;
     }
+    if (!rendered) throw err;
+    primaryResp = {
+      status: rendered.status,
+      contentType: 'text/html',
+      finalUrl: rendered.finalUrl,
+      body: rendered.html,
+    };
+    renderedInnerText = rendered.innerText;
+    usedBrowser = true;
   }
 
   const { status, contentType, finalUrl, body } = primaryResp;
@@ -821,7 +1320,7 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
   if (stillSparseOrSpa) {
     try {
       const targetForBrowser = (status && status >= 400) ? parsedOrigin.origin : finalUrl;
-      const rendered = await renderWithHeadlessBrowser(targetForBrowser);
+      const rendered = await renderWithHeadlessBrowser(targetForBrowser, netOpts);
       if (rendered && rendered.innerText.length > 100) {
         const renderedParsed = extractHtmlCardFields(rendered.html, rendered.finalUrl, rendered.innerText);
         // A near-empty static page is a JavaScript app's shell: anything read from it was a guess from
@@ -851,8 +1350,16 @@ async function crawlQrUrlOnce(rawUrl, options = {}) {
   }
 
   const found = htmlResult.fields;
-  if (htmlResult.placeholder && !found.mobile && !found.email && !found.address) {
-    throw new Error('Website has no content yet (placeholder or parked page)');
+  const nothingFound = !found.mobile && !found.email && !found.address;
+  if (htmlResult.placeholder && nothingFound) {
+    throw noContentYet();
+  }
+  // The site itself said the page is missing or broken (404, 500, or no real status at all), and
+  // neither it nor the site's other pages gave any contact details: that is not a successful read.
+  if (nothingFound && !(Number(status) >= 200 && Number(status) < 400)) {
+    const code = Number(status) >= 100 && Number(status) <= 599 ? Number(status) : 0;
+    throw new Error(code === 404 || code === 410 ? `Target URL returned HTTP ${code} (page not found)`
+      : code ? `Target URL returned HTTP ${code}` : 'Target URL returned no valid HTTP status');
   }
   extractAddressParts(htmlResult.fields);
   return {
@@ -869,4 +1376,6 @@ module.exports = {
   crawlQrUrl,
   extractHtmlCardFields,
   isPrivateIp,
+  // For tests: the browser's proxy, driven directly with requests the browser itself never sends.
+  startBrowserGuard,
 };

@@ -482,7 +482,8 @@ table.table {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  z-index: 1000;
+  /* Above the drawer (1000): a question asked from the enquiry drawer must be clickable. */
+  z-index: 1100;
 }
 
 .modal-backdrop.open {
@@ -1094,6 +1095,12 @@ html.auth-pending body::after {
 @keyframes lx-boot-spin { to { transform: rotate(360deg); } }
 @keyframes lx-boot-fade { from { opacity: 0; } to { opacity: 1; } }
 
+/* Saved sign-in could not be checked (no connection): you stay signed in and can try again. */
+.login-notice { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border-radius: var(--radius-md, 10px); background: var(--status-warning-bg); color: var(--status-warning-text); border: 1px solid var(--status-warning-border); font-size: 13.5px; line-height: 1.45; }
+.login-notice.hidden { display: none; }
+.login-notice p { margin: 0; flex: 1; min-width: 0; }
+.login-notice .btn { flex: none; }
+
 /* "Leave without saving?" pop-up */
 .unsaved-layer { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .45); opacity: 0; transition: opacity .15s ease; }
 .unsaved-layer.open { opacity: 1; }
@@ -1114,5 +1121,11 @@ html.auth-pending body::after {
 .unsaved-leave:hover { background: #FEF3F2; }
 .unsaved-keep { border: 0; background: var(--brand-600, #2563EB); color: #fff; }
 .unsaved-keep:hover { filter: brightness(.95); }
+/* tone: 'neutral' (LiscoUnsaved.ask): leaving is not a loss here (e.g. opening another chat), so the
+   leave button is the main one and the keep button a plain one. */
+.unsaved-actions .unsaved-leave.is-neutral { border: 0; background: var(--brand-600, #2563EB); color: #fff; }
+.unsaved-actions .unsaved-leave.is-neutral:hover { background: var(--brand-600, #2563EB); filter: brightness(.95); }
+.unsaved-actions .unsaved-keep.is-neutral { border: 1px solid var(--border-strong, #D3D8DF); background: var(--bg-surface, #fff); color: var(--text-secondary, #374151); }
+.unsaved-actions .unsaved-keep.is-neutral:hover { filter: none; background: var(--bg-subtle, #F1F3F6); color: var(--text-primary, #111827); }
 .unsaved-actions button:focus-visible { outline: 2px solid var(--brand-200, #BFDBFE); outline-offset: 2px; }
 @media (max-width: 480px) { .unsaved-actions { flex-direction: column-reverse; } .unsaved-actions button { width: 100%; } }

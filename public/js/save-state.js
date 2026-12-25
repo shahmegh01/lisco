@@ -9,7 +9,9 @@
 // the form, so values the page fills in after loading count as the start, not as a change.
 // Pages call LiscoSaveState.reset(form) after they save a form that stays open, or after they fill
 // it again. A pop-up that opens with new data that should be savable as it is (a copied design, a
-// payment filled in with the amount due) carries data-save-ready.
+// payment filled in with the amount due) carries data-save-ready. A form the page draws again after
+// each change the person makes (product lines added or removed) says through
+// LiscoSaveState.ready(form, differs) whether it now differs from the start; that counts as an edit.
 //
 // [data-save-status] inside the form shows "Unsaved changes" while something differs.
 //
@@ -27,6 +29,7 @@
   const base = new WeakMap();      // root -> snapshot string of its starting values
   const expected = new WeakMap();  // button -> the disabled value this script last set
   const busy = new WeakSet();      // buttons the page itself disabled (a save is running)
+  const byPage = new WeakSet();    // roots the page marked as changed by the person, through ready()
 
   const owner = (el) => (el && el.closest ? el.closest(ROOT_SEL) : null);
 
@@ -96,6 +99,14 @@
   function changed(root) {
     if (!root || !isRoot(root)) return null;
     if (root.hasAttribute('data-save-ready')) return true;
+    return edited(root);
+  }
+
+  // Whether the person changed something here. A pop-up that opens ready to save (data-save-ready)
+  // can be saved as it is, but closing it untouched throws nothing away.
+  function edited(root) {
+    if (!root || !isRoot(root)) return null;
+    if (byPage.has(root) && root.hasAttribute('data-save-ready')) return true; // drawn again after a change
     if (!base.has(root)) return false; // not touched yet
     return base.get(root) !== snapshot(root);
   }
@@ -123,7 +134,7 @@
       root._saveStateLast = ch;
       root.dispatchEvent(new CustomEvent('lisco:savestate', { detail: { changed: ch } }));
     }
-    if (ch && window.LiscoUnsaved && window.LiscoUnsaved.mark) window.LiscoUnsaved.mark(root);
+    if (ch && edited(root) && window.LiscoUnsaved && window.LiscoUnsaved.mark) window.LiscoUnsaved.mark(root);
   }
 
   // The person is about to work in this form: remember how it looks now.
@@ -199,19 +210,24 @@
       const r = find(el);
       if (!r) return;
       base.set(r, snapshot(r));
+      byPage.delete(r);
       saveButtons(r).forEach((b) => busy.delete(b));
       apply(r);
     },
     // Read the buttons' state again (after the page changed values itself).
     refresh(el) { const r = find(el); if (r) apply(r); },
-    // Savable as it is, or back to the normal rule.
+    // The page says the person's changes make this form differ from the start (or, with false, that
+    // they don't any more). It can then be saved, and leaving it asks first.
     ready(el, on = true) {
       const r = find(el);
       if (!r) return;
       r.toggleAttribute('data-save-ready', Boolean(on));
+      if (on) byPage.add(r); else byPage.delete(r);
       apply(r);
     },
     // null when the element is not in a watched form.
     changed(el) { return changed(find(el)); },
+    // Whether the person changed something (a ready-to-save pop-up left untouched is not edited).
+    edited(el) { return edited(find(el)); },
   };
 })();

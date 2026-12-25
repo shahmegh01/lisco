@@ -5,18 +5,98 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { syncMainExhibition } = require('../utils/assignments');
 const { EMAIL_FORMAT_RE, InputError, text, textOr, passwordProblem, isUniqueViolation } = require('../utils/validate');
+const { phoneProblem, tidyPhone } = require('./auth');
 
 
 const router = express.Router();
 const USERNAME_RE = /^[a-z0-9._-]{3,60}$/;
+const USERNAME_TAKEN = 'Another user already has this username.';
+const EMAIL_TAKEN = 'Another user already has this email address.';
 
-// Sign-in accepts a username or an email, so neither may match the other field of another account.
+const nowText = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+// Sign-in accepts a username or an email, so a username or email may not match either field of
+// another account. Each clash gets its own message.
 async function checkIdentityCollision({ username, email, excludeId = 0 }) {
-  const clash = await db.get(
-    'SELECT id FROM users WHERE id != ? AND (LOWER(email) = ? OR LOWER(username) = ?) LIMIT 1',
-    [excludeId, username, email]
+  const nameTaken = await db.get(
+    'SELECT id FROM users WHERE id != ? AND (LOWER(username) = ? OR LOWER(email) = ?) LIMIT 1',
+    [excludeId, username, username]
   );
-  if (clash) throw new InputError('Username or email already exists', 409);
+  if (nameTaken) throw new InputError(USERNAME_TAKEN, 409);
+  const emailTaken = await db.get(
+    'SELECT id FROM users WHERE id != ? AND (LOWER(email) = ? OR LOWER(username) = ?) LIMIT 1',
+    [excludeId, email, email]
+  );
+  if (emailTaken) throw new InputError(EMAIL_TAKEN, 409);
+}
+
+// Two saves at the same moment can still meet the database's own unique check. Which one it was is
+// read from the constraint, never from the rest of the error, which also holds the value typed (an
+// email such as username.desk@example.com must not read as a username clash).
+//  - PostgreSQL names the constraint (database/schema.postgres.sql: UNIQUE (email), UNIQUE (username));
+//  - SQLite says "UNIQUE constraint failed: users.email" (or users.username).
+const TAKEN_BY_CONSTRAINT = { users_username_key: USERNAME_TAKEN, users_email_key: EMAIL_TAKEN };
+function duplicateMessage(err) {
+  const pg = TAKEN_BY_CONSTRAINT[String(err?.constraint || '')];
+  if (pg) return pg;
+  const sqlite = /UNIQUE constraint failed: (.*)$/m.exec(String(err?.message || ''));
+  const columns = sqlite ? sqlite[1].split(',').map((s) => s.trim()) : [];
+  if (columns.includes('users.username')) return USERNAME_TAKEN;
+  if (columns.includes('users.email')) return EMAIL_TAKEN;
+  return 'Another user already has this username or email address.';
+}
+
+// A pasted number often carries invisible marks (direction marks, zero-width spaces) and extra spaces.
+// They are tidied away before the length is checked, as on "Your account" (tidyPhone), so both forms
+// take the same numbers. Anything that is not text is left for text() to refuse.
+const pastedPhone = (value) => (typeof value === 'string' ? tidyPhone(value) : value);
+
+// The phone as typed (spaces tidied); a number that is not right is refused, not changed.
+function checkedPhone(value) {
+  const phone = tidyPhone(value);
+  const problem = phoneProblem(phone);
+  if (problem) throw new InputError(problem);
+  return phone;
+}
+
+// A deactivated salesperson is signed out everywhere, so reactivating them later does not bring an old
+// session (a lost or handed-back phone) back to life. Their conversations move to Unassigned, where
+// admins see them and hand them on.
+async function endSessions(userId, nowStr) {
+  await db.run('UPDATE authentication_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowStr, userId]);
+}
+async function endAccess(userId, nowStr) {
+  await endSessions(userId, nowStr);
+  await db.run('UPDATE conversations SET assignee_id = NULL WHERE assignee_id = ?', [userId]);
+}
+// Once a deactivation is saved, the sessions are ended once more. On PostgreSQL a sign-in can save its
+// session while the deactivation is not yet committed and still read the account as active; this
+// catches that session too, so it cannot come back when the salesperson is activated again. The
+// deactivation itself is saved by then, so a failure here is only logged (an error would make the
+// admin press Deactivate again, which activates).
+async function endSessionsAgain(userId, nowStr) {
+  try {
+    await endSessions(userId, nowStr);
+  } catch (err) {
+    console.error('[salespeople] could not end the sessions again after deactivating:', err.message);
+  }
+}
+
+// "Today" on the Salespeople page is the India calendar day (IST, UTC+5:30 all year), as in the
+// reports, while times are stored in UTC as 'YYYY-MM-DD HH:MM:SS'. These are the stored times at
+// which today begins and tomorrow begins in India.
+const IST_OFFSET_MS = 330 * 60000;
+const DAY_MS = 86400000;
+function indiaToday(ms = Date.now()) {
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+function dayStartUtc(day) {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - IST_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
+}
+function indiaTodayUtcBounds(ms = Date.now()) {
+  const today = indiaToday(ms);
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+  return [dayStartUtc(today), dayStartUtc(tomorrow)];
 }
 
 function validateIdentity({ email, username }) {
@@ -39,18 +119,18 @@ async function validExhibitionIds(ids) {
 
 router.get('/', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const [todayStart, tomorrowStart] = indiaTodayUtcBounds();
     const users = await db.query(
       `SELECT u.id, u.name, u.email, u.username, u.phone, u.role, u.is_active,
               u.assigned_exhibition_id, u.last_login_at, u.created_at,
               e.name AS assigned_exhibition_name,
               (SELECT COUNT(*) FROM enquiries en WHERE en.salesperson_id = u.id) AS total_enquiries,
-              (SELECT COUNT(*) FROM enquiries en WHERE en.salesperson_id = u.id AND substr(en.created_at, 1, 10) = ?) AS today_enquiries
+              (SELECT COUNT(*) FROM enquiries en WHERE en.salesperson_id = u.id AND en.created_at >= ? AND en.created_at < ?) AS today_enquiries
        FROM users u
        LEFT JOIN exhibitions e ON e.id = u.assigned_exhibition_id
        WHERE u.role = 'salesperson'
        ORDER BY u.created_at DESC, u.id DESC`,
-      [todayStr]
+      [todayStart, tomorrowStart]
     );
 
     for (const sp of users) {
@@ -75,7 +155,7 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
     if (!Number.isInteger(id) || id <= 0) {
       return res.status(400).json({ error: 'Invalid salesperson ID' });
     }
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const [todayStart, tomorrowStart] = indiaTodayUtcBounds();
     const sp = await db.get(
       `SELECT id, name, email, username, phone, role, is_active, assigned_exhibition_id, last_login_at, created_at
        FROM users WHERE id = ? AND role = 'salesperson'`,
@@ -94,13 +174,13 @@ router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
 
     const perf = await db.get(
       `SELECT COUNT(*) AS total_enquiries,
-              SUM(CASE WHEN substr(created_at, 1, 10) = ? THEN 1 ELSE 0 END) AS today_enquiries,
+              SUM(CASE WHEN created_at >= ? AND created_at < ? THEN 1 ELSE 0 END) AS today_enquiries,
               SUM(CASE WHEN scan_method = 'qr' THEN 1 ELSE 0 END) AS qr_count,
               SUM(CASE WHEN scan_method = 'ocr' THEN 1 ELSE 0 END) AS ocr_count,
               SUM(CASE WHEN scan_method = 'manual' THEN 1 ELSE 0 END) AS manual_count,
               SUM(CASE WHEN status IN ('qualified', 'closed') THEN 1 ELSE 0 END) AS qualified_count
        FROM enquiries WHERE salesperson_id = ?`,
-      [todayStr, id]
+      [todayStart, tomorrowStart, id]
     );
 
     const recentEnquiries = await db.query(
@@ -151,8 +231,8 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     const name = text(req.body.name, 'Name', { max: 120, required: true });
     const email = text(req.body.email, 'Email', { max: 254, required: true }).toLowerCase();
     const username = text(req.body.username, 'Username', { max: 60, required: true }).toLowerCase();
-    const phone = text(req.body.phone, 'Phone', { max: 32 });
     validateIdentity({ email, username });
+    const phone = checkedPhone(text(pastedPhone(req.body.phone), 'Phone', { max: 32 }));
     const pwIssue = passwordProblem(password);
     if (pwIssue) return res.status(400).json({ error: pwIssue });
     await checkIdentityCollision({ username, email });
@@ -201,7 +281,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
   } catch (err) {
     if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
     if (isUniqueViolation(err)) {
-      return res.status(409).json({ error: 'Username or email already exists' });
+      return res.status(409).json({ error: duplicateMessage(err) });
     }
     res.status(400).json({ error: err.message });
   }
@@ -217,11 +297,12 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     const name = textOr(req.body?.name, existing.name, 'Name', { max: 120, required: true });
     const email = textOr(req.body?.email, existing.email, 'Email', { max: 254, required: true }).toLowerCase();
     const username = textOr(req.body?.username, existing.username, 'Username', { max: 60, required: true }).toLowerCase();
-    const phone = textOr(req.body?.phone, existing.phone, 'Phone', { max: 32 });
-    if (req.body?.email !== undefined || req.body?.username !== undefined) {
-      validateIdentity({ email, username });
-      await checkIdentityCollision({ username, email, excludeId: id });
-    }
+    const identitySent = req.body?.email !== undefined || req.body?.username !== undefined;
+    if (identitySent) validateIdentity({ email, username });
+    // A number saved before these checks may stay as it is while other details change.
+    const typedPhone = textOr(pastedPhone(req.body?.phone), existing.phone, 'Phone', { max: 32 });
+    const phone = tidyPhone(typedPhone) === tidyPhone(existing.phone) ? tidyPhone(typedPhone) : checkedPhone(typedPhone);
+    if (identitySent) await checkIdentityCollision({ username, email, excludeId: id });
     const newPassword = typeof password === 'string' && password.trim() ? password.trim() : '';
     if (password !== undefined && password !== null && typeof password !== 'string') {
       return res.status(400).json({ error: 'Password must be text' });
@@ -237,7 +318,8 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
       ? (assigned_exhibition_id ? Number(assigned_exhibition_id) : null)
       : (Array.isArray(exhibition_ids) && exhibition_ids[0] ? Number(exhibition_ids[0]) : existing.assigned_exhibition_id);
 
-    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const nowStr = nowText();
+    const nextActive = is_active === undefined ? existing.is_active : (is_active ? 1 : 0);
     await db.run(
       `UPDATE users
        SET name = ?, email = ?, username = ?, password_hash = ?, phone = ?, is_active = ?, assigned_exhibition_id = ?, updated_at = ?
@@ -248,15 +330,19 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
         username,
         passwordHash,
         phone,
-        is_active === undefined ? existing.is_active : (is_active ? 1 : 0),
+        nextActive,
         primaryExId,
         nowStr,
         id,
       ]
     );
 
-    // A password reset by the admin signs the rep out everywhere, so an old or stolen session ends with it.
-    if (newPassword) {
+    if (existing.is_active && !nextActive) {
+      // Deactivated here: the same as the Deactivate button.
+      await endAccess(id, nowStr);
+      await endSessionsAgain(id, nowStr);
+    } else if (newPassword) {
+      // A password reset by the admin signs the rep out everywhere, so an old or stolen session ends with it.
       await db.run('UPDATE authentication_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowStr, id]);
     }
 
@@ -284,7 +370,7 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     res.json({ salesperson: updated });
   } catch (err) {
     if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
-    if (isUniqueViolation(err)) return res.status(409).json({ error: 'Username or email already exists' });
+    if (isUniqueViolation(err)) return res.status(409).json({ error: duplicateMessage(err) });
     res.status(400).json({ error: err.message });
   }
 });
@@ -296,11 +382,12 @@ router.patch('/:id/toggle', requireAuth, requireAdmin, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Salesperson not found' });
 
     const nextState = existing.is_active ? 0 : 1;
-    await db.run('UPDATE users SET is_active = ? WHERE id = ?', [nextState, id]);
-    if (!nextState) {
-      // Their conversations move to Unassigned, where admins see and hand them on.
-      await db.run('UPDATE conversations SET assignee_id = NULL WHERE assignee_id = ?', [id]);
-    }
+    const nowStr = nowText();
+    await db.transaction(async () => {
+      await db.run('UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?', [nextState, nowStr, id]);
+      if (!nextState) await endAccess(id, nowStr);
+    });
+    if (!nextState) await endSessionsAgain(id, nowStr);
     await logActivity({
       actorUserId: req.user.id,
       entityType: 'user',

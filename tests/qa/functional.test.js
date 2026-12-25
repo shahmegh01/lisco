@@ -63,8 +63,8 @@ test('FORM02 visitor review blocks missing, malformed and non-numeric details (Q
     return (await page.textContent('#reviewValidationAlert')).trim();
   };
   let msg = await stuck('all empty');
-  assert.match(msg, /Contact Person Name is required/);
-  assert.match(msg, /Mobile Number: This number is required/);
+  assert.match(msg, /Contact person name is required/);
+  assert.match(msg, /Mobile number is required/);
   await page.fill('#vContactName', 'Form Tester');
   await page.fill('#vCompanyName', 'Form Co');
   await page.fill('#vMobile', 'abc');

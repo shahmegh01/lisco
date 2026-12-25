@@ -42,15 +42,35 @@ function switchValue(value, label) {
   throw new InputError(`${label} must be on or off`);
 }
 
+// The code an exhibition gets when none is typed (on create, or when an edit finds none at all).
+function newExhibitionCode() {
+  return `EXH-${Date.now().toString(36).toUpperCase()}`;
+}
+
+const nowStr = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+// ?includeArchived=1 (or true) and similar switches in the address.
+const isOn = (value) => typeof value === 'string' && ['1', 'true', 'yes'].includes(value.toLowerCase());
+
+// Unexpected failures are logged; the person gets a plain message, never the database's words.
+function serverError(res, err, message) {
+  console.error('[exhibitions]', message, err);
+  return res.status(500).json({ error: message });
+}
+
 function exhibitionError(res, err) {
   if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
   if (isUniqueViolation(err)) return res.status(409).json({ error: 'An exhibition with this code already exists' });
-  return res.status(400).json({ error: err.message });
+  return serverError(res, err, 'Could not save the exhibition. Please try again.');
 }
 
+// Archived exhibitions are listed for the admin only, when asked: ?includeArchived=1 lists them
+// after the others, ?archivedOnly=1 lists just them. Every row says whether it is archived.
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const includeArchived = req.query.includeArchived === 'true' && req.user.role === 'admin';
+    const isAdmin = req.user.role === 'admin';
+    const archivedOnly = isAdmin && isOn(req.query.archivedOnly);
+    const includeArchived = isAdmin && (archivedOnly || isOn(req.query.includeArchived));
     let sql = `
       SELECT e.*, wt.label AS welcome_template_label, et.label AS email_template_label,
         (SELECT COUNT(*) FROM enquiries en WHERE en.exhibition_id = e.id) AS enquiry_count,
@@ -62,18 +82,21 @@ router.get('/', requireAuth, async (req, res) => {
     `;
     const params = [];
 
-    if (!includeArchived) {
+    if (archivedOnly) {
+      sql += ' AND e.archived_at IS NOT NULL';
+    } else if (!includeArchived) {
       sql += ' AND e.archived_at IS NULL';
     }
-    if (req.user.role !== 'admin') {
+    if (!isAdmin) {
       sql += ` AND (
         e.id = ? OR EXISTS (SELECT 1 FROM exhibition_salespeople es WHERE es.exhibition_id = e.id AND es.user_id = ?)
       )`;
       params.push(req.user.assigned_exhibition_id || 0, req.user.id);
     }
 
-    sql += " ORDER BY CASE WHEN e.status = 'active' THEN 0 WHEN e.status = 'upcoming' THEN 1 ELSE 2 END, e.start_date DESC, e.id DESC";
-    const exhibitions = await db.query(sql, params);
+    sql += ` ORDER BY CASE WHEN e.archived_at IS NULL THEN 0 ELSE 1 END,
+      CASE WHEN e.status = 'active' THEN 0 WHEN e.status = 'upcoming' THEN 1 ELSE 2 END, e.start_date DESC, e.id DESC`;
+    const exhibitions = (await db.query(sql, params)).map((e) => ({ ...e, archived: Boolean(e.archived_at) }));
 
     if (req.user.role === 'admin') {
       for (const ex of exhibitions) {
@@ -90,7 +113,7 @@ router.get('/', requireAuth, async (req, res) => {
 
     res.json({ exhibitions });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, err, 'Could not load the exhibitions. Please try again.');
   }
 });
 
@@ -120,7 +143,7 @@ router.post('/', requireAuth, requireAdmin, async (req, res) => {
     const emailId = (await emailTemplateId(b.email_template_id)) ?? null;
     const waOn = switchValue(b.wa_welcome_enabled, 'WhatsApp welcome') ?? 1;
     const emailOn = switchValue(b.email_welcome_enabled, 'Welcome email') ?? 1;
-    const exCode = (code || `EXH-${Date.now().toString(36).toUpperCase()}`).toUpperCase();
+    const exCode = (code || newExhibitionCode()).toUpperCase();
     const result = await db.run(
       `INSERT INTO exhibitions (name, code, venue, city, country, hall_stall, start_date, end_date, status, description, welcome_template_id, email_template_id, wa_welcome_enabled, email_welcome_enabled)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -180,7 +203,9 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
     const b = req.body || {};
     const name = textOr(b.name, existing.name, 'Name', { max: 160, required: true });
     const venue = textOr(b.venue, existing.venue, 'Venue', { max: 200, required: true });
-    const code = textOr(b.code, existing.code, 'Code', { max: 40, required: true });
+    // Code is optional on the form: an emptied box keeps the exhibition's code (and one that has
+    // none gets one the way create makes it), instead of refusing the edit.
+    const code = (textOr(b.code, existing.code, 'Code', { max: 40 }) || existing.code || newExhibitionCode()).toUpperCase();
     const city = textOr(b.city, existing.city, 'City', { max: 80 });
     const country = textOr(b.country, existing.country, 'Country', { max: 80 });
     const hall_stall = textOr(b.hall_stall, existing.hall_stall, 'Hall / stall', { max: 80 });
@@ -208,7 +233,7 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
        WHERE id = ?`,
       [
         name,
-        code.toUpperCase(),
+        code,
         venue,
         city,
         country,
@@ -254,40 +279,81 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+async function findExhibition(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid exhibition ID' });
+    return null;
+  }
+  const existing = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
+  if (!existing) res.status(404).json({ error: 'Exhibition not found' });
+  return existing || null;
+}
+
+// Archiving takes an exhibition out of the lists and the stall app. Its own status is kept (a
+// cancelled fair stays cancelled) and its enquiries stay in the reports. Archiving one that is
+// already archived keeps the first date.
 router.patch('/:id/archive', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    const existing = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
-    if (!existing) return res.status(404).json({ error: 'Exhibition not found' });
-
-    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    await db.run("UPDATE exhibitions SET archived_at = ?, status = 'completed' WHERE id = ?", [nowStr, id]);
-    await logActivity({
-      actorUserId: req.user.id,
-      entityType: 'exhibition',
-      entityId: id,
-      action: 'exhibition.archive',
-      ipAddress: req.ip || '',
-    });
-    res.json({ id, archived_at: nowStr });
+    const existing = await findExhibition(req, res);
+    if (!existing) return undefined;
+    const id = Number(existing.id);
+    if (!existing.archived_at) {
+      await db.run('UPDATE exhibitions SET archived_at = ? WHERE id = ? AND archived_at IS NULL', [nowStr(), id]);
+      await logActivity({
+        actorUserId: req.user.id,
+        entityType: 'exhibition',
+        entityId: id,
+        action: 'exhibition.archive',
+        details: { status: existing.status },
+        ipAddress: req.ip || '',
+      });
+    }
+    const exhibition = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
+    return res.json({ id, archived_at: exhibition.archived_at, exhibition: { ...exhibition, archived: true } });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    return serverError(res, err, 'Could not archive the exhibition. Please try again.');
+  }
+});
+
+// Brings an archived exhibition back into the lists, with the status it had. Restoring one that is
+// not archived changes nothing.
+router.post('/:id/restore', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const existing = await findExhibition(req, res);
+    if (!existing) return undefined;
+    const id = Number(existing.id);
+    if (existing.archived_at) {
+      await db.run('UPDATE exhibitions SET archived_at = NULL WHERE id = ?', [id]);
+      await logActivity({
+        actorUserId: req.user.id,
+        entityType: 'exhibition',
+        entityId: id,
+        action: 'exhibition.restore',
+        details: { status: existing.status, archived_at: existing.archived_at },
+        ipAddress: req.ip || '',
+      });
+    }
+    const exhibition = await db.get('SELECT * FROM exhibitions WHERE id = ?', [id]);
+    return res.json({ id, archived_at: null, exhibition: { ...exhibition, archived: false } });
+  } catch (err) {
+    return serverError(res, err, 'Could not restore the exhibition. Please try again.');
   }
 });
 
 router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    const existing = await db.get('SELECT id FROM exhibitions WHERE id = ?', [id]);
-    if (!existing) return res.status(404).json({ error: 'Exhibition not found' });
+    const existing = await findExhibition(req, res);
+    if (!existing) return undefined;
+    const id = Number(existing.id);
     const countRow = await db.get('SELECT COUNT(*) AS cnt FROM enquiries WHERE exhibition_id = ?', [id]);
     if (countRow && countRow.cnt > 0) {
       return res.status(400).json({ error: 'Cannot delete exhibition that already has enquiries. Archive or mark it completed instead.' });
     }
     await db.run('DELETE FROM exhibitions WHERE id = ?', [id]);
-    res.json({ success: true });
+    return res.json({ success: true });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    return serverError(res, err, 'Could not delete the exhibition. Please try again.');
   }
 });
 

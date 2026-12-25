@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/css/theme.css" />
   <link rel="stylesheet" href="/css/documents.css" />
   <link rel="stylesheet" href="/css/inbox.css" />
+  <link rel="stylesheet" href="/css/followups.css" />
   <link rel="stylesheet" href="/css/dropdown.css" />
   <link rel="stylesheet" href="/css/app.css" />
 </head>
@@ -43,6 +44,13 @@
           </div>
         </div>
 
+        <div id="bootNotice" class="login-notice hidden" role="alert">
+          <p><b>Can't reach LeadPro right now.</b> You are still signed in. Check the network, then try again.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="bootRetryBtn">Try again</button>
+        </div>
+        <div id="bootLoading" class="login-notice hidden" role="status">
+          <p><b>Loading the product list.</b> The connection is slow, so this can take a minute. You are signed in.</p>
+        </div>
         <div id="loginErrorBox" class="hidden" role="alert" style="margin-bottom:14px; padding:10px 12px; border-radius:var(--radius-sm); background:var(--status-danger-bg); color:var(--status-danger-text); border:1px solid var(--status-danger-border); font-size:13px;"></div>
 
         <form id="loginForm" novalidate>
@@ -106,6 +114,12 @@
           <button type="button" class="home-stat" id="homeStatTotal"><span class="icon-slot stat-icon stat-icon-blue" data-icon="enquiries"></span><b id="homeTotalCount">0</b><span>All enquiries</span></button>
           <button type="button" class="home-stat" id="homeStatChats"><span class="icon-slot stat-icon stat-icon-green" data-icon="chat"></span><b id="homeUnreadCount">0</b><span>Unread chats</span></button>
         </div>
+
+        <div class="app-section-head">
+          <h2>Follow-ups due <span class="home-fu-count hidden" id="homeFollowupsCount"></span></h2>
+          <button type="button" class="btn btn-ghost" id="homeFollowupsAll">See all</button>
+        </div>
+        <div class="card" id="homeFollowups"></div>
 
         <div class="app-section-head">
           <h2>Latest visitors</h2>
@@ -192,7 +206,8 @@
               <pre id="rawScanSummaryText"></pre>
             </details>
 
-            <div id="reviewValidationAlert" class="hidden" role="alert" style="margin-bottom:12px; padding:10px 12px; border-radius:var(--radius-sm); background:var(--status-danger-bg); color:var(--status-danger-text); border:1px solid var(--status-danger-border); font-size:12.5px;"></div>
+            <div id="reviewValidationAlert" class="review-alert hidden" role="alert"></div>
+            <div id="scanDiffResult" class="fetch-result scan-diff hidden" aria-live="polite"></div>
 
             <div class="card" style="margin-bottom:12px;">
               <div class="card-body" style="padding:14px;">
@@ -260,6 +275,7 @@
                     <input type="url" id="vWebsite" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" data-field="website" class="form-control review-field" placeholder="https://company.com" />
                     <button type="button" class="btn btn-secondary" id="fetchWebsiteBtn" title="Fetch publicly available company details">Fetch Info</button>
                   </div>
+                  <div id="websiteFetchResult" class="fetch-result hidden" aria-live="polite"></div>
                 </div>
 
                 <div class="form-group">
@@ -364,7 +380,7 @@
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <button type="button" class="btn btn-secondary btn-lg" id="viewMyEnquiriesAfterBtn">My Enquiries</button>
+              <button type="button" class="btn btn-secondary btn-lg" id="viewMyEnquiriesAfterBtn">My enquiries</button>
               <button type="button" class="btn btn-primary btn-lg" id="newEnquiryBtn">Next visitor</button>
             </div>
           </div>
@@ -374,12 +390,12 @@
       <!-- SCREEN 7: MY ENQUIRIES -->
       <section id="historyScreenPane" class="hidden pwa-content">
         <div class="step-head">
-          <h2>My enquiries</h2>
+          <h2 id="historyHeading">My enquiries</h2>
           <button type="button" class="btn btn-ghost icon-btn" id="refreshHistoryBtn" aria-label="Refresh"><span class="icon-slot" data-icon="refresh"></span></button>
         </div>
         <input type="search" id="historySearchInput" class="form-control" enterkeyhint="search" aria-label="Search my enquiries" placeholder="Name, company, mobile or ID" />
         <div class="history-filters">
-          <button type="button" class="filter-chip" id="historyTodayChip" aria-pressed="false">Today Only</button>
+          <button type="button" class="filter-chip" id="historyTodayChip" aria-pressed="false">Today only</button>
           <select id="historyExhibitionFilter" class="form-control" aria-label="Exhibition">
             <option value="">All events</option>
           </select>
@@ -410,6 +426,10 @@
       </section>
 
       <!-- SCREEN 10: ACCOUNT -->
+      <section id="followupsScreenPane" class="hidden pwa-content">
+        <div id="followupsMount"></div>
+      </section>
+
       <section id="accountScreenPane" class="hidden pwa-content">
         <div class="account-who">
           <h2 id="salespersonNameBadge">—</h2>
@@ -417,7 +437,29 @@
         </div>
         <div class="app-section-head"><h2>My exhibitions (<span id="homeExhCount">0</span>)</h2></div>
         <div class="card app-rows" id="assignedExhibitionsList"></div>
+        <div class="account-actions">
+        <details class="card account-pw" id="accountPwCard">
+          <summary>Change password</summary>
+          <form id="appPwForm" class="account-pw-form" novalidate>
+            <div class="form-group">
+              <label class="form-label" for="appPwCurrent">Current password</label>
+              <input type="password" id="appPwCurrent" class="form-control" autocomplete="current-password" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="appPwNew">New password</label>
+              <input type="password" id="appPwNew" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="appPwConfirm">Repeat new password</label>
+              <input type="password" id="appPwConfirm" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
+            </div>
+            <p class="account-pw-hint">At least 10 characters, with a letter and a number. You stay signed in on this phone.</p>
+            <div id="appPwError" class="account-pw-error hidden" role="alert"></div>
+            <button type="submit" class="btn btn-primary btn-block" id="appPwBtn">Change password</button>
+          </form>
+        </details>
         <button type="button" class="btn btn-secondary btn-block" id="logoutBtn"><span class="icon-slot" data-icon="logout"></span>Sign out</button>
+        </div>
       </section>
     </main>
 
@@ -474,12 +516,14 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/vendor/jsqr/jsQR.js" defer></script>
+  <script src="/js/ist.js" defer></script>
   <script src="/js/unsaved.js" defer></script>
   <script src="/js/save-state.js" defer></script>
   <script src="/js/dropdown.js" defer></script>
   <script src="/js/icons.js" defer></script>
   <script src="/js/scan-prep.js" defer></script>
   <script src="/js/documents.js" defer></script>
+  <script src="/js/followups.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/app.js" defer></script>
   <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
@@ -505,6 +549,7 @@
           <div id="forcePwError" class="alert-error hidden" role="alert"></div>
           <p style="font-size: 11.5px; color: var(--text-muted); margin: 6px 0 12px;">At least 10 characters, with a letter and a number.</p>
           <button type="submit" class="btn btn-primary" id="forcePwSubmit">Set password and continue</button>
+          <p class="force-pw-out">Not your account, or no password to hand? <button type="button" class="btn btn-ghost btn-sm" id="forcePwSignOut">Sign out</button></p>
         </form>
       </div>
     </div>

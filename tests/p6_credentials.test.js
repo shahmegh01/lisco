@@ -91,7 +91,8 @@ test('P6-2: the generated password signs in, is blocked everywhere until changed
     body: JSON.stringify(body),
   });
 
-  assert.equal((await change({ current_password: 'wrong-one', new_password: 'BrandNewPass1' })).status, 401);
+  // A wrong current password is a 400 (the session is fine); 401 is only for a missing or ended session.
+  assert.equal((await change({ current_password: 'wrong-one', new_password: 'BrandNewPass1' })).status, 400);
   assert.equal((await change({ current_password: admin.password, new_password: 'short1' })).status, 400);
   assert.equal((await change({ current_password: admin.password, new_password: 'onlylettershere' })).status, 400);
   assert.equal((await change({ current_password: admin.password, new_password: admin.password })).status, 400);

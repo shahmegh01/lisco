@@ -139,7 +139,7 @@ test('L30: Login succeeds for Admin & Salespeople and enforces RBAC on Admin end
   }
 });
 
-test('L35: IDOR prevention - Salesperson cannot inspect another salesperson enquiry & invalid IDs return 400', async () => {
+test('L35: IDOR prevention - Salesperson cannot inspect another salesperson enquiry & invalid IDs return 404', async () => {
   const prodsRes = await fetch(`${baseUrl}/api/products?activeOnly=true`, {
     headers: { Authorization: `Bearer ${rahulToken}` },
   });
@@ -172,11 +172,12 @@ test('L35: IDOR prevention - Salesperson cannot inspect another salesperson enqu
   });
   assert.equal(adminRead.status, 200);
 
-  // Non-numeric ID -> 400
+  // An id that can't be an enquiry's is answered like a missing enquiry: 404 "Enquiry not found".
   const badId = await fetch(`${baseUrl}/api/enquiries/notanid`, {
     headers: { Authorization: `Bearer ${adminToken}` },
   });
-  assert.equal(badId.status, 400);
+  assert.equal(badId.status, 404);
+  assert.equal((await badId.json()).error, 'Enquiry not found');
 });
 
 test('L40: Deactivated salesperson existing JWT is immediately rejected & Login rate-limiter triggers 429', async () => {

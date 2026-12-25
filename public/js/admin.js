@@ -15,7 +15,6 @@
     enqTotalPages: 1,
     enqSortBy: 'created_at',
     enqSortDir: 'DESC',
-    enqQuickChip: 'all',
     inboxChannel: '',
     docType: 'quotation',
     subnavLast: {},
@@ -59,18 +58,40 @@
     return table.dataset.sortKey;
   }
 
+  // What a cell sorts by: its data-sort-value if it has one, else its text. Dates sort as dates
+  // ('2026-12-25 09:30' as stored, or '25 Dec 2026, 3:00 pm' as shown), amounts and counts as
+  // numbers: a count with words after it ("10 (0 today)", "2 reps") sorts by the count. Cells
+  // with the same value are put in order by their whole text, read naturally ('3 Phase Motor 1HP'
+  // before '3 Phase Motor 2HP', 'Item 2' before 'Item 10', small and capital letters alike).
+  const SORT_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  const naturalCompare = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
   function cellSortValue(td) {
     if (!td) return { kind: 'empty', value: '' };
     const raw = String(td.dataset.sortValue !== undefined ? td.dataset.sortValue : td.textContent).trim();
     if (!raw) return { kind: 'empty', value: '' };
+    return { ...cellSortKind(raw), text: raw };
+  }
+  function cellSortKind(raw) {
     const dateMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
     if (dateMatch) {
       const t = Date.parse(`${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}T${dateMatch[4] || '00'}:${dateMatch[5] || '00'}:00`);
       if (!Number.isNaN(t)) return { kind: 'date', value: t };
     }
+    const shown = raw.match(/^(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4})(?:,?\s+(\d{1,2}):(\d{2})\s*([ap]m)?)?/i);
+    if (shown && SORT_MONTHS[shown[2].toLowerCase()] !== undefined) {
+      let h = Number(shown[4] || 0) % 12;
+      if (shown[6] && shown[6].toLowerCase() === 'pm') h += 12;
+      if (shown[4] && !shown[6]) h = Number(shown[4]);
+      return { kind: 'date', value: Date.UTC(Number(shown[3]), SORT_MONTHS[shown[2].toLowerCase()], Number(shown[1]), h, Number(shown[5] || 0)) };
+    }
     const numeric = raw.replace(/[^0-9.\-]/g, '');
     if (numeric && !/[a-z]/i.test(raw.replace(/[\u20B9$%\s]/g, ''))) {
       const n = Number(numeric);
+      if (Number.isFinite(n)) return { kind: 'number', value: n };
+    }
+    const count = raw.match(/^[\u20B9$]?\s*(-?\d[\d,]*(?:\.\d+)?)(?=\s|$)/);
+    if (count) {
+      const n = Number(count[1].replace(/,/g, ''));
       if (Number.isFinite(n)) return { kind: 'number', value: n };
     }
     return { kind: 'text', value: raw.toLowerCase() };
@@ -81,13 +102,14 @@
     if (a.kind === 'empty') return 1;
     if (b.kind === 'empty') return -1;
     let res;
-    if (a.kind === b.kind) {
+    if (a.kind === b.kind && a.kind !== 'text') {
       if (a.value < b.value) res = -1;
       else if (a.value > b.value) res = 1;
       else res = 0;
     } else {
-      res = String(a.value).localeCompare(String(b.value), undefined, { numeric: true, sensitivity: 'base' });
+      res = naturalCompare(a.value, b.value);
     }
+    if (!res) res = naturalCompare(a.text, b.text); // the same count or date: by the whole text
     return dir === 'desc' ? -res : res;
   }
 
@@ -177,7 +199,8 @@
     return '/assets/icon-192.svg';
   }
 
-  function showToast(msg, isError = false) {
+  // ms: how long it stays (a longer message, e.g. a warning after a save, stays longer).
+  function showToast(msg, isError = false, ms = 3500) {
     const box = $('toastContainer');
     box.querySelectorAll('.toast').forEach((t) => t.remove());
     const el = document.createElement('div');
@@ -185,7 +208,7 @@
     el.className = `toast ${isError ? 'error' : ''}`;
     el.textContent = msg;
     box.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    setTimeout(() => el.remove(), ms);
   }
 
   // A from-date after the to-date silently returned empty data; stop and say why.
@@ -211,22 +234,47 @@
     });
   }
 
+  const NOT_RESPONDING = 'LeadPro is not responding right now. Try again in a minute.';
+
+  // The server says this sign-in has ended (a 401 to any request, here or in the chat and
+  // follow-up modules): it is forgotten and the sign-in form shows.
+  function endSession() {
+    state.token = '';
+    localStorage.removeItem(TOKEN_KEY);
+    stopLiveSync();
+    showLogin();
+  }
+  // For the modules (chats, follow-ups): only a sign-in still in use is ended (a second 401 changes
+  // nothing); the server's own words, when the module passes them, show as for any other request.
+  const onSessionEnded = (message) => {
+    if (!state.token) return;
+    endSession();
+    if (typeof message === 'string' && message.trim()) showToast(message.trim(), true);
+  };
+
   async function api(path, options = {}) {
     const headers = options.headers ? { ...options.headers } : {};
-    if (state.token) headers.Authorization = `Bearer ${state.token}`;
+    const sentToken = state.token;
+    if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
     if (!(options.body instanceof FormData) && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
     const resp = await fetch(path, { ...options, headers });
     const data = await resp.json().catch(() => ({}));
-    if (resp.status === 401 && state.token && !path.includes('/api/auth/login') && !path.includes('/api/auth/change-password')) {
-      state.token = '';
-      localStorage.removeItem(TOKEN_KEY);
-      stopLiveSync();
-      showLogin();
+    // Only the sign-in this request was sent with has ended: an old check that answers after a new
+    // sign-in must not sign that one out. (A wrong current password when changing it is a 400.)
+    if (resp.status === 401 && sentToken && sentToken === state.token && !path.includes('/api/auth/login')) {
+      endSession();
       throw new Error(data.error || 'Session expired. Please sign in again.');
     }
-    if (!resp.ok) throw new Error(data.error || `Error ${resp.status}`);
+    if (!resp.ok) {
+      // The status and the whole answer go with the error (e.g. retry_after_seconds on a 429). An
+      // answer that is not the server's own (a proxy's error page) gets a plain sentence, not a code.
+      const err = new Error(data.error || (resp.status >= 500 ? NOT_RESPONDING : 'Something went wrong. Please try again.'));
+      err.status = resp.status;
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
@@ -294,6 +342,16 @@
     if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
       state.lastFocusedEl.focus();
     }
+    if (panel && panel.key === 'enquiry') refreshCalendarUnder();
+  }
+
+  // A button turned off while it saves loses the keyboard focus (it falls to the page). Once the
+  // save is done the focus goes to what was saved (the field, the list) or back to the button, unless
+  // the person has moved on meanwhile.
+  function refocusAfterSave(btn, target) {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== btn) return;
+    if (target && target.isConnected && !target.disabled) target.focus({ preventScroll: true });
   }
 
   function confirmAction(title, message, confirmLabel, onConfirm) {
@@ -328,11 +386,19 @@
   $('drawerBackdrop').addEventListener('click', (e) => {
     if (e.target === $('drawerBackdrop')) closeDrawer();
   });
+
+  // Esc closes only the top layer. A pop-up opened over the drawer or the modal (follow-up,
+  // quotation, a dialog, "Leave without saving?", the new-password form) closes itself on Esc; the
+  // drawer or modal under it stays open with whatever was typed in it. Same rule as the phone app.
+  const LAYER_ON_TOP = '.docs-overlay, .lx-dialog-backdrop, .unsaved-layer, #forcePasswordOverlay.open';
+  const escForUs = (e) => e.key === 'Escape' && !e.defaultPrevented && !document.querySelector(LAYER_ON_TOP);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if ($('modalBackdrop').classList.contains('open')) closeModal();
-      else if ($('drawerBackdrop').classList.contains('open')) closeDrawer();
-    }
+    if (!escForUs(e)) return;
+    const close = ($('modalBackdrop').classList.contains('open') && closeModal)
+      || ($('drawerBackdrop').classList.contains('open') && closeDrawer);
+    if (!close) return;
+    e.preventDefault(); // one Esc, one layer: a menu still open under it waits for the next one
+    close();
   });
 
   // The dashboard refreshes itself every 15 seconds while it is on screen
@@ -365,37 +431,193 @@
     }
   });
 
-  // Auth Bootstrap
+  // Auth Bootstrap. Only the server saying the session has ended (a 401, handled in api()) or a
+  // non-admin account signs you out here. A refresh that cuts the check off, a dropped connection
+  // or a busy server keeps the saved sign-in and tries again.
+  const START_LIMIT = 12000; // boot.js shows the sign-in form after 15 s: give up and say why before then
+  let startRun = 0; // a newer start, or a sign-in made meanwhile, stops an older one
+
+  // A request that gives up after `ms` (also in browsers without AbortSignal.timeout).
+  function apiWithin(ms, path) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    return api(path, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+  }
+
   async function bootstrap() {
+    const run = ++startRun;
+    const stale = () => run !== startRun;
     injectSidebarIcons();
+    $('adminBootNotice').classList.add('hidden');
     if (!state.token) {
-      showLogin();
+      showLogin({ fresh: true });
       return;
     }
-    try {
-      const data = await api('/api/auth/me');
-      if (data.user.role !== 'admin') throw new Error('Admin role required');
-      onAuthenticated(data);
-    } catch {
+    // The start when the page opens counts from the page opening, as boot.js's 15 s do (the
+    // scripts can be slow to arrive on a weak signal); a later one from now.
+    const started = run === 1 ? 0 : performance.now();
+    const left = () => START_LIMIT - (performance.now() - started);
+    let data = null;
+    for (let attempt = 0; !data; attempt += 1) {
+      try {
+        const me = await apiWithin(Math.max(1000, left()), '/api/auth/me');
+        if (!me.user) throw new Error('The sign-in check was cut off');
+        data = me;
+      } catch {
+        // A newer start or a sign-in took over, or the session really ended (api() showed the login).
+        if (stale() || !state.token) return;
+        if (left() <= 0) {
+          showLogin();
+          $('adminBootNotice').classList.remove('hidden');
+          return;
+        }
+        await new Promise((resolve) => { setTimeout(resolve, Math.min([300, 800, 1500, 2500, 4000][Math.min(attempt, 4)], left())); });
+        if (stale()) return;
+      }
+    }
+    if (stale()) return;
+    if (data.user.role !== 'admin') {
       state.token = '';
       localStorage.removeItem(TOKEN_KEY);
       showLogin();
+      showToast('This account cannot open the admin. Sign in with an admin account.', true);
+      return;
     }
+    // The first sign-in's new password comes before anything else, also after a refresh.
+    if (Number(data.user.must_change_password) === 1) {
+      document.documentElement.classList.remove('auth-pending');
+      showForcePasswordChange(async (note) => {
+        data.user.must_change_password = false;
+        if (await openAdmin(data)) showToast(`Password updated. Signed in to Admin Dashboard.${note}`);
+      });
+      return;
+    }
+    openAdmin(data);
   }
 
-  function showLogin() {
+  // Resolves false when part of the page failed to load; you stay signed in.
+  function openAdmin(data) {
+    return onAuthenticated(data).then(() => true, (err) => {
+      if (!state.token) return false;
+      document.documentElement.classList.remove('auth-pending');
+      showToast(err.message || 'Some data could not be loaded. Refresh to try again.', true);
+      return false;
+    });
+  }
+
+  // A spinner in place of the sign-in form while the admin opens; as in boot.js, never for long.
+  let spinnerTimer = null;
+  $('adminBootRetryBtn').addEventListener('click', () => {
+    $('adminBootNotice').classList.add('hidden');
+    document.documentElement.classList.add('auth-pending');
+    clearTimeout(spinnerTimer);
+    spinnerTimer = setTimeout(() => document.documentElement.classList.remove('auth-pending'), 15000);
+    bootstrap();
+  });
+
+  // Signed out (by the person or because the sign-in ended): nothing opened for the old sign-in (a
+  // quotation, the visitor drawer, a form pop-up, a confirm box) stays over the sign-in form, and the
+  // panel leaves the address so it doesn't reopen for whoever signs in next.
+  function dropOpenLayers() {
+    panelState.open.clear();
+    panelState.pending.clear();
+    clearTimeout(panelState.timer);
+    panelState.timer = null;
+    document.querySelectorAll('.docs-overlay, .lx-dialog-backdrop, .lx-fpop-layer, .unsaved-layer').forEach((el) => el.remove());
+    document.body.classList.remove('docs-open');
+    state.drawerPanel = null;
+    $('drawerBackdrop').classList.remove('open');
+    $('drawerBody').innerHTML = '';
+    $('modalBackdrop').classList.remove('open');
+    $('modalBody').innerHTML = '';
+    if (urlPanel()) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  }
+
+  // opts.note: a short line over the form ("Signed out."). opts.fresh: the page has just opened
+  // with nobody signed in, so what the browser filled in for the person is left alone. Any other
+  // return to the form (Sign out, a session that ended) empties it and hides the password again.
+  function showLogin(opts = {}) {
     stopLiveSync();
     closeTopPops();
+    if (!opts.fresh) dropOpenLayers();
     clearTimeout(bell.timer);
     bell.items = [];
     bell.unread = 0;
     paintBellCount();
     if (window.LiscoInbox) stopConversations();
+    if (!opts.fresh) resetLoginForm();
+    setLoginNote(opts.note || '');
     $('adminLoginView').classList.remove('hidden');
     $('adminWorkspace').classList.add('hidden');
     document.documentElement.classList.remove('auth-pending');
   }
 
+  // ---- The sign-in form -----------------------------------------------------------------------
+  function setLoginError(msg) {
+    const box = $('adminLoginError');
+    box.textContent = msg || '';
+    box.classList.toggle('hidden', !msg);
+    ['adminUsername', 'adminPassword'].forEach((id) => {
+      if (msg) $(id).setAttribute('aria-describedby', 'adminLoginError');
+      else $(id).removeAttribute('aria-describedby');
+    });
+  }
+  function setLoginNote(msg) {
+    $('adminLoginNote').textContent = msg || '';
+    $('adminLoginNote').classList.toggle('hidden', !msg);
+  }
+  function showPassword(on) {
+    $('adminPassword').type = on ? 'text' : 'password';
+    const t = $('adminPwToggle');
+    t.textContent = on ? 'Hide' : 'Show';
+    t.setAttribute('aria-pressed', String(on));
+    t.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+  }
+  function resetLoginForm() {
+    $('adminLoginForm').reset();
+    showPassword(false);
+    setLoginError('');
+  }
+  $('adminPwToggle').addEventListener('click', () => {
+    showPassword($('adminPassword').type === 'password');
+    $('adminPassword').focus();
+  });
+  // What went wrong, by the form. A wrong password is emptied so the next try starts clean, and
+  // "too many tries" says until when to wait.
+  function showLoginFailure(err) {
+    let msg = err.message || 'Could not sign in. Please try again.';
+    const secs = Number(err.data && err.data.retry_after_seconds) || 0;
+    if (err.status === 429 && secs > 0) {
+      const mins = Math.ceil(secs / 60);
+      const first = (msg.match(/^[^.]*\./) || ['Too many wrong passwords.'])[0];
+      msg = `${first} Try again in ${mins} minute${mins === 1 ? '' : 's'}, at ${window.LiscoTime.time(Date.now() + secs * 1000)}.`;
+    }
+    setLoginError(msg);
+    if (err.status === 401 || err.status === 403 || err.status === 429) $('adminPassword').value = '';
+    const blank = ['adminUsername', 'adminPassword'].find((id) => !$(id).value.trim());
+    if (err.status === 403) $('adminUsername').focus();
+    else $(blank || 'adminPassword').focus();
+  }
+
+  // "Password changed. You were signed out on 2 other devices."
+  function signedOutElsewhere(res) {
+    const n = Number(res && res.other_sessions_ended) || 0;
+    return n > 0 ? ` You were signed out on ${n} other device${n === 1 ? '' : 's'}.` : '';
+  }
+
+  // Ends this sign-in (the server forgets the token) and shows the empty sign-in form.
+  async function signOut() {
+    const token = state.token;
+    state.token = '';
+    localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+      } catch { /* already ended, or offline: the token is forgotten here anyway */ }
+    }
+    showLogin({ note: 'Signed out.' });
+    $('adminUsername').focus();
+  }
 
   function showForcePasswordChange(onDone) {
     const overlay = $('forcePasswordOverlay');
@@ -403,6 +625,12 @@
     $('forcePwError').classList.add('hidden');
     $('forcePwForm').reset();
     $('forcePwCurrent').focus();
+    // Not your account, or not now: sign out instead (the new password is asked for next time).
+    $('forcePwSignOut').onclick = () => {
+      overlay.classList.remove('open');
+      $('forcePwForm').reset();
+      signOut();
+    };
     $('forcePwForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const errBox = $('forcePwError');
@@ -421,12 +649,13 @@
       btn.disabled = true;
       btn.textContent = 'Saving...';
       try {
-        await api('/api/auth/change-password', {
+        const res = await api('/api/auth/change-password', {
           method: 'POST',
           body: JSON.stringify({ current_password: current, new_password: next }),
         });
         overlay.classList.remove('open');
-        await onDone();
+        $('forcePwForm').reset(); // no password is left typed in the hidden form
+        await onDone(signedOutElsewhere(res));
       } catch (err) {
         fail(err.message);
       } finally {
@@ -438,6 +667,7 @@
 
   async function onAuthenticated(data) {
     state.user = data.user;
+    $('adminBootNotice').classList.add('hidden');
     $('adminLoginView').classList.add('hidden');
     $('adminWorkspace').classList.remove('hidden');
     state.companyName = data.companyName || '';
@@ -457,31 +687,47 @@
     const btn = $('adminLoginBtn');
     btn.disabled = true;
     btn.textContent = 'Signing in...';
+    setLoginError('');
+    setLoginNote('');
+    startRun += 1; // a saved sign-in still being checked gives way to this one
     try {
+      // portal: 'admin' makes the server refuse any other account before it starts a session.
       const data = await api('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           identifier: $('adminUsername').value.trim(),
           password: $('adminPassword').value,
+          portal: 'admin',
         }),
       });
       if (data.user.role !== 'admin') {
-        throw new Error('This portal requires an Admin account.');
+        // An older server: end the session it started before saying no.
+        fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${data.token}` } }).catch(() => {});
+        const err = new Error('This portal requires an Admin account. Salespeople sign in to the stall app.');
+        err.status = 403;
+        err.data = { error: err.message }; // our own words, not a "not responding" answer
+        throw err;
       }
       state.token = data.token;
       localStorage.setItem(TOKEN_KEY, data.token);
+      resetLoginForm(); // nothing typed stays in the form behind the workspace
       if (data.user.must_change_password) {
-        showForcePasswordChange(async () => {
+        showForcePasswordChange(async (note) => {
           data.user.must_change_password = false;
           await onAuthenticated(data);
-          showToast('Password updated. Signed in to Admin Dashboard');
+          showToast(`Password updated. Signed in to Admin Dashboard.${note}`);
         });
         return;
       }
       await onAuthenticated(data);
       showToast('Signed in to Admin Dashboard');
     } catch (err) {
+      // No answer at all (offline, server down) rather than the browser's "Failed to fetch"; an
+      // answer that is not the server's own (a proxy's 502 page) in plain words, not its code.
+      if (!err.status && !state.token) err.message = 'Could not reach LeadPro. Check the connection and try again.';
+      else if (err.status && !(err.data && err.data.error)) err.message = NOT_RESPONDING;
       showToast(err.message, true);
+      if (!state.token) showLoginFailure(err);
     } finally {
       btn.disabled = false;
       btn.textContent = 'Sign in';
@@ -543,7 +789,7 @@
     if (!e.target.closest('.tb-pop-wrap')) closeTopPops();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (!escForUs(e)) return;
     const openPop = Object.keys(tbPops).find((p) => !$(p).classList.contains('hidden'));
     if (openPop) { closeTopPops(); $(tbPops[openPop]).focus(); }
   });
@@ -557,18 +803,44 @@
   if (window.ResizeObserver) new ResizeObserver(syncTopbarHeight).observe(topbarEl);
   window.addEventListener('resize', syncTopbarHeight);
 
-  $('profileBtn').addEventListener('click', () => toggleTopPop('profileMenu'));
+  // The profile menu is a menu: arrow keys, Home and End move through its items.
+  const profileItems = () => [...$('profileMenu').querySelectorAll('[role="menuitem"]')];
+  $('profileBtn').addEventListener('click', () => {
+    if (toggleTopPop('profileMenu')) profileItems()[0].focus();
+  });
+  $('profileBtn').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    if ($('profileMenu').classList.contains('hidden')) toggleTopPop('profileMenu');
+    const items = profileItems();
+    items[e.key === 'ArrowUp' ? items.length - 1 : 0].focus();
+  });
+  $('profileMenu').addEventListener('keydown', (e) => {
+    const items = profileItems();
+    const at = items.indexOf(document.activeElement);
+    let next = -1;
+    if (e.key === 'ArrowDown') next = (at + 1) % items.length;
+    else if (e.key === 'ArrowUp') next = (at - 1 + items.length) % items.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = items.length - 1;
+    else if (e.key === 'Tab') { closeTopPops(); return; }
+    if (next < 0) return;
+    e.preventDefault();
+    items[next].focus();
+  });
   $('profileMenu').addEventListener('click', (e) => {
+    if (e.target.closest('a[href="/app"]')) { closeTopPops(); return; } // opens in a new tab
     const b = e.target.closest('[data-pm]');
     if (!b) return;
     closeTopPops();
-    // "My profile" and "Change password" both live on Settings > Company profile.
+    // "My profile" and "Change password" both live on Settings > Company profile, under the
+    // company's details: the page is scrolled to "Your account" or to the password form.
     const toPassword = b.dataset.pm === 'password';
     const go = () => {
       if (state.currentView !== 'company') switchView('company');
       setTimeout(() => {
-        (toPassword ? $('pwForm') : $('view-company')).scrollIntoView({ behavior: 'smooth', block: 'start' });
-        if (toPassword) $('pwCurrent').focus({ preventScroll: true });
+        (toPassword ? $('pwForm') : $('cpAccount')).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        (toPassword ? $('pwCurrent') : $('acctName')).focus({ preventScroll: true });
       }, 60);
     };
     if (state.currentView === 'company' || !window.LiscoUnsaved) go();
@@ -581,9 +853,11 @@
   const NOTE_ICONS = { message: 'chat', assigned: 'user', mention: 'note', snooze: 'clock', failed: 'x', account: 'whatsapp', enquiry: 'plus', welcome_failed: 'x', overdue: 'wallet' };
   const NOTE_TONE = { welcome_failed: 'danger', failed: 'danger', overdue: 'warn', enquiry: 'good' };
 
+  // How long ago, and from a week back the India date ('16 Dec'; with the year when it is not this year).
   function bellTime(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
+    const T = window.LiscoTime;
+    const d = T.parse(iso);
+    if (!d) return '';
     const mins = Math.round((Date.now() - d.getTime()) / 60000);
     if (mins < 1) return 'just now';
     if (mins < 60) return `${mins} min ago`;
@@ -591,7 +865,8 @@
     if (hrs < 24) return `${hrs} h ago`;
     const days = Math.round(hrs / 24);
     if (days < 7) return `${days} d ago`;
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const day = T.dayOf(d);
+    return T.day(day, day.slice(0, 4) === T.today().slice(0, 4) ? { year: undefined } : {});
   }
 
   function paintBellCount() {
@@ -605,10 +880,14 @@
 
   function paintBellList() {
     const list = bell.tab === 'unread' ? bell.items.filter((n) => !n.read) : bell.items;
+    // A chat's notification names its chat (data-conv, data-channel): clicking one about the chat on
+    // screen is not leaving it, so the unsaved-changes guard keeps the reply without asking.
+    const chatAttrs = (n) => (/^\d+$/.test(String(n.conversationId ?? ''))
+      ? ` data-conv="${Number(n.conversationId)}"${n.channel === 'whatsapp' || n.channel === 'email' ? ` data-channel="${n.channel}"` : ''}` : '');
     $('notifList').innerHTML = list.length ? list.map((n) => `
-      <button type="button" class="notif-item${n.read ? '' : ' unread'}" data-nid="${n.id}">
+      <button type="button" class="notif-item${n.read ? '' : ' unread'}" data-nid="${Number(n.id)}"${chatAttrs(n)}>
         <span class="notif-icon tone-${NOTE_TONE[n.type] || 'info'}">${window.LeadProIcon ? window.LeadProIcon(NOTE_ICONS[n.type] || 'bell', 'icon') : ''}</span>
-        <span class="notif-text"><span class="notif-body">${escapeHtml(n.body)}</span><span class="notif-time">${escapeHtml(bellTime(n.createdAt))}</span></span>
+        <span class="notif-text"><span class="notif-body">${escapeHtml(n.body)}</span><span class="notif-time" title="${escapeHtml(window.LiscoTime.dateTime(n.createdAt))}">${escapeHtml(bellTime(n.createdAt))}</span></span>
         ${n.read ? '' : '<span class="notif-dot" aria-label="Unread"></span>'}
       </button>`).join('')
       : `<div class="notif-empty">${window.LeadProIcon ? window.LeadProIcon('bell', 'icon') : ''}<b>${bell.tab === 'unread' ? 'No unread notifications' : 'No notifications yet'}</b><span>New messages, new enquiries, failed welcome messages and overdue invoices show up here.</span></div>`;
@@ -632,7 +911,11 @@
     loadBell();
     if (!bell.bound && window.LiscoInbox) {
       bell.bound = true;
-      window.LiscoInbox.live.on((ev) => { if (ev && (ev.type === 'notification' || ev.type === 'read')) scheduleBell(); });
+      // The live stream says when a notification arrives or is read (here, in another tab, or by
+      // opening its chat), so the count and the open list change by themselves.
+      window.LiscoInbox.live.onEvent((ev) => { if (ev && (ev.type === 'notification' || ev.type === 'read')) scheduleBell(); });
+      // The unread count also comes with every summary, e.g. after the stream reconnects.
+      window.LiscoInbox.live.on((sum) => { if (sum && Number.isFinite(Number(sum.notifications)) && Number(sum.notifications) !== bell.unread) scheduleBell(); });
     }
   }
 
@@ -668,7 +951,12 @@
       paintBellCount();
       api('/api/inbox/notifications/read', { method: 'POST', body: JSON.stringify({ ids: [n.id] }) }).catch(() => {});
     }
-    if (n.conversationId) return openConversation(n.conversationId);
+    if (n.conversationId) {
+      // Straight to the chat on its own channel's page: one step, so Back returns to this page (also
+      // when another channel's chat is still open in the inbox: openConversation closes it first).
+      openConversation(n.conversationId, n.channel);
+      return;
+    }
     if (n.link && n.link.startsWith('/admin')) {
       window.history.pushState(null, '', n.link);
       applyRoute();
@@ -676,12 +964,8 @@
   });
 
   // ---- Your account and password (Settings > Company profile) -----------------------------------
-  function fmtAccountDate(v) {
-    if (!v) return '';
-    const d = new Date(String(v).includes('T') ? v : `${String(v).replace(' ', 'T')}Z`);
-    if (Number.isNaN(d.getTime())) return String(v);
-    return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-  }
+  // '25 Dec 2026, 3:14 pm' in India time.
+  const fmtAccountDate = (v) => (v ? window.LiscoTime.dateTime(v) || String(v) : '');
 
   function showFormError(form, msg) {
     const box = form.querySelector('[data-el="error"]');
@@ -691,8 +975,8 @@
 
   function setPasswordNote(u) {
     $('pwSub').textContent = u.password_changed_at
-      ? `Last changed ${fmtAccountDate(u.password_changed_at)}.`
-      : 'You stay signed in on this device.';
+      ? `Last changed ${fmtAccountDate(u.password_changed_at)}.${state.pwSignedOut || ''}`
+      : `You stay signed in on this device.${state.pwSignedOut || ''}`;
   }
 
   function fillAccount(u) {
@@ -708,6 +992,7 @@
 
   async function loadAccount() {
     const pw = $('pwForm');
+    state.pwSignedOut = '';
     pw.reset();
     showFormError(pw, '');
     window.LiscoSaveState?.reset(pw);
@@ -757,10 +1042,12 @@
     const btn = $('pwBtn');
     btn.disabled = true;
     try {
-      await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: cur, new_password: next }) });
+      const res = await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: cur, new_password: next }) });
       form.reset();
       window.LiscoSaveState?.reset(form);
-      showToast('Password changed');
+      state.pwSignedOut = signedOutElsewhere(res);
+      showToast(`Password changed.${state.pwSignedOut}`);
+      setPasswordNote(state.user || {});
       api('/api/auth/me').then((me) => {
         state.user = { ...state.user, ...(me.user || {}) };
         setPasswordNote(state.user);
@@ -772,21 +1059,13 @@
     }
   });
 
-  $('adminLogoutBtn').addEventListener('click', async () => {
-    try {
-      if (state.token) await api('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // Ignore if expired
-    }
-    state.token = '';
-    localStorage.removeItem(TOKEN_KEY);
-    showLogin();
-  });
+  $('adminLogoutBtn').addEventListener('click', () => signOut());
 
   // Navigation
   const viewMeta = {
     dashboard: ['Dashboard', 'Live enquiries from the stall, team activity and follow-up status'],
     enquiries: ['Enquiries', 'Search, filter and open every visitor captured at the stall'],
+    calendar: ['Calendar', 'Follow-ups for each day: calls, meetings and to-dos for you and the team'],
     customers: ['Customers', 'Companies you quote and bill, with their GSTIN, addresses and what they owe'],
     documents: ['Quotes & invoices', 'Quotations, proforma invoices, tax invoices and credit notes'],
     payments: ['Payments', 'Money received against proforma and tax invoices, and what is still due'],
@@ -834,11 +1113,14 @@
   // Reports tabs, each at /admin/reports/<tab>. rep keeps the last figures so switching tabs doesn't refetch.
   const REPORT_TABS = ['sales', 'enquiries', 'salespeople', 'exhibitions', 'products'];
   const rep = { key: '', at: 0, analytics: null, sales: null, trend: '', seq: 0 };
+  // Calendar: /admin/calendar/<YYYY-MM> keeps the month shown across refresh and Back. A month that
+  // doesn't exist (2027-13) shows this month in India and the address is corrected.
+  const CAL_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
   // URL routing: every page has its own address under /admin, so refresh, Back and shared links
   // land on the same page. An open conversation adds its id; an open enquiry adds ?enquiry=<id>.
   const ROUTES = {
-    dashboard: '', enquiries: 'enquiries', customers: 'customers', documents: 'quotations', payments: 'payments', inbox: 'conversations',
+    dashboard: '', enquiries: 'enquiries', calendar: 'calendar', customers: 'customers', documents: 'quotations', payments: 'payments', inbox: 'conversations',
     salespeople: 'salespeople', exhibitions: 'exhibitions', products: 'products', reports: 'reports',
     company: 'settings/company', billing: 'settings/branches-banks', taxes: 'settings/gst', currencies: 'settings/currencies',
     'doc-defaults': 'settings/documents', integrations: 'settings/channels', canned: 'settings/saved-replies',
@@ -858,6 +1140,7 @@
   function routePath(view, channel, convId) {
     if (view === 'documents') return `/admin/${(DOC_PAGES[channel] || DOC_PAGES.quotation).path}`;
     if (view === 'reports') return `/admin/reports/${REPORT_TABS.includes(channel) ? channel : 'sales'}`;
+    if (view === 'calendar') return `/admin/calendar${CAL_MONTH.test(channel || '') ? `/${channel}` : ''}`;
     let p = `/admin${ROUTES[view] ? `/${ROUTES[view]}` : ''}`;
     if (view === 'inbox') {
       if (channel) p += `/${channel}`;
@@ -881,6 +1164,10 @@
     } else if (parts[0] === 'reports') {
       out.view = 'reports';
       out.channel = REPORT_TABS.includes(parts[1]) ? parts[1] : '';
+    } else if (parts[0] === 'calendar') {
+      out.view = 'calendar';
+      if (CAL_MONTH.test(parts[1] || '')) out.channel = parts[1];
+      else if (parts[1]) out.channel = window.LiscoTime.today().slice(0, 7);
     } else if (parts.length) {
       out.view = ROUTE_VIEWS[parts.slice(0, 2).join('/')] || ROUTE_VIEWS[parts[0]] || 'dashboard';
     }
@@ -902,19 +1189,27 @@
   // what was on screen before, Forward opens it again, and refresh reopens it. Only the top panel
   // is in the address; a panel opened from another (enquiry -> quotation) goes back to that one.
   const PANEL_KEYS = ['enquiry', 'doc', 'customer', 'exhibition', 'product', 'salesperson'];
-  const panelState = { open: new Map(), timer: null, routing: false, selfBack: false };
+  // pending: panels that started opening and are still loading (key -> id). dropping: a panel that
+  // finished loading after the person had already gone Back is being closed again, quietly.
+  const panelState = { open: new Map(), pending: new Map(), timer: null, routing: false, selfBack: false, dropping: false };
 
+  // On the document lists ?exhibition= and ?salesperson= are filters (the links from Reports), not
+  // the Exhibition and Salesperson panels; on Payments ?exhibition= is.
+  const LIST_PARAMS = { documents: ['exhibition', 'salesperson'], payments: ['exhibition'] };
+  const listParamsHere = (loc) => LIST_PARAMS[parseRoute(loc).view] || [];
   function urlPanel(loc = window.location) {
     const params = new URLSearchParams(loc.search);
+    const filters = listParamsHere(loc);
     for (const key of PANEL_KEYS) {
       const v = params.get(key);
-      if (/^\d+$/.test(v || '')) return { key, id: Number(v) };
+      if (!filters.includes(key) && /^\d+$/.test(v || '')) return { key, id: Number(v) };
     }
     return null;
   }
   function urlWithPanel(panel) {
     const params = new URLSearchParams(window.location.search);
-    PANEL_KEYS.forEach((k) => params.delete(k));
+    const filters = listParamsHere(window.location);
+    PANEL_KEYS.forEach((k) => { if (!filters.includes(k)) params.delete(k); });
     if (panel) params.set(panel.key, String(panel.id));
     const q = params.toString();
     return window.location.pathname + (q ? `?${q}` : '') + window.location.hash;
@@ -927,24 +1222,45 @@
     return top;
   }
 
+  // The panel's step in the history: added once, when it starts opening.
+  function pushPanel(key, id) {
+    clearTimeout(panelState.timer);
+    panelState.timer = null;
+    if (panelState.routing) return;
+    const cur = urlPanel();
+    const next = { key, id: Number(id) };
+    if (samePanel(cur, next)) return;
+    window.history.pushState({ lxPanelUnder: cur }, '', urlWithPanel(next));
+  }
+
   window.LiscoPanels = {
     // Called as soon as a panel starts opening (before its data loads), so a panel opened from
     // another one never loses the step in between.
     opening(key, id) {
-      clearTimeout(panelState.timer);
-      panelState.timer = null;
-      if (panelState.routing) return;
-      const cur = urlPanel();
-      const next = { key, id: Number(id) };
-      if (samePanel(cur, next)) return;
-      window.history.pushState({ lxPanelUnder: cur }, '', urlWithPanel(next));
+      panelState.pending.set(key, Number(id));
+      pushPanel(key, id);
     },
+    // Called once the panel is drawn. If the person pressed Back (or went to another page) while it
+    // was loading, the address no longer shows it: it is closed again at once and its step is not
+    // added back, so Back really closes it and Forward can still reopen it. Returns false then.
     opened(key, id, close, el) {
+      const wasPending = panelState.pending.get(key) === Number(id);
+      panelState.pending.delete(key);
+      if (wasPending && !panelState.routing && !samePanel(urlPanel(), { key, id: Number(id) })) {
+        queueMicrotask(() => {
+          panelState.dropping = true;
+          try { close(); } finally { panelState.dropping = false; }
+        });
+        return false;
+      }
       panelState.open.delete(key); // re-insert so it counts as the newest
       panelState.open.set(key, { id: Number(id), close, el });
-      this.opening(key, id);
+      pushPanel(key, id);
+      return true;
     },
     closed(key) {
+      if (panelState.dropping) return;
+      panelState.pending.delete(key);
       const had = panelState.open.delete(key);
       const cur = urlPanel();
       if (!had && !(cur && cur.key === key)) return; // also undoes an opening() whose load failed
@@ -967,6 +1283,9 @@
     },
   };
 
+  // A link to something that was deleted says so once, and the address drops it (a refresh then
+  // shows the page without the message).
+  const goneText = (what) => `That ${what} doesn't exist any more`;
   function openPanelFromRoute(p) {
     const fail = (err) => { window.LiscoPanels.closed(p.key); if (err) showToast(err.message, true); };
     if (p.key === 'enquiry') return openEnquiryDrawer(p.id).catch(fail);
@@ -975,9 +1294,11 @@
     if (p.key === 'doc') return window.LiscoDocs.openDocument(p.id, { onChange: () => loadViewData(state.currentView) });
     if (p.key === 'customer') return window.LiscoSalesAdmin.openCustomer(p.id);
     if (p.key === 'exhibition') {
-      const ex = (state.exhibitions || []).find((x) => x.id === p.id);
-      if (ex) return openExhibitionDrawer(ex);
-      window.history.replaceState(null, '', urlWithPanel(null));
+      window.LiscoPanels.opening('exhibition', p.id);
+      return findExhibition(p.id).then((ex) => {
+        if (ex) return openExhibitionDrawer(ex);
+        throw new Error(goneText('exhibition'));
+      }).catch(fail);
     }
     return null;
   }
@@ -1029,6 +1350,7 @@
     if (viewName === 'inbox') channel = channel || state.inboxChannel || 'whatsapp';
     else if (viewName === 'documents') channel = DOC_PAGES[channel] ? channel : state.docType;
     else if (viewName === 'reports') channel = REPORT_TABS.includes(channel) ? channel : (state.reportTab || 'sales');
+    else if (viewName === 'calendar') channel = CAL_MONTH.test(channel || '') ? channel : '';
     else channel = '';
     // Leaving Reports forgets its figures, so coming back shows fresh ones.
     if (viewName !== 'reports') rep.at = 0;
@@ -1049,9 +1371,10 @@
       if (on) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+    // A group folded by the person stays folded when they go to a page inside it (from a link,
+    // Back, the address); its heading is lit instead.
     document.querySelectorAll('.nav-group[data-group]').forEach((g) => {
       const inGroup = Boolean(g.querySelector(`.side-sub [data-view="${navView}"]`));
-      if (inGroup) setNavGroupOpen(g, true);
       g.querySelector('.side-group-toggle').classList.toggle('has-active', inGroup);
     });
     Object.keys(viewMeta).forEach((v) => {
@@ -1083,10 +1406,73 @@
     token: () => state.token,
     toast: (msg, isError) => showToast(msg, isError),
     isAdmin: true,
+    onSessionEnded,
     openSettings: () => { closeDrawer(); switchView('company'); },
     openEnquiry: (id) => openEnquiryDrawer(id),
     openCustomer: (id) => { closeDrawer(); window.LiscoSalesAdmin.openCustomer(id); },
   });
+
+  window.LiscoFollowups.init({
+    token: () => state.token,
+    toast: (msg, isError) => showToast(msg, isError),
+    isAdmin: true,
+    userId: () => (state.user ? state.user.id : null),
+    openEnquiry: (id) => openEnquiryDrawer(id),
+    // One step in the history, on the chat's own channel (as from the enquiry panel).
+    openChat: (id, channel) => openConversation(id, channel),
+    // A 401 to a follow-up request signs out the same way as one to any other request.
+    onSessionEnded,
+  });
+
+  // Calendar page: built once, then only told which month to show.
+  let calendarUi = null;
+  function loadCalendar() {
+    const month = parseRoute(window.location).channel;
+    if (!calendarUi) {
+      calendarUi = window.LiscoFollowups.mountCalendar($('calendarMount'), {
+        month,
+        onMonth: (m) => { if (state.currentView === 'calendar') setUrl(routePath('calendar', m), 'replace'); },
+      });
+    } else {
+      calendarUi.setMonth(month);
+    }
+  }
+
+  // Someone typing, or with changes not saved yet: the page is not drawn again under them.
+  function typingSomewhere() {
+    const a = document.activeElement;
+    const field = a && (a.isContentEditable || a.tagName === 'TEXTAREA'
+      || (a.tagName === 'INPUT' && !/^(button|checkbox|radio|submit|reset|file|range|color|image)$/i.test(a.type)));
+    return Boolean(field) || Boolean(window.LiscoUnsaved && window.LiscoUnsaved.isDirty());
+  }
+
+  // Drawing the calendar again replaces its buttons: afterwards the keyboard is back on the same
+  // follow-up, or on its day when it has gone.
+  async function redrawKeepingFocus(root, redraw) {
+    const was = document.activeElement;
+    const sels = [];
+    if (was && was !== document.body && root.contains(was)) {
+      const area = was.closest('[data-el]');
+      const pre = area ? `[data-el="${area.dataset.el}"] ` : '';
+      const item = was.closest('[data-fu]');
+      const day = was.closest('[data-day]');
+      if (item) sels.push(`${pre}[data-fu="${item.dataset.fu}"] ${was.matches('[data-fu-toggle]') ? '[data-fu-toggle]' : '[data-fu-open]'}`);
+      else if (was.dataset.chip) sels.push(`${pre}[data-chip="${was.dataset.chip}"]`);
+      if (day) sels.push(`${pre}[data-day="${day.dataset.day}"]`);
+    }
+    await redraw();
+    const now = document.activeElement;
+    if (!sels.length || was.isConnected || (now && now !== document.body)) return;
+    const again = sels.map((s) => root.querySelector(s)).find(Boolean);
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  // An enquiry opened from the calendar may have changed its follow-ups (done, moved, added): the
+  // calendar shows that once the enquiry closes. Back/Forward draw the page again anyway.
+  function refreshCalendarUnder() {
+    if (!calendarUi || state.currentView !== 'calendar' || panelState.routing || typingSomewhere()) return;
+    redrawKeepingFocus($('calendarMount'), () => calendarUi.reload());
+  }
 
   document.querySelectorAll('.side-link[data-view]').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view, btn.dataset.channel));
@@ -1108,15 +1494,28 @@
     setNavGroupOpen(g, saved ? saved === 'open' : ['sales', 'conv'].includes(g.dataset.group));
   });
 
-  $('mobileMenuBtn').addEventListener('click', () => {
-    const open = $('adminSidebar').classList.toggle('open');
+  // The phone menu: the Menu button, a tap outside it or Escape opens and closes it. Escape gives
+  // the keyboard back to the Menu button.
+  function setPhoneMenu(open) {
+    $('adminSidebar').classList.toggle('open', open);
     $('sidebarOverlay').classList.toggle('open', open);
     $('mobileMenuBtn').setAttribute('aria-expanded', String(open));
+  }
+  $('mobileMenuBtn').addEventListener('click', () => {
+    const open = !$('adminSidebar').classList.contains('open');
+    setPhoneMenu(open);
+    if (open) {
+      const here = $('adminSidebar').querySelector('.side-link.active') || $('adminSidebar').querySelector('.side-link');
+      if (here && here.offsetParent) here.focus({ preventScroll: true });
+    }
   });
-  $('sidebarOverlay').addEventListener('click', () => {
-    $('adminSidebar').classList.remove('open');
-    $('sidebarOverlay').classList.remove('open');
-    $('mobileMenuBtn').setAttribute('aria-expanded', 'false');
+  $('sidebarOverlay').addEventListener('click', () => setPhoneMenu(false));
+  document.addEventListener('keydown', (e) => {
+    if (!escForUs(e) || !$('adminSidebar').classList.contains('open')) return;
+    if ($('modalBackdrop').classList.contains('open') || $('drawerBackdrop').classList.contains('open')) return;
+    e.preventDefault();
+    setPhoneMenu(false);
+    $('mobileMenuBtn').focus();
   });
 
   // Quick Actions
@@ -1132,19 +1531,34 @@
     await preloadLookups();
     openExhibitionModal(null);
   });
+  // The dashboard's Export Excel: the visitors the dashboard is showing (its exhibition and dates).
   $('qaExportExcelBtn').addEventListener('click', () => {
-    downloadFile('/api/enquiries/export/excel', `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    if (typingDate('dashDateFrom', 'dashDateTo') || dashReversed()) { $('dashDateFrom').focus(); return; }
+    const params = new URLSearchParams();
+    if ($('dashExhibitionFilter').value) params.set('exhibitionId', $('dashExhibitionFilter').value);
+    if ($('dashDateFrom').value) params.set('dateFrom', $('dashDateFrom').value);
+    if ($('dashDateTo').value) params.set('dateTo', $('dashDateTo').value);
+    const qs = params.toString();
+    downloadFile(`/api/enquiries/export/excel${qs ? `?${qs}` : ''}`, `exhibition-enquiries-${window.LiscoTime.fileDay()}.xlsx`);
   });
 
+  // The lists behind the filters too. state.exhibitions leaves archived exhibitions out (the
+  // Exhibitions page, its count, the forms); state.filterExhibitions adds them after the others, so
+  // their enquiries can still be picked out. state.filterPeople is everyone who can have enquiries:
+  // every salesperson, and an admin who captured some (GET /api/reports/people).
   async function preloadLookups() {
-    const [exRes, spRes, catRes, prodRes] = await Promise.all([
-      api('/api/exhibitions'),
+    const [exRes, spRes, catRes, prodRes, peopleRes] = await Promise.all([
+      api('/api/exhibitions?includeArchived=1'),
       api('/api/salespeople'),
       api('/api/categories'),
       api('/api/products'),
+      api('/api/reports/people').catch(() => null), // without it, the filters list the salespeople alone
     ]);
-    state.exhibitions = exRes.exhibitions || [];
+    const allExhibitions = exRes.exhibitions || [];
+    state.exhibitions = allExhibitions.filter((x) => !x.archived);
+    state.filterExhibitions = [...state.exhibitions, ...allExhibitions.filter((x) => x.archived)];
     state.salespeople = spRes.salespeople || [];
+    state.filterPeople = (peopleRes && peopleRes.people) || state.salespeople;
     state.categories = catRes.categories || [];
     state.products = prodRes.products || [];
 
@@ -1163,20 +1577,26 @@
     } catch (_) { /* the count is a hint; leave it */ }
   }
 
+  // Every Exhibition filter lists archived exhibitions last, marked "(archived)"; the Salesperson
+  // filter marks an admin who captured enquiries "(admin)".
   function populateFilterDropdowns() {
-    const fillSelect = (el, items, defaultLabel) => {
+    const fillSelect = (el, items, defaultLabel, label = (i) => i.name) => {
       if (!el) return;
       const current = el.value;
       el.innerHTML = `<option value="">${defaultLabel}</option>` +
-        items.map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
+        items.map((i) => `<option value="${i.id}">${escapeHtml(label(i))}</option>`).join('');
       if (current) el.value = current;
+      if (el.value !== current) el.value = ''; // its option has gone
     };
+    const exhibitions = state.filterExhibitions || state.exhibitions;
+    const exhibitionLabel = (x) => (x.archived ? `${x.name} (archived)` : x.name);
+    const personLabel = (p) => (p.role === 'admin' ? `${p.name} (admin)` : p.name);
 
-    fillSelect($('dashExhibitionFilter'), state.exhibitions, 'All exhibitions');
-    fillSelect($('enqFilterSalesperson'), state.salespeople, 'All salespeople');
+    fillSelect($('dashExhibitionFilter'), exhibitions, 'All exhibitions', exhibitionLabel);
+    fillSelect($('enqFilterSalesperson'), state.filterPeople || state.salespeople, 'All salespeople', personLabel);
     fillSelect($('enqFilterProduct'), state.products, 'All products');
-    fillSelect($('enqFilterExhibition'), state.exhibitions, 'All exhibitions');
-    fillSelect($('repExhibitionFilter'), state.exhibitions, 'All exhibitions');
+    fillSelect($('enqFilterExhibition'), exhibitions, 'All exhibitions', exhibitionLabel);
+    fillSelect($('repExhibitionFilter'), exhibitions, 'All exhibitions', exhibitionLabel);
   }
 
   // Sidebar badge on Payments: how many proforma / tax invoices still have money due.
@@ -1190,8 +1610,9 @@
 
   async function loadViewData(view) {
     if (['dashboard', 'documents', 'payments'].includes(view)) refreshDueCount();
-    if (view === 'dashboard') return loadDashboard();
+    if (view === 'dashboard') return loadDashboard({ fromUrl: true });
     if (view === 'enquiries') return loadEnquiries();
+    if (view === 'calendar') return loadCalendar();
     if (view === 'salespeople') return loadSalespeople();
     if (view === 'exhibitions') return loadExhibitions();
     if (view === 'products') return loadProductsAndCategories();
@@ -1209,12 +1630,13 @@
     if (view === 'currencies') return window.LiscoSalesAdmin.currencies();
     if (view === 'doc-defaults') return window.LiscoSalesAdmin.docDefaults();
     if (TEMPLATE_DOC_TYPES[view]) return window.LiscoSalesAdmin.docTemplates(TEMPLATE_DOC_TYPES[view]);
-    if (view === 'reports') return loadReports();
+    if (view === 'reports') return loadReports({ fromUrl: true });
   }
 
   // SALES DOCUMENTS: one list page per type (Quotations, Proforma invoices, Tax invoices, Credit notes),
-  // all drawn by this one list. Opening a row shows the usual document panel.
-  const docState = { list: null, type: '', byId: new Map() };
+  // all drawn by this one list. Opening a row shows the usual document panel. truncated: the server
+  // sent only its first 500.
+  const docState = { list: null, type: '', byId: new Map(), truncated: false };
   const DOC_STAGES = {
     quotation: [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['revised', 'Revised']],
     proforma: [['open', 'Open'], ['invoiced', 'Invoiced'], ['revised', 'Revised'], ['cancelled', 'Cancelled']],
@@ -1230,49 +1652,81 @@
       const D = window.LiscoDocs;
       const reload = () => docState.list.reload();
       const customerOf = (d) => d.customer.company || d.customer.name || '';
+      const enquiryLink = (d) => `<button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button>`;
       docState.list = window.LiscoList.create($('docsList'), {
         searchPlaceholder: 'Search number, company, contact, enquiry ID',
+        searchChip: true,
+        // strict: a value in the address that is not one of the choices (?stage=bogus, ?exhibition=abc,
+        // an exhibition or person that is gone) is left out: no chip, and not sent to the server.
+        // The lookups behind the exhibition and salesperson choices load before any page shows.
         filters: [
-          { key: 'stage', label: 'Stage', type: 'select', options: () => [['', 'Any stage'], ...DOC_STAGES[state.docType]] },
-          { key: 'payment', label: 'Payment', type: 'select', visible: docPayable,
-            options: [['', 'Any payment'], ['due', 'Money due'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid']] },
-          { key: 'delivery', label: 'Delivery', type: 'select',
+          { key: 'stage', label: 'Stage', type: 'select', strict: true, options: () => [['', 'Any stage'], ...DOC_STAGES[state.docType]] },
+          { key: 'payment', label: 'Payment', type: 'select', strict: true, visible: docPayable,
+            options: [['', 'Any payment'], ['due', 'Money due'], ['unpaid', 'Unpaid'], ['partial', 'Part paid'], ['paid', 'Paid'], ['credited', 'Credited']] },
+          { key: 'delivery', label: 'Delivery', type: 'select', strict: true,
             options: [['', 'Any delivery'], ['created', 'Not sent'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['read', 'Read'], ['failed', 'Not delivered']] },
-          { key: 'salesperson', label: 'Salesperson', type: 'select', options: () => [['', 'All salespeople'], ...state.salespeople.map((u) => [String(u.id), u.name])] },
-          { key: 'current', label: 'Latest revisions only', type: 'check', default: true, visible: () => state.docType === 'quotation' || state.docType === 'proforma' },
+          // Archived exhibitions and admins who captured enquiries too (the shared filter lookups).
+          { key: 'exhibition', label: 'Exhibition', type: 'select', strict: true,
+            options: () => [['', 'All exhibitions'], ...(state.filterExhibitions || state.exhibitions || []).map((x) => [String(x.id), `${x.name}${x.archived ? ' (archived)' : ''}`])] },
+          { key: 'salesperson', label: 'Salesperson', type: 'select', strict: true,
+            options: () => [['', 'All salespeople'], ...(state.filterPeople || state.salespeople || []).map((u) => [String(u.id), `${u.name}${u.role === 'admin' ? ' (admin)' : ''}`])] },
+          { key: 'from', label: 'Made on or after', type: 'date', chip: (v) => `From ${window.LiscoTime.day(v)}` },
+          { key: 'to', label: 'Made on or before', type: 'date', chip: (v) => `To ${window.LiscoTime.day(v)}` },
+          { key: 'current', label: 'Latest revisions only', offLabel: 'All revisions', type: 'check', default: true, visible: () => state.docType === 'quotation' || state.docType === 'proforma' },
         ],
+        // The address keeps the search, filters and sort (a refresh, Back, and links from Reports):
+        // ?q=, stage, status (delivery), payment, exhibition, salesperson, from, to (India days), current=0, sort.
+        url: {
+          path: () => `/admin/${DOC_PAGES[state.docType].path}`,
+          params: { stage: 'stage', payment: 'payment', delivery: 'status', exhibition: 'exhibition', salesperson: 'salesperson', from: 'from', to: 'to', current: 'current' },
+        },
         exportName: () => DOC_PAGES[state.docType].path,
         actions: [{ label: () => `+ New ${NEW_DOC[state.docType] || ''}`, primary: true, visible: () => Boolean(NEW_DOC[state.docType]), onClick: () => newDocumentFor(state.docType) }],
+        // From 1365 px down, the Enquiry and Salesperson columns fold into a line under the customer,
+        // and from 1100 px down Delivery folds under the stage (admin.css), so Total, Stage and
+        // Delivery stay in view beside the pinned Date and buttons. On a phone each row is a small
+        // card (number and total, customer and stage, date and buttons). The docs-c-* classes name
+        // the cells for that.
         columns: () => [
-          { label: 'Number', cls: 'nowrap', html: (d) => `<b>${escapeHtml(d.number)}</b>`, text: (d) => d.number, sort: (d) => d.number },
-          { label: 'Customer', cls: 'fl-wide', html: (d) => `${escapeHtml(customerOf(d))}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div>`, text: customerOf, sort: customerOf },
+          { key: 'number', label: 'Number', cls: 'nowrap docs-c-number', html: (d) => `<b>${escapeHtml(d.number)}</b>`, text: (d) => d.number, sort: (d) => d.number },
+          { key: 'customer', label: 'Customer', cls: 'fl-wide docs-c-customer', text: customerOf, sort: customerOf,
+            html: (d) => `${escapeHtml(customerOf(d))}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div>`
+              + `<div class="cell-sub docs-fold">${enquiryLink(d)}${d.salespersonName ? ` &middot; ${escapeHtml(d.salespersonName)}` : ''}</div>` },
           { label: 'Contact', exportOnly: true, text: (d) => (d.customer.company ? d.customer.name : '') },
-          { label: 'Enquiry', html: (d) => `<button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button>`, text: (d) => d.enquiryCode || '', sort: (d) => d.enquiryCode || '' },
-          { label: 'Salesperson', html: (d) => escapeHtml(d.salespersonName || ''), text: (d) => d.salespersonName || '', sort: (d) => d.salespersonName || '' },
-          { label: 'Total', cls: 'num tabular nowrap', html: (d) => `${D.money(d.totals.grand, d.currency)}${d.balance && d.balance.balance > 0 && d.balance.paid > 0 ? `<div class="cell-sub">${D.money(d.balance.balance, d.currency)} due</div>` : ''}`,
-            text: (d) => d.totals.grand, sort: (d) => Number(d.totals.grand) },
+          { key: 'enquiry', label: 'Enquiry', cls: 'docs-col-fold', html: enquiryLink, text: (d) => d.enquiryCode || '', sort: (d) => d.enquiryCode || '' },
+          { key: 'salesperson', label: 'Salesperson', cls: 'docs-col-fold', html: (d) => escapeHtml(d.salespersonName || ''), text: (d) => d.salespersonName || '', sort: (d) => d.salespersonName || '' },
+          // Sorted in rupees, so $1,000 comes after ₹50,000; a foreign total shows its rupee value under it.
+          { key: 'total', label: 'Total', cls: 'num tabular nowrap docs-c-total', html: (d) => `${D.money(d.totals.grand, d.currency)}${d.currency && d.currency !== 'INR' && d.totals.grandInr != null ? `<div class="cell-sub">≈ ${D.money(d.totals.grandInr, 'INR')}</div>` : ''}${d.balance && d.balance.balance > 0 && d.balance.paid > 0 ? `<div class="cell-sub">${D.money(d.balance.balance, d.currency)} due</div>` : ''}`,
+            text: (d) => d.totals.grand, sort: (d) => Number(d.totals.grandInr ?? d.totals.grand) },
           { label: 'Currency', exportOnly: true, text: (d) => d.currency },
           ...(docPayable() ? [{ label: 'Due', exportOnly: true, text: (d) => (d.balance ? d.balance.balance : '') }] : []),
-          { label: 'Stage', html: (d) => `<div class="docs-badges">${D.stageBadge(d)}</div>`, text: (d) => d.stageLabel || d.stage, sort: (d) => d.stageLabel || d.stage },
-          { label: 'Delivery', html: (d) => D.statusBadge(d), text: (d) => d.status || '', sort: (d) => d.status || '' },
-          { label: 'Date', cls: 'nowrap', html: (d) => escapeHtml(D.fmtDate(d.createdAt)), text: (d) => (d.createdAt || '').slice(0, 10), sort: (d) => d.createdAt || '' },
-          { label: '', cls: 'num', html: (d) => D.rowActions(d) },
+          { key: 'stage', label: 'Stage', cls: 'docs-c-stage', html: (d) => `<div class="docs-badges">${D.stageBadge(d)}</div><div class="docs-fold-delivery">${D.statusBadge(d)}</div>`, text: (d) => d.stageLabel || d.stage, sort: (d) => d.stageLabel || d.stage },
+          { key: 'delivery', label: 'Delivery', cls: 'docs-c-delivery', html: (d) => D.statusBadge(d), text: (d) => d.status || '', sort: (d) => d.status || '' },
+          { key: 'date', label: 'Date', cls: 'nowrap docs-c-date', html: (d) => escapeHtml(D.fmtDate(d.createdAt)), text: (d) => (d.createdAt || '').slice(0, 10), sort: (d) => d.createdAt || '' },
+          { label: '', cls: 'num docs-c-actions', html: (d) => D.rowActions(d) },
         ],
         rowAttrs: (d) => `class="row-click" data-doc-row="${d.id}"`,
         load: async (st) => {
           const f = st.active();
+          if (f.from && f.to && f.from > f.to) throw new Error('The "made on or after" date is later than the "made on or before" date. Change one of them.');
           const params = new URLSearchParams({ type: state.docType });
           if (f.stage) params.set('stage', f.stage);
           if (f.payment) params.set('paymentStatus', f.payment);
           if (f.delivery) params.set('status', f.delivery);
-          if (f.salesperson) params.set('salespersonId', f.salesperson);
+          if (/^\d+$/.test(f.exhibition || '')) params.set('exhibitionId', f.exhibition);
+          if (/^\d+$/.test(f.salesperson || '')) params.set('salespersonId', f.salesperson);
+          if (f.from) params.set('from', f.from);
+          if (f.to) params.set('to', f.to);
           if (f.current && !f.stage) params.set('current', '1');
           if (st.search) params.set('search', st.search);
-          const list = (await api(`/api/documents?${params}`)).documents || [];
+          const data = await api(`/api/documents?${params}`);
+          const list = data.documents || [];
+          docState.truncated = Boolean(data.truncated);
           docState.byId.clear();
           list.forEach((d) => docState.byId.set(d.id, d));
           return list;
         },
+        summary: () => (docState.truncated ? '&middot; Showing the first 500. Search or filter to see the rest.' : ''),
         empty: (st) => {
           const name = DOC_PAGES[state.docType].title[0].toLowerCase();
           if (st.search || Object.values(st.active()).some((v) => v && v !== true)) return `No ${name} match.`;
@@ -1286,11 +1740,13 @@
         if (link) openEnquiryDrawer(Number(link.dataset.openEnquiry));
       });
     }
-    // Each document type is its own page: a fresh list when the type changes.
+    // Each document type is its own page: a fresh list when the type changes. The address then says
+    // which search, filters and sort to show (a plain address: the whole list, newest first).
     if (docState.type !== state.docType) {
       docState.type = state.docType;
       docState.list.reset();
     }
+    docState.list.fromUrl();
     return docState.list.reload();
   }
 
@@ -1364,6 +1820,7 @@
   async function loadCompanyProfile() {
     const form = $('companyProfileForm');
     form.querySelector('[data-el="error"]').classList.add('hidden');
+    Object.values(CP_FIELDS).forEach((id) => cpFieldError($(id), ''));
     const [docSettings, { branches }, status] = await Promise.all([api('/api/documents/settings'), api('/api/sales-setup/branches'), channelStatus()]);
     cp.branch = branches.find((b) => b.isDefault) || branches[0] || null;
     $('cpName').value = status.companyName || '';
@@ -1377,12 +1834,25 @@
 
   $('cpDiscardBtn').addEventListener('click', () => loadCompanyProfile().catch((err) => showToast(err.message, true)));
 
+  // A refusal about one field (the server names it: err.data.field) shows under that field, which
+  // gets the focus; the message goes as soon as that field is typed in. Anything else shows in the
+  // box at the top of the form.
+  function cpFieldError(input, message) {
+    setFieldError(input, message);
+    const box = message && $(`${input.id}Error`);
+    if (box && box.previousElementSibling !== input) input.after(box); // right under the field
+  }
+  $('companyProfileForm').addEventListener('input', (e) => {
+    if (e.target.id && $(`${e.target.id}Error`) && e.target.closest('#companyProfileForm')) cpFieldError(e.target, '');
+  });
+
   $('companyProfileForm').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const form = ev.currentTarget;
     const errBox = form.querySelector('[data-el="error"]');
     const btn = $('cpSaveBtn');
     errBox.classList.add('hidden');
+    Object.values(CP_FIELDS).forEach((id) => cpFieldError($(id), '')); // notes from the last try
     const companyName = $('cpName').value.trim();
     if (!companyName || !$('cpLegal').value.trim()) {
       errBox.textContent = 'Company name and legal name are needed.';
@@ -1402,8 +1872,14 @@
       showToast('Company profile saved');
       await loadCompanyProfile();
     } catch (err) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
+      const field = err.data && CP_FIELDS[err.data.field] ? $(CP_FIELDS[err.data.field]) : null;
+      if (field) {
+        cpFieldError(field, err.message);
+        field.focus();
+      } else {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      }
     } finally {
       btn.disabled = false;
     }
@@ -1443,8 +1919,88 @@
   });
 
   // 1. DASHBOARD
-  async function loadDashboard() {
-    if (rangeIsInverted('dashDateFrom', 'dashDateTo')) return;
+  // The exhibition and dates are kept in the address (/admin?exhibitionId=2&from=…&to=…, India days),
+  // replaced rather than added, so a refresh, Back or a shared link shows the same figures. A plain
+  // /admin (the menu) keeps the filters as they were.
+  // The address is read only when the page is entered (the menu, a link, a refresh, Back and
+  // Forward), never by a load that a change of the filters starts: the fields on screen are what the
+  // person is typing.
+  const DASH_URL = [['exhibitionId', 'dashExhibitionFilter'], ['from', 'dashDateFrom'], ['to', 'dashDateTo']];
+  const dash = { today: '', seq: 0, loaded: false, open: { whatsapp: 0, email: 0, total: 0 } };
+  const onDashboardPage = () => window.location.pathname.replace(/\/+$/, '') === '/admin';
+
+  function dashFromUrl() {
+    if (!onDashboardPage()) return;
+    const p = new URLSearchParams(window.location.search);
+    if (!DASH_URL.some(([k]) => p.has(k))) return;
+    DASH_URL.forEach(([k, id]) => {
+      const v = p.get(k) || '';
+      // An exhibition the list does not have, or a date that is not real, leaves that filter empty.
+      $(id).value = k === 'exhibitionId' ? (/^\d+$/.test(v) ? v : '') : (window.LiscoTime.isFullDay(v) ? v : '');
+    });
+  }
+
+  // A date being typed with the keyboard: the field reads '0002-12-15', then '0020-12-15' and
+  // '0202-12-15', while the year 2026 goes in. Such a date is not finished: nothing loads, nothing
+  // is said and the field is left alone until the year is.
+  const typingDate = (...ids) => ids.some((id) => {
+    const v = $(id).value;
+    return window.LiscoTime.isDay(v) && v < '1900-01-01';
+  });
+  // Left unfinished (15/12/26 typed, then Tab or a click elsewhere): the box is marked and a message
+  // says what is wrong (by the dates; a toast on Enquiries, as for its other date message) instead of
+  // the old figures silently staying. Fixing the year loads as usual and clears it.
+  const SHORT_YEAR = 'Type the full year (e.g. 2026).';
+  [['dashDateFrom', 'dashDateTo', 'dashRangeError'], ['repDateFrom', 'repDateTo', 'repRangeError'], ['enqFilterFrom', 'enqFilterTo', '']].forEach(([fromId, toId, errorId]) => {
+    [fromId, toId].forEach((id) => $(id).addEventListener('blur', () => {
+      if (!typingDate(id)) return;
+      $(id).setAttribute('aria-invalid', 'true');
+      if (!errorId) { showToast(SHORT_YEAR, true); return; }
+      $(errorId).textContent = SHORT_YEAR;
+      $(errorId).classList.remove('hidden');
+    }));
+  });
+
+  // Writes filters into the address of the page on screen (replacing it), keeping anything else in it.
+  function filtersToUrl(pairs) {
+    const p = new URLSearchParams(window.location.search);
+    pairs.forEach(([k, v]) => { if (v) p.set(k, v); else p.delete(k); });
+    const q = p.toString();
+    const url = `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`;
+    if (url !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, '', url);
+  }
+  function dashToUrl() {
+    if (onDashboardPage()) filtersToUrl(DASH_URL.map(([k, id]) => [k, $(id).value]));
+  }
+
+  // A From date after the To date: a message by the dates, and the figures (still those of the dates
+  // before, if any were loaded) greyed out and out of reach until it is fixed. True while the dates
+  // are the wrong way round.
+  function datesReversed(fromId, toId, errorId, figures, loaded) {
+    const from = $(fromId).value;
+    const to = $(toId).value;
+    const bad = Boolean(from && to && from > to);
+    [fromId, toId].forEach((id) => $(id).setAttribute('aria-invalid', bad ? 'true' : 'false'));
+    // Opened reversed (a refresh, a shared link): nothing was ever loaded, so there is nothing "before".
+    if (bad) $(errorId).textContent = `The From date is after the To date. ${loaded ? 'The figures below are still for the dates you had before.' : 'Fix the dates to see the figures.'}`;
+    $(errorId).classList.toggle('hidden', !bad);
+    figures.forEach((el) => {
+      el.inert = bad;
+      el.style.opacity = bad ? '0.4' : '';
+    });
+    return bad;
+  }
+  function dashReversed() {
+    return datesReversed('dashDateFrom', 'dashDateTo', 'dashRangeError', document.querySelectorAll('#view-dashboard [data-dash-figures]'), dash.loaded);
+  }
+
+  // fromUrl: the page is being entered, so the address says which filters to show first.
+  async function loadDashboard({ fromUrl = false } = {}) {
+    if (fromUrl) dashFromUrl();
+    if (typingDate('dashDateFrom', 'dashDateTo')) return;
+    dashToUrl();
+    const seq = ++dash.seq;
+    if (dashReversed()) return;
     const params = new URLSearchParams();
     if ($('dashExhibitionFilter').value) params.set('exhibitionId', $('dashExhibitionFilter').value);
     if ($('dashDateFrom').value) params.set('dateFrom', $('dashDateFrom').value);
@@ -1452,29 +2008,55 @@
     const qs = params.toString();
 
     const data = await api(`/api/reports/dashboard${qs ? '?' + qs : ''}`);
-    $('kpiTotalEnquiries').textContent = data.kpis.totalEnquiries;
-    $('kpiTodayEnquiries').textContent = data.kpis.todayEnquiries;
-    $('kpiOpenConversations').textContent = data.kpis.openConversations || 0;
-    $('kpiAwaitingReply').textContent = data.kpis.awaitingReply || 0;
-    $('kpiWelcomeFailed').textContent = data.kpis.welcomeFailed || 0;
+    if (seq !== dash.seq) return; // newer filters are already on their way
+    const k = data.kpis;
+    dash.today = data.today || window.LiscoTime.today(); // the India day the Today tile counts
+    // "Today" is today in India (for the chosen exhibition) whatever the From and To dates: the
+    // server counts it so, and the tile opens exactly that list.
+    const todayCount = k.todayEnquiries;
+    dash.loaded = true;
+    $('kpiTotalEnquiries').textContent = k.totalEnquiries;
+    $('kpiTodayEnquiries').textContent = todayCount;
+    // Open conversations of the visitors the filters pick, per channel.
+    const open = k.openConversationsByChannel || { whatsapp: 0, email: 0, total: Number(k.openConversations || 0) };
+    dash.open = open;
+    $('kpiOpenConversations').textContent = open.total;
+    $('kpiOpenWa').textContent = open.whatsapp;
+    $('kpiOpenEmail').textContent = open.email;
+    $('kpiAwaitingReply').textContent = k.awaitingReply || 0;
+    const waiting = k.awaitingReplyByChannel;
+    $('kpiAwaitingReply').parentElement.title = waiting ? `Waiting for a reply: ${waiting.whatsapp} on WhatsApp, ${waiting.email} by email` : '';
+    $('kpiWelcomeFailed').textContent = k.welcomeFailed || 0;
     // Highlighted only when something actually failed; a red zero reads as an alarm.
-    $('kpiCardWelcomeFailed').classList.toggle('has-value', Number(data.kpis.welcomeFailed || 0) > 0);
+    $('kpiCardWelcomeFailed').classList.toggle('has-value', Number(k.welcomeFailed || 0) > 0);
 
     renderCaptureDonut($('dashCaptureChart'), data.scanBreakdown || {});
-    renderDailyColumns($('dashDailyChart'), data.dailyStats || []);
+    renderDailyColumns($('dashDailyChart'), data.last14Days || []);
 
+    // Latest visitors: a row opens that enquiry (click, or Enter on the row).
     const tbody = $('dashRecentTableBody');
+    // On a phone the time shows as two short lines ('25 Dec' over '4:25 pm'; the year only when it
+    // is not this year), so the pinned Date column leaves room for the company.
+    const shortWhen = (v) => {
+      const s = window.LiscoTime.shortDateTime(v);
+      const cut = s.lastIndexOf(', ');
+      return cut < 0 ? escapeHtml(s) : `<span>${escapeHtml(s.slice(0, cut))}</span><span>${escapeHtml(s.slice(cut + 2))}</span>`;
+    };
     tbody.innerHTML = (data.recentEnquiries || [])
       .map((e) => `
-        <tr>
+        <tr class="row-open" data-row-id="${Number(e.id)}" tabindex="0" aria-label="Open enquiry ${escapeHtml(e.enquiry_code)} for ${escapeHtml(e.company_name)}">
           <td class="tabular"><span class="badge badge-code">${escapeHtml(e.enquiry_code)}</span></td>
           <td><strong class="clamp-2" style="color:var(--text-primary);" title="${escapeHtml(e.company_name)}">${escapeHtml(e.company_name)}</strong><div class="clamp-2" style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}</div></td>
           <td>${escapeHtml(e.exhibition_name)}</td>
           <td>${escapeHtml(e.salesperson_name)}</td>
-          <td class="tabular" style="font-size:12px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</td>
+          <td class="tabular dash-when" style="font-size:12px; color:var(--text-muted);" data-sort-value="${escapeHtml(e.created_at || '')}" title="${escapeHtml(window.LiscoTime.dateTime(e.created_at))}"><span class="when-long">${escapeHtml(window.LiscoTime.dateTime(e.created_at))}</span><span class="when-short">${shortWhen(e.created_at)}</span></td>
         </tr>
       `)
       .join('') || '<tr><td colspan="5" class="empty-state">No enquiries captured for the selected filters.</td></tr>';
+    wireRowClicks(tbody, (id) => openEnquiryDrawer(id).catch((err) => {
+      window.LiscoPanels.closed('enquiry');
+      showToast(err.message, true);
+    }));
   }
 
 
@@ -1534,19 +2116,17 @@
     if (onPick) box.querySelectorAll('[data-pick]').forEach((el) => el.addEventListener('click', () => onPick(el.dataset.pick)));
   }
 
-  function renderDailyColumns(box, daily) {
-    const byDay = new Map(daily.map((d) => [String(d.day), Number(d.enquiry_count || 0)]));
-    // Ends on the "To" date when one is set, otherwise today; zero days are shown so gaps are visible.
-    const endStr = $('dashDateTo').value || new Date().toISOString().slice(0, 10);
-    const end = new Date(`${endStr}T00:00:00Z`);
-    const days = [];
-    for (let i = 13; i >= 0; i -= 1) {
-      const d = new Date(end.getTime() - i * 86400000).toISOString().slice(0, 10);
-      days.push({ day: d, value: byDay.get(d) || 0 });
-    }
+  // A column chart's label sits centred under its bar and may run wider than the bar (on a phone),
+  // without widening that column or running past the card's edge.
+  const COL_LABEL_STYLE = 'display:flex;justify-content:center;min-width:0';
+
+  // The server's 14 India days, ending on the "To" date when one is set, otherwise today; days with
+  // no enquiries are included so gaps are visible.
+  function renderDailyColumns(box, last14) {
+    const days = last14.map((d) => ({ day: String(d.day), value: Number(d.enquiry_count || 0) }));
     const max = Math.max(1, ...days.map((d) => d.value));
     const total = days.reduce((n, d) => n + d.value, 0);
-    const fmt = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    const fmt = (d) => window.LiscoTime.day(d, { year: undefined });
     box.innerHTML = `
       <div class="cols-summary"><strong class="tabular">${total}</strong> enquiries in these 14 days</div>
       <div class="cols" role="img" aria-label="Enquiries per day for the last 14 days">
@@ -1556,20 +2136,21 @@
               <span class="col-val tabular">${d.value || ''}</span>
               <span class="col-bar" style="height:${d.value ? Math.max(3, (d.value / max) * 85) : 0}%"></span>
             </span>
-            <span class="col-day">${i % 2 === 1 ? fmt(d.day) : '&nbsp;'}</span>
+            <span class="col-day" style="${COL_LABEL_STYLE}">${i % 2 === 1 ? fmt(d.day) : '&nbsp;'}</span>
           </button>`).join('')}
       </div>`;
     box.querySelectorAll('[data-day]').forEach((el) => el.addEventListener('click', () => drillToEnquiries({ dateFrom: el.dataset.day, dateTo: el.dataset.day })));
   }
 
+  // A filter change goes into the address (loadDashboard writes it), then the figures load for it.
   ['dashExhibitionFilter', 'dashDateFrom', 'dashDateTo'].forEach((id) => {
-    $(id).addEventListener('change', loadDashboard);
+    $(id).addEventListener('change', () => { loadDashboard().catch((err) => showToast(err.message, true)); });
   });
   $('dashResetFilterBtn').addEventListener('click', () => {
     $('dashExhibitionFilter').value = '';
     $('dashDateFrom').value = '';
     $('dashDateTo').value = '';
-    loadDashboard();
+    loadDashboard().catch((err) => showToast(err.message, true));
   });
 
   // Opens Enquiries with the given filters. Exhibition and dates not given come from the dashboard's
@@ -1591,10 +2172,32 @@
 
   $('kpiCardTotal').addEventListener('click', () => drillToEnquiries());
   $('kpiCardToday').addEventListener('click', () => {
-    const t = new Date().toISOString().slice(0, 10);
+    const t = dash.today || window.LiscoTime.today(); // the India day the tile counted
     drillToEnquiries({ dateFrom: t, dateTo: t });
   });
-  $('kpiCardConversations').addEventListener('click', () => switchView('inbox', 'whatsapp'));
+
+  // Open conversations: WhatsApp and Email each open their page; a click elsewhere on the tile opens
+  // the one with open chats. The list opens on the open chats of the dashboard's exhibition, also
+  // when the inbox already shows that channel (left on Resolved, or with other filters):
+  // LiscoInbox.showList sets that list (and saves it where the list keeps its settings). An inbox
+  // without it reads each channel's settings from this tab's sessionStorage, written here instead.
+  function openConversationsList(channel) {
+    const exhibition = $('dashExhibitionFilter').value || '';
+    if (window.LiscoInbox && typeof window.LiscoInbox.showList === 'function') {
+      window.LiscoInbox.showList({ channel, status: 'open', tab: 'all', exhibition });
+    } else if (!inboxUi.mounted || state.inboxChannel !== channel) {
+      const list = { tab: 'all', status: 'open', q: '', label: '', exhibition, unreadOnly: false, assignee: '' };
+      try {
+        window.sessionStorage.setItem(`lisco.inbox.list.${state.user ? state.user.id : 'anon'}.admin.${channel}`, JSON.stringify(list));
+      } catch { /* storage off: the list opens as it was */ }
+    }
+    switchView('inbox', channel);
+  }
+  $('kpiCardConversations').addEventListener('click', (e) => {
+    const pick = e.target.closest('[data-conv-channel]');
+    const open = dash.open;
+    openConversationsList(pick ? pick.dataset.convChannel : (open.whatsapp > 0 || !open.email ? 'whatsapp' : 'email'));
+  });
   $('kpiCardWelcomeFailed').addEventListener('click', () => drillToEnquiries({ welcomeStatus: 'failed' }));
 
   // Long lists show the first BAR_LIMIT rows with a button for the rest, so one card cannot fill the page.
@@ -1663,35 +2266,170 @@
   }
 
   // 2. ENQUIRIES
+  // Each filter: its name in the address, its control, its name in the API. Every filter applies as
+  // soon as it changes (the search as you type, or at once with Enter).
+  const ENQ_FILTERS = [
+    ['q', 'enqFilterSearch', 'search'],
+    ['salespersonId', 'enqFilterSalesperson', 'salespersonId'],
+    ['productId', 'enqFilterProduct', 'productId'],
+    ['exhibitionId', 'enqFilterExhibition', 'exhibitionId'],
+    ['welcome', 'enqFilterWelcome', 'welcomeStatus'],
+    ['status', 'enqFilterStatus', 'status'],
+    ['scan', 'enqFilterScan', 'scanMethod'],
+    ['from', 'enqFilterFrom', 'dateFrom'],
+    ['to', 'enqFilterTo', 'dateTo'],
+  ];
+  const ENQ_SORT_DEFAULT = { by: 'created_at', dir: 'DESC' };
+  const ENQ_LIMIT_DEFAULT = 15;
+  const enqFilterValue = (id) => (id === 'enqFilterSearch' ? $(id).value.trim() : $(id).value);
+
+  // The list as the API takes it. The exports get the same filters and the order on screen.
   function getEnquiryQueryString(includePaging = true) {
     const params = new URLSearchParams();
-    if ($('enqFilterSearch').value.trim()) params.set('search', $('enqFilterSearch').value.trim());
-    if ($('enqFilterSalesperson').value) params.set('salespersonId', $('enqFilterSalesperson').value);
-    if ($('enqFilterProduct').value) params.set('productId', $('enqFilterProduct').value);
-    if ($('enqFilterExhibition').value) params.set('exhibitionId', $('enqFilterExhibition').value);
-    if ($('enqFilterWelcome').value) params.set('welcomeStatus', $('enqFilterWelcome').value);
-    if ($('enqFilterScan').value) params.set('scanMethod', $('enqFilterScan').value);
-    if ($('enqFilterStatus').value) params.set('status', $('enqFilterStatus').value);
-    else if (state.enqQuickChip === 'new' || state.enqQuickChip === 'qualified') {
-      params.set('status', state.enqQuickChip);
-    }
-    if ($('enqFilterFrom').value) params.set('dateFrom', $('enqFilterFrom').value);
-    if ($('enqFilterTo').value) params.set('dateTo', $('enqFilterTo').value);
+    ENQ_FILTERS.forEach(([, id, apiName]) => {
+      const v = enqFilterValue(id);
+      if (v) params.set(apiName, v);
+    });
     if (includePaging) {
       params.set('page', String(state.enqPage));
       params.set('limit', String(state.enqLimit));
-      params.set('sortBy', state.enqSortBy);
-      params.set('sortDir', state.enqSortDir);
     }
+    params.set('sortBy', state.enqSortBy);
+    params.set('sortDir', state.enqSortDir);
     return params.toString();
   }
 
+  // --- The list in the address ---
+  // Filters, search, sort and page are kept in the address (?status=new&q=acme&sort=company_name-desc
+  // &page=2; only what differs from the default), written with replaceState as the list changes, so
+  // a refresh, Back / Forward and a shared link show the same list. An open enquiry (?enquiry=) and
+  // the rest of the address are left alone. The address wins on a refresh, a link and Back / Forward;
+  // the filters on screen win when they were just changed (by the person, a dashboard tile or a
+  // report row). The sidebar's Enquiries and the Dashboard's "All enquiries" show the whole list.
+  const ENQ_URL_KEYS = [...ENQ_FILTERS.map(([key]) => key), 'sort', 'page', 'limit'];
+  const ENQ_URL_MARK = 'lxEnquiryList'; // on history entries this list has written
+  let enqUrlShown = ''; // the list's part of the address when the list was last loaded
+  let enqShowAll = false;
+
+  function enqListParams() {
+    const p = new URLSearchParams();
+    ENQ_FILTERS.forEach(([key, id]) => {
+      const v = enqFilterValue(id);
+      if (v) p.set(key, v);
+    });
+    if (state.enqSortBy !== ENQ_SORT_DEFAULT.by || state.enqSortDir !== ENQ_SORT_DEFAULT.dir) {
+      p.set('sort', `${state.enqSortBy}${state.enqSortDir === 'DESC' ? '-desc' : ''}`);
+    }
+    if (state.enqPage > 1) p.set('page', String(state.enqPage));
+    if (state.enqLimit !== ENQ_LIMIT_DEFAULT) p.set('limit', String(state.enqLimit));
+    return p;
+  }
+  const enqUrlText = (p) => ENQ_URL_KEYS.filter((k) => p.get(k)).map((k) => `${k}=${p.get(k)}`).join('&');
+
+  function enqListFromUrl(p) {
+    ENQ_FILTERS.forEach(([key, id]) => {
+      const el = $(id);
+      let v = (p.get(key) || '').trim();
+      if (el.type === 'date' && v && !window.LiscoTime.isFullDay(v)) v = '';
+      el.value = v;
+      if (el.value !== v) el.value = ''; // not one of the choices
+    });
+    const m = /^([a-z_]+?)(-desc)?$/.exec(p.get('sort') || '');
+    const known = m && (m[1] === ENQ_SORT_DEFAULT.by || document.querySelector(`#enquiriesTable .sort-btn[data-sort="${m[1]}"]`));
+    state.enqSortBy = known ? m[1] : ENQ_SORT_DEFAULT.by;
+    state.enqSortDir = known ? (m[2] ? 'DESC' : 'ASC') : ENQ_SORT_DEFAULT.dir;
+    state.enqPage = Math.max(1, Number.parseInt(p.get('page') || '1', 10) || 1);
+    const size = $('enqPageSizeSelect');
+    size.value = p.get('limit') || String(ENQ_LIMIT_DEFAULT);
+    if (!size.value) size.value = String(ENQ_LIMIT_DEFAULT);
+    state.enqLimit = Number(size.value) || ENQ_LIMIT_DEFAULT;
+  }
+
+  function resetEnquiryFilters() {
+    ENQ_FILTERS.forEach(([, id]) => { $(id).value = ''; });
+    state.enqPage = 1;
+  }
+
+  // Which wins before a load: the address or what is on screen.
+  function enqListFollowsUrl() {
+    const showAll = enqShowAll;
+    enqShowAll = false;
+    if (state.currentView !== 'enquiries' || parseRoute(window.location).view !== 'enquiries') return;
+    const inUrl = new URLSearchParams(window.location.search);
+    const text = enqUrlText(inUrl);
+    const st = window.history.state;
+    const written = Boolean(st && st[ENQ_URL_MARK]);
+    if (showAll) resetEnquiryFilters();
+    // A bare /admin/enquiries that this list never wrote is a new step to the page (a dashboard tile
+    // or report row has just set the filters): what is on screen stands.
+    else if (text !== enqUrlShown && (text || written)) enqListFromUrl(inUrl);
+  }
+
+  function enqListToUrl() {
+    if (state.currentView !== 'enquiries' || parseRoute(window.location).view !== 'enquiries') return;
+    const mine = enqListParams();
+    const rest = new URLSearchParams(window.location.search);
+    ENQ_URL_KEYS.forEach((k) => rest.delete(k));
+    rest.forEach((v, k) => mine.append(k, v));
+    const qs = mine.toString().replace(/%2C/gi, ',');
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    const st = window.history.state;
+    if (url !== window.location.pathname + window.location.search + window.location.hash || !(st && st[ENQ_URL_MARK])) {
+      window.history.replaceState({ ...(st && typeof st === 'object' ? st : {}), [ENQ_URL_MARK]: true }, '', url);
+    }
+    enqUrlShown = enqUrlText(enqListParams());
+  }
+
+  // The sidebar's Enquiries (a click the unsaved-changes guard let through) and the Dashboard's
+  // "All enquiries" (window.adminNav) open the whole list.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('.side-link[data-view="enquiries"]')) enqShowAll = true;
+  }, true);
+  const adminNavTo = window.adminNav;
+  window.adminNav = (view, ...rest) => {
+    if (view === 'enquiries') enqShowAll = true;
+    return adminNavTo(view, ...rest);
+  };
+
+  // Quick chips: presets for the Status and date filters (the other filters stay). The chip lit is
+  // the one that describes the list, whoever set the filters.
+  function enquiryChipNow() {
+    const status = $('enqFilterStatus').value;
+    const from = $('enqFilterFrom').value;
+    const to = $('enqFilterTo').value;
+    if (!from && !to) return status === '' ? 'all' : status;
+    return !status && from === to && from === window.LiscoTime.today() ? 'today' : '';
+  }
+  function syncEnquiryChips() {
+    const on = enquiryChipNow();
+    document.querySelectorAll('#enqQuickChips .filter-chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.chip === on);
+      c.setAttribute('aria-pressed', String(c.dataset.chip === on));
+    });
+  }
+
+  const LEAD_STATUSES = [['new', 'New'], ['contacted', 'Contacted'], ['qualified', 'Qualified'], ['closed', 'Closed']];
+  const leadStatusLabel = (s) => (LEAD_STATUSES.find(([v]) => v === s) || LEAD_STATUSES[0])[1];
+
+  let enqLoadSeq = 0;
   async function loadEnquiries() {
+    enqListFollowsUrl();
+    syncEnquiryChips();
+    // A date whose year is still being typed ('0202-12-15'): nothing loads until it is finished.
+    if (typingDate('enqFilterFrom', 'enqFilterTo')) return;
     if (rangeIsInverted('enqFilterFrom', 'enqFilterTo')) return;
+    enqListToUrl();
+    const seq = ++enqLoadSeq;
     const qs = getEnquiryQueryString(true);
-    const data = await api(`/api/enquiries${qs ? '?' + qs : ''}`);
+    const data = await api(`/api/enquiries?${qs}`);
+    if (seq !== enqLoadSeq) return; // a newer load is on its way
+    const pg = data.pagination || { total: (data.enquiries || []).length, page: 1, limit: state.enqLimit, totalPages: 1 };
+    // A page that no longer exists (an old link, fewer visitors now): the last one.
+    if (pg.page > pg.totalPages && state.enqPage > 1) {
+      state.enqPage = pg.totalPages;
+      return loadEnquiries();
+    }
     state.enquiries = data.enquiries || [];
-    const pg = data.pagination || { total: state.enquiries.length, page: 1, limit: state.enqLimit, totalPages: 1 };
     state.enqTotalPages = pg.totalPages;
 
     $('enqResultCountBadge').textContent = `${pg.total} ${pg.total === 1 ? 'result' : 'results'}`;
@@ -1700,29 +2438,35 @@
     $('enqNextPageBtn').disabled = pg.page >= pg.totalPages;
 
     const tbody = $('enquiriesTableBody');
+    // The row (or its View button) that an open drawer gives the focus back to is drawn again below.
+    const back = state.lastFocusedEl;
+    const backTo = back && tbody.contains(back) ? (back.matches('tr[data-row-id]') ? `tr[data-row-id="${back.dataset.rowId}"]` : (back.matches('.view-enq-btn') ? `.view-enq-btn[data-id="${back.dataset.id}"]` : '')) : '';
     tbody.innerHTML = state.enquiries
       .map((e) => {
         const prods = cellListHtml(e.products, (p) => `<span class="cell-chip" title="${escapeHtml(p.product_name)} × ${Number(p.quantity)}"><span class="cell-chip-name">${escapeHtml(p.product_name)}</span><b>${Number(p.quantity)}</b></span>`, 1);
         return `
           <tr class="row-open" data-row-id="${e.id}" tabindex="0" aria-label="Open enquiry ${escapeHtml(e.enquiry_code)} for ${escapeHtml(e.company_name)}">
-            <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((e.created_at || '').slice(0, 16))}</div></td>
+            <td class="tabular"><strong style="color:var(--text-primary);">${escapeHtml(e.enquiry_code)}</strong><div style="font-size:11.5px; color:var(--text-muted); white-space:normal;">${escapeHtml(window.LiscoTime.dateTime(e.created_at))}</div></td>
             <td><strong class="clamp-2" style="color:var(--text-primary);" title="${escapeHtml(e.company_name)}">${escapeHtml(e.company_name)}</strong><div class="clamp-2" style="font-size:12px; color:var(--text-muted);">${escapeHtml(e.contact_name)}${e.designation ? ` / ${escapeHtml(e.designation)}` : ''}</div></td>
             <td class="tabular" style="font-size:12px;">${escapeHtml(e.mobile)}<div style="color:var(--text-muted);">${escapeHtml(e.email || '')}</div></td>
             <td style="font-size:12px;">${prods ? `<span class="cell-count" title="This column sorts by number of product lines">${e.products.length} line${e.products.length === 1 ? '' : 's'}</span>${prods}` : '<span class="cell-empty">None</span>'}</td>
             <td>${escapeHtml(e.salesperson_name)}</td>
             <td style="font-size:12px;"><span class="clamp-2">${escapeHtml(e.exhibition_name)}</span></td>
             <td>${welcomeCellHtml(e.welcome)}</td>
-            <td><span class="badge ${leadStatusBadgeClass(e.status)}">${escapeHtml((e.status || 'new').toUpperCase())}</span></td>
+            <td><span class="badge ${leadStatusBadgeClass(e.status)}">${escapeHtml(leadStatusLabel(e.status || 'new'))}</span></td>
             <td><button type="button" class="btn btn-secondary btn-sm view-enq-btn" data-id="${e.id}" aria-label="View enquiry ${escapeHtml(e.enquiry_code)}">View</button></td>
           </tr>
         `;
       })
       .join('') || '<tr><td colspan="9" class="empty-state">No enquiries match your active filters.</td></tr>';
 
-    document.querySelectorAll('.view-enq-btn').forEach((btn) => {
+    tbody.querySelectorAll('.view-enq-btn').forEach((btn) => {
       btn.addEventListener('click', () => openEnquiryDrawer(Number(btn.dataset.id)));
     });
     wireRowClicks(tbody, openEnquiryDrawer);
+    if (backTo && tbody.querySelector(backTo)) state.lastFocusedEl = tbody.querySelector(backTo);
+    // The headers say the order only once the rows are in it (not while they load, nor after a
+    // load that failed or was not made).
     syncEnquirySortIndicators();
   }
 
@@ -1732,10 +2476,17 @@
     clearTimeout(enqSearchTimer);
     enqSearchTimer = setTimeout(loadEnquiries, 220);
   });
+  // Enter searches at once.
+  $('enqFilterSearch').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    clearTimeout(enqSearchTimer);
+    state.enqPage = 1;
+    loadEnquiries();
+  });
   ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterScan', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
     $(id).addEventListener('change', () => {
       state.enqPage = 1;
-      syncEnquirySortIndicators();
       loadEnquiries();
     });
   });
@@ -1783,51 +2534,47 @@
     }
   });
 
+  // A chip sets the Status and date filters (today is the India day).
   document.querySelectorAll('#enqQuickChips .filter-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
-      document.querySelectorAll('#enqQuickChips .filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
-      state.enqQuickChip = chip.dataset.chip;
+      const today = window.LiscoTime.today();
+      const preset = { all: ['', '', ''], today: ['', today, today], new: ['new', '', ''], qualified: ['qualified', '', ''] }[chip.dataset.chip];
+      if (!preset) return;
+      [$('enqFilterStatus').value, $('enqFilterFrom').value, $('enqFilterTo').value] = preset;
       state.enqPage = 1;
-      const todayStr = new Date().toISOString().slice(0, 10);
-      if (state.enqQuickChip === 'today') {
-        $('enqFilterFrom').value = todayStr;
-        $('enqFilterTo').value = todayStr;
-      } else {
-        if ($('enqFilterFrom').value === todayStr && $('enqFilterTo').value === todayStr) {
-          $('enqFilterFrom').value = '';
-          $('enqFilterTo').value = '';
-        }
-      }
       loadEnquiries();
     });
   });
 
-  $('applyEnqFiltersBtn').addEventListener('click', () => {
-    state.enqPage = 1;
-    loadEnquiries();
-  });
   $('resetEnqFiltersBtn').addEventListener('click', () => {
-    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterScan', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
-      $(id).value = '';
-    });
-    state.enqQuickChip = 'all';
-    state.enqPage = 1;
-    document.querySelectorAll('#enqQuickChips .filter-chip').forEach((c) => c.classList.toggle('active', c.dataset.chip === 'all'));
+    resetEnquiryFilters();
     loadEnquiries();
   });
 
+  // The files hold the list as filtered and sorted on screen, all pages; named with the India date.
   $('exportEnquiriesExcelBtn').addEventListener('click', () => {
-    const qs = getEnquiryQueryString(false);
-    downloadFile(`/api/enquiries/export/excel${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    downloadFile(`/api/enquiries/export/excel?${getEnquiryQueryString(false)}`, `exhibition-enquiries-${window.LiscoTime.fileDay()}.xlsx`);
   });
 
   $('exportEnquiriesCsvBtn').addEventListener('click', () => {
-    const qs = getEnquiryQueryString(false);
-    downloadFile(`/api/enquiries/export/csv${qs ? '?' + qs : ''}`, `exhibition-enquiries-${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadFile(`/api/enquiries/export/csv?${getEnquiryQueryString(false)}`, `exhibition-enquiries-${window.LiscoTime.fileDay()}.csv`);
   });
 
 
   // ---- Product lines on an enquiry: add, remove, change quantity ----
+  const QTY_MAX = 100000;
+  // What is wrong with a quantity as typed ('' when it is fine): a whole number from 1 to 100,000.
+  function quantityProblem(raw, badInput) {
+    const text = String(raw ?? '').trim();
+    if (badInput) return 'Use a whole number from 1 to 100,000 for the quantity.';
+    if (!text) return 'Enter a quantity from 1 to 100,000.';
+    const n = Number(text);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) return 'Use a whole number from 1 to 100,000 for the quantity.';
+    if (n < 1) return 'The quantity must be at least 1.';
+    if (n > QTY_MAX) return 'The quantity can be 100,000 at most.';
+    return '';
+  }
+
   function productLineEditorHtml(lines) {
     const chosen = new Set(lines.map((l) => Number(l.product_id)));
     const options = state.products
@@ -1844,19 +2591,21 @@
                 <div class="prod-line-name">${escapeHtml(l.product_name)}</div>
                 <div class="prod-line-meta">${escapeHtml(l.sku || '')} &middot; &#8377;${Number(l.unit_price || 0).toLocaleString()} / ${escapeHtml(l.unit_label || 'Unit')}</div>
                 <input type="text" class="form-control prod-line-notes" data-idx="${i}" value="${escapeHtml(l.requirement_notes || '')}" placeholder="Requirement note (optional)" aria-label="Requirement note for ${escapeHtml(l.product_name)}" />
+                <div class="field-error prod-line-error" id="prodQtyError${i}"${l.qtyProblem ? '' : ' hidden'}>${escapeHtml(l.qtyProblem || '')}</div>
               </div>
               <div class="prod-line-side">
                 <label class="prod-line-qty-label" for="prodQty${i}">Qty</label>
-                <input type="number" id="prodQty${i}" class="form-control prod-line-qty" data-idx="${i}" min="1" max="100000" step="1" value="${Number(l.quantity)}" />
+                <input type="number" id="prodQty${i}" class="form-control prod-line-qty${l.qtyProblem ? ' is-invalid' : ''}" data-idx="${i}" min="1" max="${QTY_MAX}" step="1" inputmode="numeric" value="${escapeHtml(l.qtyText)}" aria-invalid="${l.qtyProblem ? 'true' : 'false'}" aria-describedby="prodQtyError${i}" />
                 <button type="button" class="btn btn-outline btn-sm prod-line-remove" data-idx="${i}">Remove</button>
               </div>
             </div>`).join('') : '<div class="cell-empty">No products on this enquiry yet. Add one below.</div>'}
         </div>
         <div class="prod-add-row" data-save-ignore>
           <select id="prodAddSelect" class="form-control" aria-label="Product to add">${options || '<option value="">No more products in the catalog</option>'}</select>
-          <input type="number" id="prodAddQty" class="form-control" min="1" max="100000" step="1" value="1" aria-label="Quantity to add" />
+          <input type="number" id="prodAddQty" class="form-control" min="1" max="${QTY_MAX}" step="1" inputmode="numeric" value="1" aria-label="Quantity to add" aria-describedby="prodAddError" />
           <button type="button" class="btn btn-secondary btn-sm" id="prodAddBtn">Add</button>
         </div>
+        <div class="field-error" id="prodAddError" role="alert" hidden></div>
         <div class="prod-total" id="prodLinesTotal"></div>
         <div style="display:flex; gap:8px; margin-top:10px;">
           <button type="submit" class="btn btn-primary btn-sm" id="saveProdLinesBtn">Save products</button>
@@ -1871,7 +2620,10 @@
     return `${lines.length} product${lines.length === 1 ? '' : 's'} &middot; ${qty} units &middot; &#8377;${value.toLocaleString()} catalog value`;
   }
 
-  function openProductLineEditor(en) {
+  // The products of enquiry `en` as a form in the drawer. A quantity that is not a whole number from
+  // 1 to 100,000 shows a message by its line and stops Save; nothing else is kept in its place.
+  // opts.onCancel() draws the products again as they were; opts.onSaved() after a save.
+  function openProductLineEditor(en, opts = {}) {
     const section = $('drawerProductsSection');
     if (!section) return;
     const lines = (en.products || []).map((p) => ({
@@ -1881,11 +2633,23 @@
       unit_price: Number(p.unit_price || 0),
       unit_label: p.unit_label,
       quantity: Number(p.quantity),
+      qtyText: String(Number(p.quantity)),
+      qtyProblem: '',
       requirement_notes: p.requirement_notes || '',
     }));
     // The form is drawn again after every add / remove, so it says itself whether the lines differ.
-    const linesKey = () => JSON.stringify(lines.map((l) => [l.product_id, Number(l.quantity), l.requirement_notes || '']));
+    const linesKey = () => JSON.stringify(lines.map((l) => [l.product_id, l.qtyText.trim(), l.requirement_notes || '']));
     const startKey = linesKey();
+    const showQtyProblem = (i) => {
+      const l = lines[i];
+      const input = $(`prodQty${i}`);
+      const msg = $(`prodQtyError${i}`);
+      if (!l || !input || !msg) return;
+      input.classList.toggle('is-invalid', Boolean(l.qtyProblem));
+      input.setAttribute('aria-invalid', l.qtyProblem ? 'true' : 'false');
+      msg.textContent = l.qtyProblem;
+      msg.hidden = !l.qtyProblem;
+    };
 
     const render = () => {
       section.innerHTML = `
@@ -1897,9 +2661,15 @@
       $('prodLinesList').addEventListener('input', (ev) => {
         const qty = ev.target.closest('.prod-line-qty');
         if (qty) {
-          const line = lines[Number(qty.dataset.idx)];
-          const v = Number(qty.value);
-          if (line && Number.isInteger(v) && v >= 1) line.quantity = v;
+          const i = Number(qty.dataset.idx);
+          const line = lines[i];
+          if (line) {
+            line.qtyText = qty.value;
+            line.qtyProblem = quantityProblem(qty.value, qty.validity && qty.validity.badInput);
+            line.quantity = line.qtyProblem ? 0 : Number(qty.value);
+            showQtyProblem(i);
+            $('prodLinesError').classList.add('hidden');
+          }
           $('prodLinesTotal').innerHTML = productLinesTotalText(lines);
         }
         const notes = ev.target.closest('.prod-line-notes');
@@ -1916,20 +2686,26 @@
         render();
       });
 
+      const addError = (text) => {
+        const box = $('prodAddError');
+        box.textContent = text;
+        box.hidden = !text;
+        $('prodAddQty').setAttribute('aria-invalid', text ? 'true' : 'false');
+      };
+      $('prodAddQty').addEventListener('input', () => addError(''));
       $('prodAddBtn').addEventListener('click', () => {
-        const errBox = $('prodLinesError');
-        errBox.classList.add('hidden');
+        addError('');
         const prodId = Number($('prodAddSelect').value);
-        const qty = Number($('prodAddQty').value);
         const prod = state.products.find((p) => Number(p.id) === prodId);
         if (!prod) {
-          errBox.textContent = 'Pick a product from the list first.';
-          errBox.classList.remove('hidden');
+          addError('Pick a product from the list first.');
           return;
         }
-        if (!Number.isInteger(qty) || qty < 1 || qty > 100000) {
-          errBox.textContent = 'Quantity must be a whole number between 1 and 100000.';
-          errBox.classList.remove('hidden');
+        const qtyBox = $('prodAddQty');
+        const problem = quantityProblem(qtyBox.value, qtyBox.validity && qtyBox.validity.badInput);
+        if (problem) {
+          addError(problem);
+          qtyBox.focus();
           return;
         }
         lines.push({
@@ -1938,13 +2714,15 @@
           sku: prod.sku,
           unit_price: Number(prod.unit_price || 0),
           unit_label: prod.unit_label || 'Unit',
-          quantity: qty,
+          quantity: Number(qtyBox.value),
+          qtyText: String(Number(qtyBox.value)),
+          qtyProblem: '',
           requirement_notes: '',
         });
         render();
       });
 
-      $('cancelProdLinesBtn').addEventListener('click', () => openEnquiryDrawer(en.id));
+      $('cancelProdLinesBtn').addEventListener('click', () => (opts.onCancel ? opts.onCancel() : openEnquiryDrawer(en.id)));
 
       $('prodLinesForm').addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -1955,30 +2733,39 @@
           errBox.classList.remove('hidden');
           return;
         }
-        const bad = lines.find((l) => !Number.isInteger(Number(l.quantity)) || Number(l.quantity) < 1 || Number(l.quantity) > 100000);
-        if (bad) {
-          errBox.textContent = `Check the quantity for ${bad.product_name}.`;
+        // The boxes as they are now (a value the browser could not read counts as wrong).
+        lines.forEach((l, i) => {
+          const input = $(`prodQty${i}`);
+          if (input) l.qtyProblem = quantityProblem(input.value, input.validity && input.validity.badInput);
+          showQtyProblem(i);
+        });
+        const bad = lines.filter((l) => l.qtyProblem);
+        if (bad.length) {
+          errBox.textContent = bad.length === 1 ? `Check the quantity for ${bad[0].product_name}.` : `Check the quantity of ${bad.length} products.`;
           errBox.classList.remove('hidden');
+          const first = $(`prodQty${lines.indexOf(bad[0])}`);
+          if (first) first.focus();
           return;
         }
         const btn = $('saveProdLinesBtn');
         btn.disabled = true;
         btn.textContent = 'Saving...';
         try {
-          await api(`/api/enquiries/${en.id}/products`, {
+          const res = await api(`/api/enquiries/${en.id}/products`, {
             method: 'PUT',
             body: JSON.stringify({
               products: lines.map((l) => ({
                 product_id: l.product_id,
-                quantity: Number(l.quantity),
+                quantity: Number(l.qtyText),
                 requirement_notes: l.requirement_notes || '',
               })),
             }),
           });
-          await openEnquiryDrawer(en.id);
-          await loadEnquiries();
+          if (opts.onSaved) await opts.onSaved(res && res.enquiry);
+          else await openEnquiryDrawer(en.id);
           showToast('Products updated');
         } catch (err) {
+          if (!$('prodLinesForm')) return showToast(err.message, true);
           errBox.textContent = err.message;
           errBox.classList.remove('hidden');
           btn.disabled = false;
@@ -1990,327 +2777,492 @@
     render();
   }
 
+  // ---- The enquiry drawer ----
+  // Every date and time in it is India time. Saving the status, the details, the products or a note
+  // draws only the parts that changed: the tab on screen and anything typed elsewhere stay.
+  const CAPTURE_LABELS = { qr: 'QR scan', ocr: 'Card photo (OCR)', manual: 'Typed by hand' };
+  const NOTE_MAX = 2000;
+  // The edit form: field, what the server calls it, its longest length (as the server allows).
+  const ENQ_EDIT_FIELDS = [
+    ['edCompany', 'company_name', 160], ['edContact', 'contact_name', 120], ['edMobile', 'mobile', 32],
+    ['edWhatsapp', 'whatsapp_number', 32], ['edEmail', 'email', 254], ['edDesig', 'designation', 120],
+    ['edWeb', 'website', 300], ['edAddr', 'address', 400], ['edCity', 'city', 80], ['edState', 'state', 80],
+    ['edPincode', 'pincode', 20],
+  ];
+  // The same phone written two ways (+91 98765 43210 and 9876543210).
+  function samePhoneNumber(a, b) {
+    const x = String(a || '').replace(/\D/g, '');
+    const y = String(b || '').replace(/\D/g, '');
+    return Boolean(x && y) && (x === y || (x.length >= 10 && y.length >= 10 && x.slice(-10) === y.slice(-10)));
+  }
+  let enqDrawerSeq = 0;
+  const drawerShowsEnquiry = (id) => Boolean($('drawerBackdrop').classList.contains('open')
+    && state.drawerPanel && state.drawerPanel.key === 'enquiry' && Number(state.drawerPanel.id) === Number(id));
+
+  function enquiryNotesHtml(e) {
+    const list = e.notes_list || [];
+    if (!list.length) return '<div style="font-size:12.5px; color:var(--text-muted);">No internal notes added.</div>';
+    return list.map((n) => `
+      <div style="padding:8px 10px; border-left:3px solid var(--brand-600); background:var(--bg-canvas); margin-bottom:8px;">
+        <div style="font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere;">${escapeHtml(n.note)}</div>
+        <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escapeHtml(n.user_name || 'Someone')} &bull; ${escapeHtml(window.LiscoTime.dateTime(n.created_at))}</div>
+      </div>`).join('');
+  }
+
+  // Each entry: the server's plain sentence, who did it and when. A quotation or invoice of the
+  // visitor shows its number as a link that opens it.
+  function enquiryHistoryHtml(e) {
+    const list = e.edit_history || [];
+    if (!list.length) return '<div style="font-size:12.5px; color:var(--text-muted);">No edit history recorded.</div>';
+    return list.map((h) => {
+      const words = h.text || String(h.action || '').replace(/[._]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+      let text = escapeHtml(words);
+      if (h.document_id && h.document_number) {
+        const num = escapeHtml(h.document_number);
+        const link = `<button type="button" class="link-btn" data-open-doc="${Number(h.document_id)}">${num}</button>`;
+        text = text.includes(num) ? text.replace(num, () => link) : `${text} (${link})`;
+      }
+      return `
+        <div style="padding:7px 0; border-bottom:1px solid var(--border-subtle); font-size:12.5px;">
+          <div style="color:var(--text-primary); overflow-wrap:anywhere;">${text}</div>
+          <div class="tabular" style="font-size:11px; color:var(--text-muted); margin-top:2px;">${h.actor_name ? `${escapeHtml(h.actor_name)} &middot; ` : ''}${escapeHtml(window.LiscoTime.dateTime(h.created_at))}</div>
+        </div>`;
+    }).join('');
+  }
+
+  function enquiryProductsHtml(e) {
+    const products = e.products || [];
+    const prodHtml = products
+      .map((p) => `<div style="padding:8px 10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:6px; background:var(--bg-canvas);">
+        <div style="display:flex; justify-content:space-between; gap:8px;">
+          <strong style="color:var(--text-primary);">${escapeHtml(p.product_name)}</strong>
+          <span class="badge badge-gray tabular">Qty: ${Number(p.quantity)}</span>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)} &bull; Price when captured: ₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</div>
+        ${p.requirement_notes ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Requirement: ${escapeHtml(p.requirement_notes)}</div>` : ''}
+      </div>`)
+      .join('');
+    return `
+      <div class="section-head">
+        <span>Selected Products (${products.length})</span>
+        <div style="display:flex; gap:6px;">
+          ${products.length > 6 ? `<button type="button" class="btn btn-outline btn-sm" id="toggleProductsBtn" aria-expanded="false" aria-controls="drawerProducts">Show all ${products.length}</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="editProductsBtn">Edit products</button>
+        </div>
+      </div>
+      <div id="drawerProducts" class="product-list${products.length > 6 ? ' is-collapsed' : ''}">${prodHtml || '<div class="cell-empty">No products recorded.</div>'}</div>
+      <div class="prod-total" id="drawerProductsTotal">${Number(e.products_total_quantity || 0)} units &middot; &#8377;${Number(e.products_total_value || 0).toLocaleString()} catalog value</div>`;
+  }
+
   async function openEnquiryDrawer(id) {
+    id = Number(id);
+    const seq = ++enqDrawerSeq;
     window.LiscoPanels.opening('enquiry', id);
     const data = await api(`/api/enquiries/${id}`);
-    const e = data.enquiry;
+    // Opened again, or another enquiry opened, while this one loaded: the later one wins. (Back or
+    // another page while it loaded: LiscoPanels.opened() closes it again.)
+    if (seq !== enqDrawerSeq) return;
+    const cur = { e: data.enquiry }; // what the drawer shows, as of the last save
+    const e = cur.e;
 
     const dupBanner = (e.duplicates && e.duplicates.length)
       ? `<div class="badge badge-amber" style="display:block; padding:8px 12px; margin-bottom:12px; text-transform:none;">
           Possible duplicate visitor at this exhibition: ${e.duplicates.map((d) => escapeHtml(d.enquiry_code)).join(', ')}
         </div>`
       : '';
-
-    const prodHtml = (e.products || [])
-      .map((p) => `<div style="padding:8px 10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:6px; background:var(--bg-canvas);">
-        <div style="display:flex; justify-content:space-between; gap:8px;">
-          <strong style="color:var(--text-primary);">${escapeHtml(p.product_name)}</strong>
-          <span class="badge badge-gray tabular">Qty: ${Number(p.quantity)}</span>
-        </div>
-        <div style="font-size:11.5px; color:var(--text-muted);">SKU: ${escapeHtml(p.sku)} &bull; Snapshot Price: ₹${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</div>
-        ${p.requirement_notes ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Requirement: ${escapeHtml(p.requirement_notes)}</div>` : ''}
-      </div>`)
-      .join('');
-
-    const fuHtml = (e.followups || []).length
-      ? e.followups.map((f) => `
-        <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); margin-bottom:8px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <span class="badge badge-blue">${escapeHtml(f.followup_type.toUpperCase())}</span>
-            <span class="badge ${f.status === 'completed' ? 'badge-green' : 'badge-amber'}">${escapeHtml(f.status.toUpperCase())}</span>
-          </div>
-          <div style="font-size:13px; margin-top:6px;">${escapeHtml(f.notes || f.outcome || 'Scheduled follow-up')}</div>
-          <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">By ${escapeHtml(f.user_name || 'User')} &bull; ${escapeHtml(f.created_at)}</div>
-        </div>
-      `).join('')
-      : '<div style="font-size:12.5px; color:var(--text-muted);">No follow-ups logged yet.</div>';
-
-    const notesHtml = (e.notes_list || []).length
-      ? e.notes_list.map((n) => `
-        <div style="padding:8px 10px; border-left:3px solid var(--brand-600); background:var(--bg-canvas); margin-bottom:8px;">
-          <div style="font-size:13px;">${escapeHtml(n.note)}</div>
-          <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escapeHtml(n.user_name || 'User')} &bull; ${escapeHtml(n.created_at)}</div>
-        </div>
-      `).join('')
-      : '<div style="font-size:12.5px; color:var(--text-muted);">No internal notes added.</div>';
-
-    const histHtml = (e.edit_history || []).length
-      ? e.edit_history.map((h) => `
-        <div style="padding:7px 0; border-bottom:1px solid var(--border-subtle); font-size:12px;">
-          <strong>${escapeHtml(h.action)}</strong> by ${escapeHtml(h.actor_name || 'System')}
-          <div class="tabular" style="font-size:11px; color:var(--text-muted);">${escapeHtml(h.created_at)}</div>
-        </div>
-      `).join('')
-      : '<div style="font-size:12.5px; color:var(--text-muted);">No edit history recorded.</div>';
+    const pendingCount = (list) => list.filter((f) => f.status === 'pending').length;
+    let fuPending = pendingCount(e.followups || []);
+    const crmTabHtml = () => `Follow-ups (${fuPending}) &amp; Notes (${(cur.e.notes_list || []).length})`;
+    const field = (fid, label, type = 'text', extra = '') => {
+      const [, key, max] = ENQ_EDIT_FIELDS.find(([f]) => f === fid);
+      return `
+            <div class="form-group">
+              <label class="form-label" for="${fid}">${label}</label>
+              <input type="${type}" id="${fid}" class="form-control" value="${escapeHtml(e[key] || '')}" maxlength="${max}" ${extra} />
+            </div>`;
+    };
 
     openDrawer(`Enquiry ${e.enquiry_code}`, `${e.company_name} • Captured by ${e.salesperson_name}`, `
       ${dupBanner}
       <div class="drawer-tabs">
         <button type="button" class="drawer-tab active" data-dtab="overview">Overview &amp; Edit</button>
-        <button type="button" class="drawer-tab" data-dtab="crm">Follow-ups (${(e.followups || []).length}) &amp; Notes (${(e.notes_list || []).length})</button>
+        <button type="button" class="drawer-tab" data-dtab="crm" id="drawerCrmTab">${crmTabHtml()}</button>
         <button type="button" class="drawer-tab" data-dtab="docs">Quotes &amp; invoices</button>
         <button type="button" class="drawer-tab" data-dtab="history">History</button>
       </div>
 
       <div id="dtab-overview">
-        ${conversationsPanelHtml(e)}
+        <div class="drawer-fu" id="drawerNextFu" data-no-guard></div>
+        <div id="drawerConvPanel">${conversationsPanelHtml(e)}</div>
         <div class="grid-2" style="margin-bottom:14px;">
           <div>
-            <div class="form-label">Lead Status</div>
+            <label class="form-label" for="detailStatusSelect">Lead status</label>
             <div style="display:flex; gap:8px;" data-save-root>
               <select id="detailStatusSelect" class="form-control">
-                ${['new', 'contacted', 'qualified', 'closed'].map((s) => `<option value="${s}" ${e.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+                ${LEAD_STATUSES.map(([s, label]) => `<option value="${s}" ${e.status === s ? 'selected' : ''}>${label}</option>`).join('')}
               </select>
               <button type="button" class="btn btn-primary btn-sm" id="saveEnqStatusBtn" data-save-btn>Save</button>
             </div>
           </div>
           <div style="font-size:12.5px; color:var(--text-secondary);">
             <div><strong>Exhibition:</strong> ${escapeHtml(e.exhibition_name)}</div>
-            <div><strong>Source:</strong> ${escapeHtml((e.scan_method || 'manual').toUpperCase())}</div>
-            <div><strong>Submitted:</strong> <span class="tabular">${escapeHtml(e.created_at)}</span></div>
+            <div><strong>Source:</strong> ${escapeHtml(CAPTURE_LABELS[e.scan_method] || CAPTURE_LABELS.manual)}</div>
+            <div><strong>Submitted:</strong> <span class="tabular">${escapeHtml(window.LiscoTime.dateTime(e.created_at))}</span></div>
           </div>
         </div>
+
+        ${e.notes ? `<div id="drawerStallNote" style="margin-bottom:14px; padding:10px 12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); background:var(--bg-canvas);">
+          <div style="font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Note from the stall${e.salesperson_name ? ` by ${escapeHtml(e.salesperson_name)}` : ''}</div>
+          <div style="font-size:13px; color:var(--text-primary); white-space:pre-wrap; overflow-wrap:anywhere;">${escapeHtml(e.notes)}</div>
+        </div>` : ''}
 
         <form id="editEnquiryForm" style="margin-bottom:16px; padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
-          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:10px;">Visitor &amp; Company Details</div>
+          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:10px;">Visitor and company details</div>
           <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label">Company Name</label>
-              <input type="text" id="edCompany" class="form-control" value="${escapeHtml(e.company_name)}" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Contact Person</label>
-              <input type="text" id="edContact" class="form-control" value="${escapeHtml(e.contact_name)}" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Mobile</label>
-              <input type="text" id="edMobile" class="form-control" value="${escapeHtml(e.mobile)}" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Email</label>
-              <input type="email" id="edEmail" class="form-control" value="${escapeHtml(e.email || '')}" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Designation</label>
-              <input type="text" id="edDesig" class="form-control" value="${escapeHtml(e.designation || '')}" />
-            </div>
-            <div class="form-group">
-              <label class="form-label">Website</label>
-              <input type="text" id="edWeb" class="form-control" value="${escapeHtml(e.website || '')}" />
-            </div>
+            ${field('edCompany', 'Company name', 'text', 'required')}
+            ${field('edContact', 'Contact person', 'text', 'required')}
+            ${field('edMobile', 'Mobile', 'text', 'required inputmode="tel" autocomplete="off"')}
+            ${field('edWhatsapp', 'WhatsApp number', 'text', 'inputmode="tel" autocomplete="off" placeholder="Same as mobile"')}
+            ${field('edEmail', 'Email', 'email')}
+            ${field('edDesig', 'Designation')}
+            ${field('edWeb', 'Website')}
           </div>
-          <div class="form-group">
-            <label class="form-label">Address</label>
-            <input type="text" id="edAddr" class="form-control" value="${escapeHtml(e.address || '')}" />
+          ${field('edAddr', 'Address')}
+          <div class="grid-3">
+            ${field('edCity', 'City')}
+            ${field('edState', 'State')}
+            ${field('edPincode', 'PIN code', 'text', 'inputmode="numeric"')}
           </div>
-          <button type="submit" class="btn btn-secondary btn-sm" id="saveEnqDetailsBtn">Update Visitor Details</button>
+          <button type="submit" class="btn btn-secondary btn-sm" id="saveEnqDetailsBtn">Save visitor details</button>
         </form>
 
-        <div style="margin-bottom:16px;" id="drawerProductsSection">
-          <div class="section-head">
-            <span>Selected Products (${(e.products || []).length})</span>
-            <div style="display:flex; gap:6px;">
-              ${(e.products || []).length > 6 ? `<button type="button" class="btn btn-outline btn-sm" id="toggleProductsBtn" aria-expanded="false" aria-controls="drawerProducts">Show all ${(e.products || []).length}</button>` : ''}
-              <button type="button" class="btn btn-secondary btn-sm" id="editProductsBtn">Edit products</button>
-            </div>
-          </div>
-          <div id="drawerProducts" class="product-list${(e.products || []).length > 6 ? ' is-collapsed' : ''}">${prodHtml || '<div class="cell-empty">No products recorded.</div>'}</div>
-          <div class="prod-total" id="drawerProductsTotal">${Number(e.products_total_quantity || 0)} units &middot; &#8377;${Number(e.products_total_value || 0).toLocaleString()} catalog value</div>
-        </div>
+        <div style="margin-bottom:16px;" id="drawerProductsSection">${enquiryProductsHtml(e)}</div>
 
       </div>
 
       <div id="dtab-crm" class="hidden">
-        <form id="addFollowupForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:14px;">
-          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Log Follow-up</div>
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label">Channel</label>
-              <select id="fuType" class="form-control">
-                <option value="call">Phone Call</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="email">Email</option>
-                <option value="meeting">Meeting / Demo</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Status</label>
-              <select id="fuStatus" class="form-control">
-                <option value="pending">Pending</option>
-                <option value="completed">Completed</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Notes / Outcome</label>
-            <input type="text" id="fuNotes" class="form-control" placeholder="e.g. Sent revised quotation, callback scheduled..." required />
-          </div>
-          <button type="submit" class="btn btn-primary btn-sm">Add Follow-up</button>
-        </form>
-        <div style="margin-bottom:18px;">${fuHtml}</div>
+        <div id="drawerFollowups" class="drawer-fu-section"></div>
 
         <form id="addNoteForm" style="padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-md); margin-bottom:12px;">
-          <div style="font-size:12px; font-weight:700;  color:var(--text-muted); margin-bottom:8px;">Add Internal Note</div>
-          <div style="display:flex; gap:8px;">
-            <input type="text" id="noteText" class="form-control" placeholder="Internal team note..." required />
+          <label for="noteText" style="display:block; font-size:12px; font-weight:700; color:var(--text-muted); margin-bottom:8px;">Add internal note</label>
+          <textarea id="noteText" class="form-control" rows="3" maxlength="${NOTE_MAX}" placeholder="Internal team note..." required data-save-ignore aria-describedby="noteError noteCount"></textarea>
+          <span id="noteTextValue" data-save-value="" hidden></span>
+          <div id="noteError" class="field-error" role="alert" hidden></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px;">
+            <span id="noteCount" class="field-hint" style="margin:0;" aria-live="polite"></span>
             <button type="submit" class="btn btn-secondary btn-sm">Add</button>
           </div>
         </form>
-        <div>${notesHtml}</div>
+        <div id="drawerNotesList">${enquiryNotesHtml(e)}</div>
       </div>
 
       <div id="dtab-docs" class="hidden"></div>
 
-      <div id="dtab-history" class="hidden">
-        ${histHtml}
-      </div>
-    `, { key: 'enquiry', id: Number(id) });
+      <div id="dtab-history" class="hidden">${enquiryHistoryHtml(e)}</div>
+    `, { key: 'enquiry', id });
 
-    const editProductsBtn = $('editProductsBtn');
-    if (editProductsBtn) {
-      editProductsBtn.addEventListener('click', () => openProductLineEditor(e));
-    }
+    const body = $('drawerBody');
+    body.dataset.enquiryView = String(seq);
+    const stillHere = () => drawerShowsEnquiry(id) && body.dataset.enquiryView === String(seq);
+    const listBehind = () => { if (state.currentView === 'enquiries') loadEnquiries(); };
 
-    const toggleProductsBtn = $('toggleProductsBtn');
-    if (toggleProductsBtn) {
-      toggleProductsBtn.addEventListener('click', () => {
-        const list = $('drawerProducts');
-        const collapsed = list.classList.toggle('is-collapsed');
-        toggleProductsBtn.setAttribute('aria-expanded', String(!collapsed));
-        toggleProductsBtn.textContent = collapsed ? `Show all ${(e.products || []).length}` : 'Show first 6';
-      });
-    }
+    // Parts drawn again from the enquiry as the server has it now (after a save elsewhere in the
+    // drawer). Nothing typed is in them.
+    const redraw = async (parts) => {
+      let fresh;
+      try {
+        fresh = (await api(`/api/enquiries/${id}`)).enquiry;
+      } catch (_) {
+        return; // what was saved is saved; these parts stay as they were
+      }
+      if (!stillHere()) return;
+      cur.e = fresh;
+      if (parts.includes('head')) $('drawerSubtitle').textContent = `${fresh.company_name} • Captured by ${fresh.salesperson_name}`;
+      if (parts.includes('conv')) {
+        $('drawerConvPanel').innerHTML = conversationsPanelHtml(fresh);
+        wireConversationsPanel(fresh, id, $('drawerConvPanel'), redraw);
+      }
+      if (parts.includes('notes')) {
+        $('drawerNotesList').innerHTML = enquiryNotesHtml(fresh);
+        $('drawerCrmTab').innerHTML = crmTabHtml();
+      }
+      if (parts.includes('history')) $('dtab-history').innerHTML = enquiryHistoryHtml(fresh);
+    };
 
-    wireConversationsPanel(e, id);
+    // Products: shown, or edited in place (Cancel and Save show them again).
+    const showProducts = () => {
+      const section = $('drawerProductsSection');
+      if (!section || !stillHere()) return;
+      section.innerHTML = enquiryProductsHtml(cur.e);
+      $('editProductsBtn').addEventListener('click', () => openProductLineEditor(cur.e, {
+        onCancel: showProducts,
+        onSaved: (saved) => {
+          if (saved) cur.e = { ...cur.e, ...saved };
+          showProducts();
+          redraw(['history']);
+          listBehind();
+        },
+      }));
+      const toggle = $('toggleProductsBtn');
+      if (toggle) {
+        toggle.addEventListener('click', () => {
+          const collapsed = $('drawerProducts').classList.toggle('is-collapsed');
+          toggle.setAttribute('aria-expanded', String(!collapsed));
+          toggle.textContent = collapsed ? `Show all ${(cur.e.products || []).length}` : 'Show first 6';
+        });
+      }
+    };
+    showProducts();
 
-    document.querySelectorAll('.drawer-tab').forEach((tab) => {
+    wireConversationsPanel(e, id, $('drawerConvPanel'), redraw);
+
+    const tabs = Array.from(body.querySelectorAll('.drawer-tab'));
+    tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        tabs.forEach((t) => t.classList.toggle('active', t === tab));
         ['overview', 'crm', 'docs', 'history'].forEach((k) => {
           $(`dtab-${k}`).classList.toggle('hidden', tab.dataset.dtab !== k);
         });
+        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         if (tab.dataset.dtab === 'docs' && !$('dtab-docs').dataset.loaded) {
           $('dtab-docs').dataset.loaded = '1';
-          window.LiscoDocs.renderEnquiryPanel($('dtab-docs'), Number(id));
+          window.LiscoDocs.renderEnquiryPanel($('dtab-docs'), id);
         }
       });
     });
 
+    // A quotation or invoice named in the History opens over the drawer; Back or closing it returns here.
+    $('dtab-history').addEventListener('click', (ev) => {
+      const link = ev.target.closest('[data-open-doc]');
+      if (!link) return;
+      window.LiscoDocs.openDocument(Number(link.dataset.openDoc), {
+        onChange: () => {
+          redraw(['history']);
+          if (stillHere() && $('dtab-docs').dataset.loaded) window.LiscoDocs.renderEnquiryPanel($('dtab-docs'), id);
+        },
+      });
+    });
+
+    // Saving the status keeps the drawer open; the list behind shows the new status.
     $('saveEnqStatusBtn').addEventListener('click', async () => {
       const btn = $('saveEnqStatusBtn');
+      const select = $('detailStatusSelect');
+      const status = select.value;
       btn.disabled = true;
       try {
         await api(`/api/enquiries/${id}/status`, {
           method: 'PATCH',
-          body: JSON.stringify({ status: $('detailStatusSelect').value }),
+          body: JSON.stringify({ status }),
         });
+        cur.e = { ...cur.e, status };
+        if (select.value === status) window.LiscoSaveState?.reset(select);
+        else btn.disabled = false;
         showToast('Enquiry status updated');
-        closeDrawer();
-        loadEnquiries();
+        refocusAfterSave(btn, select);
+        redraw(['history']);
+        listBehind();
       } catch (err) {
         showToast(err.message, true);
         btn.disabled = false;
+        refocusAfterSave(btn, btn);
       }
     });
 
-    $('editEnquiryForm').addEventListener('submit', async (ev) => {
+    // Visitor details. A WhatsApp number that is a copy of the mobile follows it as the mobile is
+    // typed, and the server moves it too; so it is sent only when the person typed in it.
+    const form = $('editEnquiryForm');
+    const mobileBox = $('edMobile');
+    const waBox = $('edWhatsapp');
+    let waTyped = false;
+    // The field last used, where the keyboard goes back to after a save.
+    let lastDetailsField = null;
+    form.addEventListener('focusin', (ev) => { if (ev.target.matches('input')) lastDetailsField = ev.target; });
+    waBox.addEventListener('input', () => { waTyped = true; });
+    mobileBox.addEventListener('input', () => {
+      if (waTyped || !samePhoneNumber(cur.e.whatsapp_number, cur.e.mobile)) return;
+      waBox.value = mobileBox.value;
+      window.LiscoSaveState?.refresh(form);
+    });
+    form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const btn = $('saveEnqDetailsBtn');
+      const btn = form.querySelector('#saveEnqDetailsBtn');
+      const values = {};
+      ENQ_EDIT_FIELDS.forEach(([fid, key]) => { values[key] = form.querySelector(`#${fid}`).value.trim(); });
+      const { whatsapp_number: wa, ...changes } = values;
+      const mobileChanged = values.mobile !== String(cur.e.mobile || '').trim();
+      if (waTyped && (wa !== String(cur.e.whatsapp_number || '').trim() || mobileChanged)) changes.whatsapp_number = wa || values.mobile;
       btn.disabled = true;
       try {
-        await api(`/api/enquiries/${id}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            company_name: $('edCompany').value.trim(),
-            contact_name: $('edContact').value.trim(),
-            mobile: $('edMobile').value.trim(),
-            email: $('edEmail').value.trim(),
-            designation: $('edDesig').value.trim(),
-            website: $('edWeb').value.trim(),
-            address: $('edAddr').value.trim(),
-          }),
+        const res = await api(`/api/enquiries/${id}`, { method: 'PUT', body: JSON.stringify(changes) });
+        const saved = (res && res.enquiry) || {};
+        cur.e = { ...cur.e, ...saved };
+        // The form shows what was stored (trimmed; a WhatsApp number moved with the mobile).
+        ENQ_EDIT_FIELDS.forEach(([fid, key]) => {
+          if (key in saved) form.querySelector(`#${fid}`).value = saved[key] == null ? '' : String(saved[key]);
         });
+        waTyped = false;
+        window.LiscoSaveState?.reset(form);
         showToast('Visitor details saved');
-        openEnquiryDrawer(id);
-        loadEnquiries();
+        refocusAfterSave(btn, lastDetailsField || $('edCompany'));
+        redraw(['head', 'conv', 'history']);
+        listBehind();
       } catch (err) {
         showToast(err.message, true);
         btn.disabled = false;
+        refocusAfterSave(btn, btn);
       }
     });
 
-    $('addFollowupForm').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try {
-        await api(`/api/enquiries/${id}/followups`, {
-          method: 'POST',
-          body: JSON.stringify({
-            followup_type: $('fuType').value,
-            status: $('fuStatus').value,
-            notes: $('fuNotes').value.trim(),
-          }),
-        });
-        showToast('Follow-up logged');
-        openEnquiryDrawer(id);
-      } catch (err) {
-        showToast(err.message, true);
-      }
+    // Follow-ups: the list on the Follow-ups tab, and the next one on Overview.
+    const fuEnquiry = { id: Number(e.id), code: e.enquiry_code, name: e.contact_name || '', company: e.company_name || '', salesperson_id: Number(e.salesperson_id) || null };
+    const drawNextFollowup = (list) => {
+      const box = $('drawerNextFu');
+      if (!box) return;
+      const F = window.LiscoFollowups;
+      const next = list.filter((f) => f.status === 'pending' && f.date).sort((a, b) => `${a.date} ${a.time || '99'}`.localeCompare(`${b.date} ${b.time || '99'}`))[0];
+      const late = next && F.isOverdue(next);
+      box.innerHTML = `
+        <span class="drawer-fu-icon${late ? ' is-late' : ''}">${window.LeadProIcon ? window.LeadProIcon('calendar') : ''}</span>
+        <div class="drawer-fu-text">
+          <div class="drawer-fu-label">${next ? (late ? 'Overdue follow-up' : 'Next follow-up') : 'Follow-up'}</div>
+          <div class="drawer-fu-what">${next ? `${escapeHtml(next.title)} <span>${escapeHtml(F.relDay(next.date))}${next.time ? `, ${escapeHtml(F.fmtTime(next.time))}` : ''}${next.assignee_name ? `&nbsp;· ${escapeHtml(next.assignee_name)}` : ''}</span>` : '<span>Nothing planned</span>'}</div>
+        </div>
+        <div class="drawer-fu-actions">
+          ${list.length ? '<button type="button" class="btn btn-ghost btn-sm" data-fu-all>See all</button>' : ''}
+          <button type="button" class="btn btn-secondary btn-sm" data-fu-new>Add follow-up</button>
+        </div>`;
+      box.classList.toggle('is-late', Boolean(late));
+    };
+    let fuSeen = null;
+    const fuSection = window.LiscoFollowups.renderSection($('drawerFollowups'), {
+      enquiry: fuEnquiry,
+      onChange: (list) => {
+        if (!stillHere()) return;
+        fuPending = pendingCount(list);
+        const tab = $('drawerCrmTab');
+        if (tab) tab.innerHTML = crmTabHtml();
+        drawNextFollowup(list);
+        // A follow-up added, changed or done shows in the History too.
+        const seen = JSON.stringify(list.map((f) => [f.id, f.status, f.date, f.time, f.title, f.assigned_to]));
+        if (fuSeen !== null && seen !== fuSeen) redraw(['history']);
+        fuSeen = seen;
+      },
+    });
+    drawNextFollowup(e.followups || []);
+    $('drawerNextFu').addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-fu-new]')) window.LiscoFollowups.openEditor({ enquiry: fuEnquiry, onSaved: () => fuSection.reload() });
+      if (ev.target.closest('[data-fu-all]')) body.querySelector('.drawer-tab[data-dtab="crm"]')?.click();
     });
 
-    $('addNoteForm').addEventListener('submit', async (ev) => {
+    // Internal notes: Add stays off until there is text (spaces alone are not a note), at most
+    // NOTE_MAX characters with a count near the limit, and a refusal shows under the box. The tab
+    // stays open after adding.
+    const noteForm = $('addNoteForm');
+    const noteBox = $('noteText');
+    const noteValue = $('noteTextValue');
+    const noteCount = $('noteCount');
+    const noteError = $('noteError');
+    const showNoteError = (text) => {
+      noteError.textContent = text;
+      noteError.hidden = !text;
+      noteBox.setAttribute('aria-invalid', text ? 'true' : 'false');
+      noteBox.classList.toggle('is-invalid', Boolean(text));
+    };
+    const noteTyped = () => {
+      noteValue.setAttribute('data-save-value', noteBox.value.trim());
+      window.LiscoSaveState?.refresh(noteForm);
+      const n = noteBox.value.length;
+      noteCount.textContent = n >= NOTE_MAX - 200 ? `${n.toLocaleString('en-IN')} of ${NOTE_MAX.toLocaleString('en-IN')} characters` : '';
+    };
+    noteBox.addEventListener('input', () => {
+      showNoteError('');
+      noteTyped();
+    });
+    noteBox.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        noteForm.requestSubmit();
+      }
+    });
+    noteForm.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const note = noteBox.value.trim();
+      if (!note) {
+        showNoteError('Type the note first.');
+        noteBox.focus();
+        return;
+      }
+      const btn = noteForm.querySelector('button[type="submit"]');
+      btn.disabled = true;
       try {
         await api(`/api/enquiries/${id}/notes`, {
           method: 'POST',
-          body: JSON.stringify({ note: $('noteText').value.trim() }),
+          body: JSON.stringify({ note }),
         });
+        noteBox.value = '';
+        noteTyped();
+        window.LiscoSaveState?.reset(noteForm);
         showToast('Internal note added');
-        openEnquiryDrawer(id);
+        refocusAfterSave(btn, noteBox); // ready for the next note
+        await redraw(['notes', 'history']);
       } catch (err) {
-        showToast(err.message, true);
+        showNoteError(err.message);
+        btn.disabled = false;
+        refocusAfterSave(btn, noteBox);
       }
     });
   }
 
   // 3. SALESPEOPLE
   $('spSearchInput').addEventListener('input', renderSalespeopleTable);
+  $('spStatusFilter').addEventListener('change', renderSalespeopleTable);
 
   async function loadSalespeople() {
     await preloadLookups();
     renderSalespeopleTable();
   }
 
+  // Compact row buttons: an icon with its name for screen readers and on hover.
+  const iconBtn = (cls, id, icon, label) => `<button type="button" class="btn btn-secondary btn-sm btn-icon ${cls}" data-id="${id}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${window.LeadProIcon ? window.LeadProIcon(icon, 'icon') : ''}<span class="sr-only">${escapeHtml(label)}</span></button>`;
+  // An email that can wrap after the @ instead of anywhere.
+  const wrapEmail = (email) => escapeHtml(email).replace('@', '@<wbr>');
+
   function renderSalespeopleTable() {
     const q = $('spSearchInput').value.trim().toLowerCase();
-    const filtered = state.salespeople.filter((sp) => !q ||
+    const status = $('spStatusFilter').value;
+    const filtered = state.salespeople.filter((sp) => (!q ||
       sp.name.toLowerCase().includes(q) ||
       sp.username.toLowerCase().includes(q) ||
-      sp.email.toLowerCase().includes(q)
+      sp.email.toLowerCase().includes(q))
+      && (!status || (status === 'active') === Boolean(sp.is_active))
     );
 
     const tbody = $('salespeopleTableBody');
     tbody.innerHTML = filtered
       .map((sp) => {
-        const exNames = cellListHtml(sp.exhibitions, (ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}">${escapeHtml(ex.name)}</span>`, 2) || '<span class="cell-empty">None</span>';
+        const mainId = Number(sp.assigned_exhibition_id) || 0;
+        const exs = [...(sp.exhibitions || [])].sort((a, b) => (b.id === mainId) - (a.id === mainId));
+        const exNames = cellListHtml(exs, (ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}${ex.id === mainId && exs.length > 1 ? ' (main exhibition)' : ''}">${escapeHtml(ex.name)}</span>`, 2) || '<span class="cell-empty">None</span>';
+        const total = Number(sp.total_enquiries || 0);
         return `
           <tr class="row-open" data-row-id="${sp.id}" tabindex="0" aria-label="Open salesperson ${escapeHtml(sp.name)}">
-            <td><strong style="color:var(--text-primary);">${escapeHtml(sp.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.phone || '')}</div></td>
-            <td><code>${escapeHtml(sp.username)}</code><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.email)}</div></td>
+            <td class="sp-name-cell"><strong style="color:var(--text-primary);">${escapeHtml(sp.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${escapeHtml(sp.phone || '')}</div></td>
+            <td><code>${escapeHtml(sp.username)}</code><div class="sp-email">${wrapEmail(sp.email)}</div></td>
             <td>${exNames}</td>
-            <td class="tabular"><strong>${Number(sp.total_enquiries || 0)}</strong> <span style="font-size:11.5px; color:var(--text-muted);">(${Number(sp.today_enquiries || 0)} today)</span></td>
-            <td class="tabular" style="font-size:12px; color:var(--text-muted);">${sp.last_login_at ? escapeHtml(sp.last_login_at.slice(0, 16)) : 'Never'}</td>
-            <td><span class="badge ${sp.is_active ? 'badge-green' : 'badge-gray'}">${sp.is_active ? 'ACTIVE' : 'INACTIVE'}</span></td>
+            <td class="tabular" data-sort-value="${total}"><strong>${total}</strong> <span class="sp-today">(${Number(sp.today_enquiries || 0)} today)</span></td>
+            <td class="tabular sp-login" data-sort-value="${escapeHtml(sp.last_login_at || '')}">${sp.last_login_at ? escapeHtml(window.LiscoTime.dateTime(sp.last_login_at)) : 'Never'}</td>
+            <td><span class="badge ${sp.is_active ? 'badge-green' : 'badge-gray'}">${sp.is_active ? 'Active' : 'Inactive'}</span></td>
             <td>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm perf-sp-btn" data-id="${sp.id}">Activity</button>
-                <button type="button" class="btn btn-secondary btn-sm edit-sp-btn" data-id="${sp.id}">Edit</button>
+              <div class="row-actions">
+                ${iconBtn('perf-sp-btn', sp.id, 'clock', `Activity of ${sp.name}`)}
+                ${iconBtn('edit-sp-btn', sp.id, 'edit', `Edit ${sp.name}`)}
                 <button type="button" class="btn btn-outline btn-sm toggle-sp-btn" data-id="${sp.id}">${sp.is_active ? 'Deactivate' : 'Activate'}</button>
               </div>
             </td>
           </tr>
         `;
       })
-      .join('') || '<tr><td colspan="7" class="empty-state">No matching salespeople found.</td></tr>';
+      .join('') || `<tr><td colspan="7" class="empty-state">${q || status ? 'No matching salespeople found.' : 'No salespeople yet. Use <b>+ Add salesperson</b>.'}</td></tr>`;
 
     document.querySelectorAll('.perf-sp-btn').forEach((b) => {
       b.addEventListener('click', () => openSalespersonDrawer(Number(b.dataset.id)));
@@ -2328,7 +3280,7 @@
         if (!sp) return;
         const actionLabel = sp.is_active ? 'Deactivate' : 'Activate';
         confirmAction(
-          `${actionLabel} Salesperson`,
+          `${actionLabel} salesperson`,
           `Are you sure you want to ${actionLabel.toLowerCase()} ${sp.name} (${sp.username})?`,
           actionLabel,
           async () => {
@@ -2341,11 +3293,51 @@
     });
   }
 
+  // The Activity panel in words. Each log code has a plain sentence; a few say which record.
+  const ACTIVITY_WORDS = {
+    'auth.login': 'Signed in', 'auth.logout': 'Signed out', 'auth.password_change': 'Changed their password',
+    'profile.update': 'Changed their profile', 'consent.recorded': "Recorded a visitor's answer about messages",
+    'enquiry.create': 'Captured an enquiry', 'enquiry.update': 'Edited an enquiry', 'enquiry.status_change': "Changed an enquiry's status",
+    'enquiry.note_added': 'Added a note to an enquiry', 'enquiry.products.update': 'Changed the products of an enquiry',
+    'enquiry.followup_added': 'Added a follow-up', 'followup.added': 'Added a follow-up', 'followup.updated': 'Changed a follow-up',
+    'followup.completed': 'Marked a follow-up done', 'followup.cancelled': 'Cancelled a follow-up', 'followup.pending': 'Reopened a follow-up',
+    'followup.deleted': 'Deleted a follow-up', 'welcome.send': 'Sent a welcome message again',
+    'conversation.start': 'Started a conversation', 'conversation.assign': 'Assigned a conversation',
+    document_created: 'Made a quotation or invoice', document_revised: 'Revised a quotation or invoice', document_sent: 'Sent a quotation or invoice',
+    document_accepted: 'Marked a quotation accepted', document_rejected: 'Marked a quotation rejected',
+    document_reopened: 'Reopened a quotation or invoice', document_cancelled: 'Cancelled a quotation or invoice',
+    payment_recorded: 'Recorded a payment', payment_deleted: 'Removed a payment',
+    customer_created: 'Added a customer', customer_updated: 'Edited a customer', customer_deleted: 'Deleted a customer',
+  };
+  const DOC_ACTIVITY = {
+    document_created: (n) => `Made ${n}`, document_revised: (n) => `Revised ${n}`, document_sent: (n) => `Sent ${n}`,
+    document_accepted: (n) => `Marked ${n} accepted`, document_rejected: (n) => `Marked ${n} rejected`,
+    document_reopened: (n) => `Reopened ${n}`, document_cancelled: (n) => `Cancelled ${n}`,
+  };
+  const ENQUIRY_STATUS_WORDS = { new: 'New', contacted: 'Contacted', qualified: 'Qualified', closed: 'Closed' };
+  function activityText(a) {
+    if (a.text) return a.text;
+    let d = {};
+    try { d = JSON.parse(a.details_json || '{}') || {}; } catch { d = {}; }
+    const code = String(a.action || '');
+    if (code === 'enquiry.create' && d.enquiry_code) return `Captured enquiry ${d.enquiry_code}`;
+    if (code === 'enquiry.status_change' && ENQUIRY_STATUS_WORDS[d.status]) return `Changed an enquiry's status to ${ENQUIRY_STATUS_WORDS[d.status]}`;
+    if (code === 'auth.password_change' && Number(d.other_sessions_ended) > 0) {
+      const n = Number(d.other_sessions_ended);
+      return `Changed their password (signed out on ${n} other device${n === 1 ? '' : 's'})`;
+    }
+    if (d.number && DOC_ACTIVITY[code]) return DOC_ACTIVITY[code](d.number);
+    if (ACTIVITY_WORDS[code]) return ACTIVITY_WORDS[code];
+    const words = code.replace(/[._]+/g, ' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Did something';
+  }
+
   async function openSalespersonDrawer(id) {
     window.LiscoPanels.opening('salesperson', id);
     const data = await api(`/api/salespeople/${id}`);
     const sp = data.salesperson;
     const p = sp.performance || {};
+    const mainId = Number(sp.assigned_exhibition_id) || 0;
     openDrawer(sp.name, `${sp.username} • ${sp.email}`, `
       <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px;">
         <div class="card"><div class="card-body" style="padding:12px;"><div class="kpi-label">Total</div><div class="kpi-value">${p.total_enquiries}</div></div></div>
@@ -2353,82 +3345,172 @@
         <div class="card"><div class="card-body" style="padding:12px;"><div class="kpi-label">Qualified</div><div class="kpi-value">${p.qualified_count}</div></div></div>
       </div>
       <div style="margin-bottom:16px; font-size:12.5px;">
-        <strong>Capture Split:</strong> QR ${p.qr_count} &bull; OCR ${p.ocr_count} &bull; Manual ${p.manual_count}<br>
-        <strong>Last Login:</strong> <span class="tabular">${escapeHtml(sp.last_login_at || 'Never')}</span>
+        <strong>How enquiries were captured:</strong> QR ${p.qr_count} &bull; Card photo ${p.ocr_count} &bull; Typed ${p.manual_count}<br>
+        <strong>Last sign-in:</strong> <span class="tabular">${sp.last_login_at ? escapeHtml(window.LiscoTime.dateTime(sp.last_login_at)) : 'Never'}</span>
       </div>
       <div style="margin-bottom:16px;">
-        <div class="form-label">Assigned Exhibitions</div>
+        <div class="form-label">Assigned exhibitions</div>
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          ${(sp.exhibitions || []).map((ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}">${escapeHtml(ex.name)}</span>`).join('') || '<span class="cell-empty">None assigned</span>'}
+          ${(sp.exhibitions || []).map((ex) => `<span class="cell-chip" title="${escapeHtml(ex.name)}">${escapeHtml(ex.name)}${ex.id === mainId && sp.exhibitions.length > 1 ? ' <b>Main</b>' : ''}</span>`).join('') || '<span class="cell-empty">None assigned</span>'}
         </div>
       </div>
       <div style="margin-bottom:16px;">
-        <div class="form-label">Recent Enquiries</div>
+        <div class="form-label">Recent enquiries</div>
         ${(sp.recentEnquiries || []).map((e) => `<div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12.5px;"><strong>${escapeHtml(e.enquiry_code)}</strong> — ${escapeHtml(e.company_name)} (${escapeHtml(e.exhibition_name)})</div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No enquiries yet.</div>'}
       </div>
       <div>
-        <div class="form-label">Activity History</div>
-        ${(sp.activity || []).map((a) => `<div style="padding:6px 0; border-bottom:1px solid var(--border-subtle); font-size:12px;"><strong>${escapeHtml(a.action)}</strong> <span class="tabular" style="color:var(--text-muted);">${escapeHtml(a.created_at)}</span></div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No activity logged yet.</div>'}
+        <div class="form-label">Activity</div>
+        ${(sp.activity || []).map((a) => `<div class="sp-activity-row"><span>${escapeHtml(activityText(a))}</span> <span class="tabular sp-activity-when">${escapeHtml(window.LiscoTime.dateTime(a.created_at) || '')}</span></div>`).join('') || '<div style="color:var(--text-muted); font-size:12.5px;">No activity yet.</div>'}
       </div>
     `, { key: 'salesperson', id: Number(id) });
   }
-
   $('openNewSalespersonBtn').addEventListener('click', () => openSalespersonModal(null));
+
+  // Errors by the field: the message under the field, the field marked, and read out with it.
+  function setFieldError(input, message) {
+    if (!input) return;
+    const boxId = `${input.id}Error`;
+    let box = document.getElementById(boxId);
+    const described = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== boxId);
+    if (!message) {
+      if (box) box.remove();
+      input.removeAttribute('aria-invalid');
+      if (described.length) input.setAttribute('aria-describedby', described.join(' '));
+      else input.removeAttribute('aria-describedby');
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = boxId;
+      box.className = 'field-error';
+      box.setAttribute('role', 'alert');
+      (input.closest('.form-group') || input.parentElement).appendChild(box);
+    }
+    box.textContent = message;
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', [...described, boxId].join(' '));
+  }
+  // A message from the server goes by the field it is about: rules are [pattern, field id] pairs, the
+  // first match wins. Returns whether a field took it.
+  function fieldErrorFrom(form, message, rules) {
+    const hit = rules.find(([re]) => re.test(String(message || '')));
+    const input = hit ? form.querySelector(`#${hit[1]}`) : null;
+    if (!input) return false;
+    setFieldError(input, message);
+    input.focus();
+    return true;
+  }
+  // Changing a marked field takes its message away.
+  function watchFieldErrors(form) {
+    const clear = (e) => { if (e.target.id && e.target.getAttribute('aria-invalid') === 'true') setFieldError(e.target, ''); };
+    form.addEventListener('input', clear);
+    form.addEventListener('change', clear);
+  }
+
+  // Puts a {{field}} where the cursor is, with a space before it (and after it) when it would
+  // otherwise stick to a word. Right after '=', '/' or ':' it goes in without a space, so a link
+  // stays whole ('https://wa.me/{{phone}}', '?ref={{enquiry_code}}').
+  function insertField(input, token) {
+    if (!input) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const before = input.value.slice(0, start);
+    const after = input.value.slice(end);
+    const text = `${before && !/[\s(\[=/:]$/.test(before) ? ' ' : ''}${token}${/^[\p{L}\p{N}]/u.test(after) ? ' ' : ''}`;
+    input.value = before + text + after;
+    input.focus();
+    input.selectionStart = input.selectionEnd = start + text.length;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  const EX_STATUS_WORDS = { active: 'Active', upcoming: 'Upcoming', completed: 'Completed', cancelled: 'Cancelled' };
+  function exStatusWord(status) {
+    const s = String(status || '');
+    return EX_STATUS_WORDS[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
+  }
+
+  const SP_FIELD_RULES = [[/username/i, 'spUsername'], [/email/i, 'spEmail'], [/password/i, 'spPassword'], [/phone|digits|number/i, 'spPhone'], [/^name\b/i, 'spName']];
 
   function openSalespersonModal(sp) {
     const isEdit = !!sp;
     const assignedIds = new Set((sp?.exhibitions || []).map((e) => e.id));
     const exCheckboxes = state.exhibitions
       .map((ex) => `
-        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" ${assignedIds.has(ex.id) ? 'checked' : ''} style="accent-color:#B3261E;" />
-          <span>${escapeHtml(ex.name)} (${escapeHtml(ex.status)})</span>
+        <label class="sp-ex-option">
+          <input type="checkbox" class="sp-ex-cb" value="${ex.id}" data-name="${escapeHtml(ex.name)}" ${assignedIds.has(ex.id) ? 'checked' : ''} />
+          <span>${escapeHtml(ex.name)} <span class="sp-ex-status">(${escapeHtml(exStatusWord(ex.status))})</span></span>
         </label>
       `)
       .join('');
 
-    openModal(isEdit ? `Edit Salesperson: ${sp.name}` : 'Create Salesperson Account', `
+    openModal(isEdit ? `Edit salesperson: ${sp.name}` : 'Add salesperson', `
       <form id="spForm">
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">Full Name <span class="req">*</span></label>
-            <input type="text" id="spName" class="form-control" value="${escapeHtml(sp?.name || '')}" required />
+            <label class="form-label" for="spName">Full name <span class="req">*</span></label>
+            <input type="text" id="spName" class="form-control" value="${escapeHtml(sp?.name || '')}" required autocomplete="off" />
           </div>
           <div class="form-group">
-            <label class="form-label">Username <span class="req">*</span></label>
-            <input type="text" id="spUsername" class="form-control" value="${escapeHtml(sp?.username || '')}" required />
+            <label class="form-label" for="spUsername">Username <span class="req">*</span></label>
+            <input type="text" id="spUsername" class="form-control" value="${escapeHtml(sp?.username || '')}" required autocomplete="off" autocapitalize="none" spellcheck="false" />
           </div>
         </div>
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">Email <span class="req">*</span></label>
-            <input type="email" id="spEmail" class="form-control" value="${escapeHtml(sp?.email || '')}" required />
+            <label class="form-label" for="spEmail">Email <span class="req">*</span></label>
+            <input type="email" id="spEmail" class="form-control" value="${escapeHtml(sp?.email || '')}" required autocomplete="off" />
           </div>
           <div class="form-group">
-            <label class="form-label">Phone</label>
-            <input type="text" id="spPhone" class="form-control" value="${escapeHtml(sp?.phone || '')}" />
+            <label class="form-label" for="spPhone">Phone</label>
+            <input type="tel" id="spPhone" class="form-control" value="${escapeHtml(sp?.phone || '')}" autocomplete="off" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">${isEdit ? 'Reset Password (leave blank to keep existing)' : 'Password *'}</label>
-          <input type="password" id="spPassword" class="form-control" minlength="10" maxlength="200" autocomplete="new-password" ${isEdit ? '' : 'required'} />
-          <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">At least 10 characters, with a letter and a number.</div>
+          <label class="form-label" for="spPassword">${isEdit ? 'New password (leave blank to keep the current one)' : 'Password <span class="req">*</span>'}</label>
+          <input type="password" id="spPassword" class="form-control" minlength="10" maxlength="200" autocomplete="new-password" aria-describedby="spPasswordHint" ${isEdit ? '' : 'required'} />
+          <div class="field-hint" id="spPasswordHint">At least 10 characters, with a letter and a number.</div>
         </div>
-        <div class="form-group">
-          <label class="form-label">Assign to Exhibitions</label>
-          <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); max-height:140px; overflow-y:auto;">
-            ${exCheckboxes || '<div style="color:var(--text-muted);">No exhibitions available.</div>'}
+        <fieldset class="form-group sp-ex-fieldset">
+          <legend class="form-label">Exhibitions</legend>
+          <div class="sp-ex-list">
+            ${exCheckboxes || '<div class="cell-empty">No exhibitions yet.</div>'}
           </div>
+        </fieldset>
+        <div class="form-group" id="spMainGroup">
+          <label class="form-label" for="spMain">Main exhibition</label>
+          <select id="spMain" class="form-control" aria-describedby="spMainHint"></select>
+          <div class="field-hint" id="spMainHint">The stall app opens on this exhibition.</div>
         </div>
-        <button type="submit" id="spSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Changes' : 'Create Salesperson'}</button>
+        <div class="ex-form-foot">
+          <button type="button" class="btn btn-secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" id="spSubmitBtn" class="btn btn-primary">${isEdit ? 'Save changes' : 'Create salesperson'}</button>
+        </div>
       </form>
     `);
 
-    $('spForm').addEventListener('submit', async (e) => {
+    // The main exhibition is one of the ticked ones: the salesperson's own while it stays ticked,
+    // else the first ticked. With nothing ticked there is none.
+    const mainSelect = $('spMain');
+    const fillMain = (keep) => {
+      const ticked = Array.from(document.querySelectorAll('.sp-ex-cb:checked'));
+      const ids = ticked.map((c) => Number(c.value));
+      const pick = ids.includes(Number(keep)) ? Number(keep) : (ids[0] || 0);
+      mainSelect.innerHTML = ticked.map((c) => `<option value="${c.value}" ${Number(c.value) === pick ? 'selected' : ''}>${escapeHtml(c.dataset.name)}</option>`).join('');
+      $('spMainGroup').classList.toggle('hidden', !ids.length);
+    };
+    let chosenMain = Number(sp?.assigned_exhibition_id) || 0;
+    fillMain(chosenMain);
+    mainSelect.addEventListener('change', () => { chosenMain = Number(mainSelect.value) || 0; });
+    document.querySelectorAll('.sp-ex-cb').forEach((cb) => cb.addEventListener('change', () => fillMain(chosenMain)));
+
+    const form = $('spForm');
+    watchFieldErrors(form);
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('spSubmitBtn');
       btn.disabled = true;
       const exIds = Array.from(document.querySelectorAll('.sp-ex-cb:checked')).map((c) => Number(c.value));
+      const main = Number(mainSelect.value) || 0;
       const payload = {
         name: $('spName').value.trim(),
         username: $('spUsername').value.trim(),
@@ -2436,7 +3518,7 @@
         phone: $('spPhone').value.trim(),
         password: $('spPassword').value,
         exhibition_ids: exIds,
-        assigned_exhibition_id: exIds[0] || null,
+        assigned_exhibition_id: exIds.includes(main) ? main : (exIds[0] || null),
       };
       try {
         if (isEdit) {
@@ -2449,6 +3531,7 @@
         closeModal();
         loadSalespeople();
       } catch (err) {
+        fieldErrorFrom(form, err.message, SP_FIELD_RULES);
         showToast(err.message, true);
         btn.disabled = false;
       }
@@ -2456,54 +3539,139 @@
   }
 
   // 4. EXHIBITIONS
+  // The list has a search, a status filter and "Show archived". Archived exhibitions come from
+  // GET /api/exhibitions?archivedOnly=1: each keeps its own status, shows the day it was archived and
+  // has a Restore button.
+  const exView = { archived: false, archivedRows: [] };
+  $('exSearchInput').addEventListener('input', renderExhibitionsTable);
+  $('exStatusFilter').addEventListener('change', renderExhibitionsTable);
+  $('exShowArchived').addEventListener('click', () => {
+    const on = $('exShowArchived').getAttribute('aria-checked') !== 'true';
+    $('exShowArchived').setAttribute('aria-checked', String(on));
+    $('exShowArchived').classList.toggle('on', on);
+    exView.archived = on;
+    loadExhibitions();
+  });
+
+  async function loadArchivedExhibitions() {
+    const res = await api('/api/exhibitions?archivedOnly=1');
+    exView.archivedRows = res.exhibitions || [];
+    return exView.archivedRows;
+  }
+
   async function loadExhibitions() {
     await preloadLookups();
-    const tbody = $('exhibitionsTableBody');
-    tbody.innerHTML = state.exhibitions
-      .map((ex) => `
-        <tr class="row-open" data-row-id="${ex.id}" tabindex="0" aria-label="Open exhibition ${escapeHtml(ex.name)}">
-          <td><strong style="color:var(--text-primary);">${escapeHtml(ex.name)}</strong><div style="font-size:12px; color:var(--brand-600);">${escapeHtml(ex.code)}</div></td>
-          <td>${escapeHtml(ex.venue)}<div style="font-size:12px; color:var(--text-muted);">${[ex.city, ex.country, ex.hall_stall].filter(Boolean).map(escapeHtml).join(' • ')}</div></td>
-          <td class="tabular" style="font-size:12px;">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</td>
-          <td class="tabular">${Number(ex.salesperson_count || 0)} reps</td>
-          <td class="tabular"><strong>${Number(ex.enquiry_count || 0)}</strong></td>
-          <td><span class="badge ${ex.status === 'active' ? 'badge-green' : (ex.status === 'cancelled' ? 'badge-soft-red' : 'badge-gray')}">${escapeHtml(ex.status.toUpperCase())}</span></td>
-          <td>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-secondary btn-sm edit-ex-btn" data-id="${ex.id}">Edit</button>
-              <button type="button" class="btn btn-outline btn-sm arch-ex-btn" data-id="${ex.id}">Archive</button>
-            </div>
-          </td>
-        </tr>
-      `)
-      .join('') || '<tr><td colspan="7" class="empty-state">No exhibitions created yet.</td></tr>';
+    if (exView.archived) {
+      try {
+        await loadArchivedExhibitions();
+      } catch (err) {
+        exView.archivedRows = [];
+        showToast(err.message, true);
+      }
+    }
+    renderExhibitionsTable();
+  }
 
-    document.querySelectorAll('.edit-ex-btn').forEach((b) => {
+  // An exhibition by id, archived ones too (a link to one).
+  async function findExhibition(id) {
+    const n = Number(id);
+    const known = (state.filterExhibitions || state.exhibitions).find((x) => x.id === n) || exView.archivedRows.find((x) => x.id === n);
+    if (known) return known;
+    return (await loadArchivedExhibitions()).find((x) => x.id === n) || null;
+  }
+
+  const exStatusBadge = (status) => `<span class="badge ${status === 'active' ? 'badge-green' : (status === 'cancelled' ? 'badge-soft-red' : 'badge-gray')}">${escapeHtml(exStatusWord(status))}</span>`;
+  const repsText = (n) => `${n} rep${n === 1 ? '' : 's'}`;
+  // An exhibition's days, e.g. "20 Dec – 24 Dec 2026" (calendar days: never moved by time zones).
+  function exDatesText(ex) {
+    const T = window.LiscoTime;
+    const start = String(ex.start_date || '');
+    const end = String(ex.end_date || '');
+    if (!T.isDay(start)) return start;
+    if (!T.isDay(end) || end === start) return T.day(start);
+    return `${T.day(start, start.slice(0, 4) === end.slice(0, 4) ? { year: undefined } : undefined)} – ${T.day(end)}`;
+  }
+
+  function renderExhibitionsTable() {
+    const q = $('exSearchInput').value.trim().toLowerCase();
+    const status = $('exStatusFilter').value;
+    const archived = exView.archived;
+    const rows = (archived ? exView.archivedRows : state.exhibitions).filter((ex) => (!q ||
+      [ex.name, ex.code, ex.venue, ex.city, ex.hall_stall].some((v) => String(v || '').toLowerCase().includes(q)))
+      && (!status || ex.status === status));
+    const tbody = $('exhibitionsTableBody');
+    const emptyText = q || status ? 'No matching exhibitions.'
+      : (archived ? 'No archived exhibitions.' : 'No exhibitions yet. Use <b>+ New exhibition</b>.');
+    tbody.innerHTML = rows
+      .map((ex) => {
+        const reps = Number(ex.salesperson_count || 0);
+        const actions = archived
+          ? `<button type="button" class="btn btn-secondary btn-sm restore-ex-btn" data-id="${ex.id}">Restore</button>`
+          : `${iconBtn('edit-ex-btn', ex.id, 'edit', `Edit ${ex.name}`)}
+              <button type="button" class="btn btn-outline btn-sm arch-ex-btn" data-id="${ex.id}">Archive</button>`;
+        return `
+        <tr class="row-open" data-row-id="${ex.id}" tabindex="0" aria-label="Open exhibition ${escapeHtml(ex.name)}">
+          <td class="ex-name-cell"><strong style="color:var(--text-primary);">${escapeHtml(ex.name)}</strong><div style="font-size:12px; color:var(--brand-600);">${escapeHtml(ex.code)}</div></td>
+          <td>${escapeHtml(ex.venue)}<div style="font-size:12px; color:var(--text-muted);">${[ex.city, ex.country, ex.hall_stall].filter(Boolean).map(escapeHtml).join(' • ')}</div></td>
+          <td class="tabular ex-dates" data-sort-value="${escapeHtml(ex.start_date || '')}">${escapeHtml(exDatesText(ex))}</td>
+          <td class="tabular" data-sort-value="${reps}">${repsText(reps)}</td>
+          <td class="tabular" data-sort-value="${Number(ex.enquiry_count || 0)}"><strong>${Number(ex.enquiry_count || 0)}</strong></td>
+          <td class="ex-status-cell">${exStatusBadge(ex.status)}${archived && ex.archived_at ? `<div class="ex-archived-note">Archived ${escapeHtml(window.LiscoTime.date(ex.archived_at))}</div>` : ''}</td>
+          <td><div class="row-actions">${actions}</div></td>
+        </tr>
+      `;
+      })
+      .join('') || `<tr><td colspan="7" class="empty-state">${emptyText}</td></tr>`;
+
+    const rowEx = (id) => (archived ? exView.archivedRows : state.exhibitions).find((x) => x.id === Number(id));
+    tbody.querySelectorAll('.edit-ex-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        const ex = state.exhibitions.find((x) => x.id === Number(b.dataset.id));
+        const ex = rowEx(b.dataset.id);
         if (ex) openExhibitionModal(ex);
       });
     });
     wireRowClicks(tbody, (id) => {
-      const ex = state.exhibitions.find((x) => x.id === id);
+      const ex = rowEx(id);
       if (ex) openExhibitionDrawer(ex);
     });
-    document.querySelectorAll('.arch-ex-btn').forEach((b) => {
+    tbody.querySelectorAll('.arch-ex-btn').forEach((b) => {
       b.addEventListener('click', () => {
-        const ex = state.exhibitions.find((x) => x.id === Number(b.dataset.id));
-        if (!ex) return;
-        confirmAction(
-          'Archive Exhibition',
-          `Archive "${ex.name}"? Historical enquiries will remain preserved in reports.`,
-          'Archive',
-          async () => {
-            await api(`/api/exhibitions/${ex.id}/archive`, { method: 'PATCH' });
-            showToast('Exhibition archived');
-            loadExhibitions();
-          }
-        );
+        const ex = rowEx(b.dataset.id);
+        if (ex) archiveExhibition(ex);
       });
     });
+    tbody.querySelectorAll('.restore-ex-btn').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const ex = rowEx(b.dataset.id);
+        if (!ex) return;
+        b.disabled = true;
+        try {
+          await restoreExhibition(ex);
+        } catch (err) {
+          showToast(err.message, true);
+          b.disabled = false;
+        }
+      });
+    });
+  }
+
+  function archiveExhibition(ex) {
+    confirmAction(
+      'Archive exhibition',
+      `Archive "${ex.name}"? Its enquiries stay in the reports. You can bring it back with Show archived.`,
+      'Archive',
+      async () => {
+        await api(`/api/exhibitions/${ex.id}/archive`, { method: 'PATCH' });
+        showToast('Exhibition archived');
+        loadExhibitions();
+      }
+    );
+  }
+
+  async function restoreExhibition(ex) {
+    await api(`/api/exhibitions/${ex.id}/restore`, { method: 'POST' });
+    showToast(`Exhibition restored: ${ex.name}`);
+    await loadExhibitions();
   }
 
   $('openNewExhibitionBtn').addEventListener('click', () => openExhibitionModal(null));
@@ -2517,11 +3685,11 @@
 
   function openExhibitionDrawer(ex) {
     const reps = state.salespeople.filter((sp) => (sp.exhibitions || []).some((x) => x.id === ex.id));
-    const statusClass = ex.status === 'active' ? 'badge-green' : (ex.status === 'cancelled' ? 'badge-soft-red' : 'badge-gray');
+    const archived = Boolean(ex.archived_at);
     openDrawer(ex.name, `${ex.code} \u2022 ${ex.venue || ''}`, `
       <div class="detail-rows">
-        <div><span>Status</span><b><span class="badge ${statusClass}">${escapeHtml(ex.status)}</span></b></div>
-        <div><span>Dates</span><b class="tabular">${escapeHtml(ex.start_date)} to ${escapeHtml(ex.end_date)}</b></div>
+        <div><span>Status</span><b>${exStatusBadge(ex.status)}${archived ? ` <span class="ex-archived-note">Archived ${escapeHtml(window.LiscoTime.date(ex.archived_at))}</span>` : ''}</b></div>
+        <div><span>Dates</span><b class="tabular">${escapeHtml(exDatesText(ex))}</b></div>
         <div><span>Venue</span><b>${escapeHtml([ex.venue, ex.city, ex.country].filter(Boolean).join(', '))}</b></div>
         <div><span>Hall / stall</span><b>${escapeHtml(ex.hall_stall || 'Not set')}</b></div>
         <div><span>WhatsApp welcome</span><b>${Number(ex.wa_welcome_enabled ?? 1) ? escapeHtml(ex.welcome_template_label || 'Default') : '<span class="welcome-off">Off</span>'}</b></div>
@@ -2531,18 +3699,35 @@
       <div class="section-head"><span>Assigned team (${reps.length})</span></div>
       ${cellListHtml(reps, (r) => `<span class="cell-chip">${escapeHtml(r.name)}</span>`, 8) || '<div class="cell-empty">No salespeople assigned yet.</div>'}
       <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary btn-sm" id="exDrawerEditBtn">Edit exhibition</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="exDrawerEnqBtn">View its enquiries</button>
+        ${archived
+          ? '<button type="button" class="btn btn-primary btn-sm" id="exDrawerRestoreBtn">Restore</button>'
+          : `<button type="button" class="btn btn-primary btn-sm" id="exDrawerEditBtn">Edit exhibition</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="exDrawerEnqBtn">View its enquiries</button>`}
       </div>
     `, { key: 'exhibition', id: Number(ex.id) });
+    if (archived) {
+      $('exDrawerRestoreBtn').addEventListener('click', async () => {
+        $('exDrawerRestoreBtn').disabled = true;
+        try {
+          closeDrawer();
+          await restoreExhibition(ex);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+      return;
+    }
     $('exDrawerEditBtn').addEventListener('click', () => { closeDrawer(); openExhibitionModal(ex); });
+    // This exhibition's enquiries, all of them: the other filters and the dates are cleared, and
+    // the list loads once.
     $('exDrawerEnqBtn').addEventListener('click', () => {
       closeDrawer();
-      switchView('enquiries');
-      $('enqFilterExhibition').value = String(ex.id);
-      loadEnquiries();
+      drillToEnquiries({ exhibitionId: String(ex.id), dateFrom: '', dateTo: '' });
     });
   }
+
+  const EX_FIELD_RULES = [[/code/i, 'exCode'], [/date range/i, 'exEnd'], [/^name\b/i, 'exName'], [/^venue\b/i, 'exVenue'],
+    [/^city\b/i, 'exCity'], [/^country\b/i, 'exCountry'], [/^hall/i, 'exHall'], [/welcome message/i, 'exWelcome'], [/welcome email/i, 'exEmailWelcome']];
 
   async function openExhibitionModal(ex) {
     if (!state.wtLoaded) {
@@ -2564,73 +3749,74 @@
       }
     }
     const isEdit = !!ex;
+    const today = window.LiscoTime.today();
     const waOn = !ex || Number(ex.wa_welcome_enabled ?? 1) === 1;
     const emailOn = !ex || Number(ex.email_welcome_enabled ?? 1) === 1;
     const assignedIds = new Set((ex?.salespeople || []).map((s) => s.id));
     const spChecks = state.salespeople
       .map((sp) => `
-        <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:4px;">
-          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} style="accent-color:#B3261E;" />
+        <label class="sp-ex-option">
+          <input type="checkbox" class="ex-sp-cb" value="${sp.id}" ${assignedIds.has(sp.id) ? 'checked' : ''} />
           <span>${escapeHtml(sp.name)} (${escapeHtml(sp.username)})</span>
         </label>
       `)
       .join('');
 
-    openModal(isEdit ? `Edit Exhibition: ${ex.name}` : 'Create Exhibition', `
+    openModal(isEdit ? `Edit exhibition: ${ex.name}` : 'New exhibition', `
       <form id="exForm">
         <div class="ex-form-cols">
           <div class="ex-form-col">
             <h4 class="ex-form-heading">Exhibition details</h4>
             <div class="grid-2">
               <div class="form-group">
-                <label class="form-label">Exhibition Name <span class="req">*</span></label>
+                <label class="form-label" for="exName">Exhibition name <span class="req">*</span></label>
                 <input type="text" id="exName" class="form-control" value="${escapeHtml(ex?.name || '')}" required />
               </div>
               <div class="form-group">
-                <label class="form-label">Code</label>
-                <input type="text" id="exCode" class="form-control" value="${escapeHtml(ex?.code || '')}" placeholder="e.g. EXPO-2026" />
+                <label class="form-label" for="exCode">Code</label>
+                <input type="text" id="exCode" class="form-control" value="${escapeHtml(ex?.code || '')}" placeholder="Made for you if left empty" />
               </div>
             </div>
             <div class="grid-2">
               <div class="form-group">
-                <label class="form-label">Venue <span class="req">*</span></label>
+                <label class="form-label" for="exVenue">Venue <span class="req">*</span></label>
                 <input type="text" id="exVenue" class="form-control" value="${escapeHtml(ex?.venue || '')}" required />
               </div>
               <div class="form-group">
-                <label class="form-label">Hall / Stall</label>
+                <label class="form-label" for="exHall">Hall / stall</label>
                 <input type="text" id="exHall" class="form-control" value="${escapeHtml(ex?.hall_stall || '')}" placeholder="e.g. Hall 4, Booth B-12" />
               </div>
             </div>
             <div class="grid-2">
               <div class="form-group">
-                <label class="form-label">City</label>
+                <label class="form-label" for="exCity">City</label>
                 <input type="text" id="exCity" class="form-control" value="${escapeHtml(ex?.city || '')}" />
               </div>
               <div class="form-group">
-                <label class="form-label">Country</label>
+                <label class="form-label" for="exCountry">Country</label>
                 <input type="text" id="exCountry" class="form-control" value="${escapeHtml(ex?.country || 'India')}" />
               </div>
             </div>
             <div class="grid-2">
               <div class="form-group">
-                <label class="form-label">Start Date <span class="req">*</span></label>
-                <input type="date" id="exStart" class="form-control" value="${escapeHtml(ex?.start_date || new Date().toISOString().slice(0, 10))}" required />
+                <label class="form-label" for="exStart">Start date <span class="req">*</span></label>
+                <input type="date" id="exStart" class="form-control" value="${escapeHtml(ex?.start_date || today)}" required />
               </div>
               <div class="form-group">
-                <label class="form-label">End Date <span class="req">*</span></label>
-                <input type="date" id="exEnd" class="form-control" value="${escapeHtml(ex?.end_date || new Date().toISOString().slice(0, 10))}" required />
+                <label class="form-label" for="exEnd">End date <span class="req">*</span></label>
+                <input type="date" id="exEnd" class="form-control" value="${escapeHtml(ex?.end_date || today)}" min="${escapeHtml(ex?.start_date || today)}" required />
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Status</label>
+              <label class="form-label" for="exStatus">Status</label>
               <select id="exStatus" class="form-control">
-                ${['active', 'upcoming', 'completed', 'cancelled'].map((s) => `<option value="${s}" ${ex?.status === s ? 'selected' : ''}>${s.toUpperCase()}</option>`).join('')}
+                ${['active', 'upcoming', 'completed', 'cancelled'].map((s) => `<option value="${s}" ${ex?.status === s ? 'selected' : ''}>${exStatusWord(s)}</option>`).join('')}
               </select>
             </div>
-            <div class="form-group">
-              <label class="form-label">Assign Salespeople</label>
-              <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); max-height:130px; overflow-y:auto;">${spChecks}</div>
-            </div>
+            <fieldset class="form-group sp-ex-fieldset">
+              <legend class="form-label">Salespeople</legend>
+              <div class="sp-ex-list">${spChecks || '<div class="cell-empty">No salespeople yet.</div>'}</div>
+            </fieldset>
           </div>
           <div class="ex-form-col">
             <h4 class="ex-form-heading">Welcome messages</h4>
@@ -2668,7 +3854,7 @@
         </div>
         <div class="ex-form-foot">
           <button type="button" class="btn btn-secondary" id="exCancelBtn" data-guard-close>Cancel</button>
-          <button type="submit" id="exSubmitBtn" class="btn btn-primary">${isEdit ? 'Update Exhibition' : 'Create Exhibition'}</button>
+          <button type="submit" id="exSubmitBtn" class="btn btn-primary">${isEdit ? 'Save changes' : 'Create exhibition'}</button>
         </div>
       </form>
     `, { size: 'wide' });
@@ -2683,10 +3869,35 @@
       });
     });
 
-    $('exForm').addEventListener('submit', async (e) => {
+    // End date: never before the start. The field says so as soon as the dates cross, and Save
+    // explains it rather than the browser's own bubble.
+    const form = $('exForm');
+    watchFieldErrors(form);
+    const DATES_CROSSED = 'Start date must be on or before end date';
+    const datesCrossed = () => Boolean($('exStart').value && $('exEnd').value && $('exStart').value > $('exEnd').value);
+    const checkDates = () => {
+      $('exEnd').min = $('exStart').value || '';
+      setFieldError($('exEnd'), datesCrossed() ? `${DATES_CROSSED}.` : '');
+    };
+    // On the form and after watchFieldErrors(), which takes a changed field's message away: this
+    // check of the two dates has the last word.
+    ['input', 'change'].forEach((type) => form.addEventListener(type, (e) => {
+      if (e.target.id === 'exStart' || e.target.id === 'exEnd') checkDates();
+    }));
+    $('exEnd').addEventListener('invalid', (e) => {
+      if (!datesCrossed()) return;
       e.preventDefault();
-      if ($('exStart').value > $('exEnd').value) {
-        showToast('Start date must be on or before end date', true);
+      checkDates();
+      $('exEnd').focus();
+      showToast(DATES_CROSSED, true);
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (datesCrossed()) {
+        checkDates();
+        $('exEnd').focus();
+        showToast(DATES_CROSSED, true);
         return;
       }
       const btn = $('exSubmitBtn');
@@ -2715,6 +3926,7 @@
         closeModal();
         loadExhibitions();
       } catch (err) {
+        fieldErrorFrom(form, err.message, EX_FIELD_RULES);
         showToast(err.message, true);
         btn.disabled = false;
       }
@@ -2750,6 +3962,7 @@
           { key: 'status', label: 'Status', type: 'select', default: '', options: [['', 'Active and archived'], ['active', 'Active only'], ['archived', 'Archived only']] },
         ],
         exportName: 'products',
+        url: { path: '/admin/products', params: { category: 'category', status: 'status' } },
         actions: [
           { label: 'Import CSV', icon: 'upload', id: 'importProductsBtn', onClick: () => window.LiscoSalesAdmin.importWizard('products', loadProductsAndCategories) },
           { label: '+ Add product', primary: true, id: 'openNewProductBtn', onClick: () => openProductModal(null) },
@@ -2800,6 +4013,7 @@
         );
       });
     }
+    prodLists.products.fromUrl();
     prodLists.products.reload();
   }
 
@@ -2813,14 +4027,14 @@
           <img src="${safeImgUrl(p.image_url)}" alt="" style="width:120px; height:88px; object-fit:cover; border-radius:4px; border:1px solid var(--border-subtle);" />
           <div class="detail-rows" style="flex:1;">
             <div><span>Status</span><b><span class="badge ${p.is_active ? 'badge-green' : 'badge-gray'}">${p.is_active ? 'Active' : 'Archived'}</span></b></div>
-            <div><span>Price</span><b class="tabular">\u20b9${Number(p.unit_price || 0).toLocaleString()} / ${escapeHtml(p.unit_label || 'Unit')}</b></div>
+            <div><span>Price</span><b class="tabular">\u20b9${Number(p.unit_price || 0).toLocaleString('en-IN')} / ${escapeHtml(p.unit_label || 'Unit')}</b></div>
             <div><span>Category</span><b>${escapeHtml(p.category_name || 'Uncategorized')}</b></div>
           </div>
         </div>
         ${p.description ? `<div class="section-head"><span>Description</span></div><p style="font-size:13px; color:var(--text-secondary); margin:0 0 14px;">${escapeHtml(p.description)}</p>` : ''}
         <div class="detail-rows">
           <div><span>SKU</span><b class="tabular">${escapeHtml(p.sku)}</b></div>
-          <div><span>Added</span><b class="tabular">${escapeHtml((p.created_at || '').slice(0, 16) || 'Unknown')}</b></div>
+          <div><span>Added</span><b class="tabular">${escapeHtml(window.LiscoTime.dateTime(p.created_at) || 'Unknown')}</b></div>
         </div>
         <div style="display:flex; gap:8px; margin-top:18px; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="prodDrawerEditBtn">Edit product</button>
@@ -2831,7 +4045,7 @@
       const removeBtn = $('prodDrawerRemoveBtn');
       if (removeBtn) {
         removeBtn.addEventListener('click', () => {
-          confirmAction('Remove Product', `Remove "${p.name}" from the catalog? (Products linked to existing enquiries will be archived while preserving snapshots.)`, 'Remove', async () => {
+          confirmAction('Remove product', `Remove "${p.name}" from the catalogue? Enquiries that already list it keep it.`, 'Remove', async () => {
             const res = await api(`/api/products/${p.id}`, { method: 'DELETE' });
             showToast(res.message || 'Product removed');
             closeDrawer();
@@ -2840,9 +4054,14 @@
         });
       }
     } catch (err) {
-      showToast(err.message, true);
+      // Its step leaves the address too, so Back and refresh don't bring the message back.
+      window.LiscoPanels.closed('product');
+      showToast(err.status === 404 ? goneText('product') : err.message, true);
     }
   }
+
+  const PRODUCT_FIELD_RULES = [[/sku/i, 'pSku'], [/^product name/i, 'pName'], [/unit price/i, 'pPrice'], [/unit label/i, 'pUnit'],
+    [/hsn/i, 'pHsn'], [/tax rate|gst/i, 'pGst'], [/category/i, 'pCat'], [/^description/i, 'pDesc'], [/image|photo|file/i, 'pImageFile']];
 
   async function openProductModal(prod) {
     const isEdit = !!prod;
@@ -2853,28 +4072,28 @@
       .concat(state.categories.map((c) => `<option value="${c.id}" ${prod?.category_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`))
       .join('');
 
-    openModal(isEdit ? `Edit Product: ${prod.name}` : 'Add New Product', `
+    openModal(isEdit ? `Edit product: ${prod.name}` : 'Add product', `
       <form id="prodForm">
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">Product Name <span class="req">*</span></label>
+            <label class="form-label" for="pName">Product name <span class="req">*</span></label>
             <input type="text" id="pName" class="form-control" value="${escapeHtml(prod?.name || '')}" required />
           </div>
           <div class="form-group">
-            <label class="form-label">SKU Code</label>
-            <input type="text" id="pSku" class="form-control" value="${escapeHtml(prod?.sku || '')}" placeholder="Auto-generated if blank" />
+            <label class="form-label" for="pSku">SKU code</label>
+            <input type="text" id="pSku" class="form-control" value="${escapeHtml(prod?.sku || '')}" placeholder="Made for you if left empty" />
           </div>
         </div>
         <div class="grid-2">
           <div class="form-group">
-            <label class="form-label">Category</label>
+            <label class="form-label" for="pCat">Category</label>
             <select id="pCat" class="form-control">${catOpts}</select>
           </div>
           <div class="form-group">
-            <label class="form-label">Price &amp; Unit</label>
+            <label class="form-label" for="pPrice">Price (₹) and unit</label>
             <div style="display:flex; gap:6px;">
               <input type="number" step="0.01" min="0" id="pPrice" class="form-control" value="${prod?.unit_price ?? 0}" />
-              <input type="text" id="pUnit" class="form-control" value="${escapeHtml(prod?.unit_label || 'Unit')}" style="max-width:90px;" />
+              <input type="text" id="pUnit" class="form-control" value="${escapeHtml(prod?.unit_label || 'Unit')}" style="max-width:90px;" aria-label="Unit, e.g. Unit, Kg or Set" />
             </div>
           </div>
         </div>
@@ -2892,21 +4111,24 @@
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">Description</label>
+          <label class="form-label" for="pDesc">Description</label>
           <textarea id="pDesc" class="form-control" rows="2">${escapeHtml(prod?.description || '')}</textarea>
         </div>
         <div class="form-group">
-          <label class="form-label">Upload Product Image (JPG, PNG, WEBP)</label>
+          <label class="form-label" for="pImageFile">Product photo (JPG, PNG or WEBP)</label>
           <input type="file" id="pImageFile" accept="image/jpeg,image/png,image/webp,image/gif" class="form-control" />
           <img id="pImagePreview" src="${prod?.image_url ? safeImgUrl(prod.image_url) : ''}" class="${prod?.image_url ? '' : 'hidden'}" style="margin-top:8px; height:64px; border-radius:6px; border:1px solid var(--border-subtle);" alt="Preview" />
         </div>
         <div class="form-group">
-          <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
-            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} style="accent-color:#B3261E;" />
-            <span>Active in Salesperson Catalog</span>
+          <label class="sp-ex-option" for="pActive">
+            <input type="checkbox" id="pActive" ${prod ? (prod.is_active ? 'checked' : '') : 'checked'} />
+            <span>Show in the salespeople's catalogue</span>
           </label>
         </div>
-        <button type="submit" id="prodSubmitBtn" class="btn btn-primary btn-block">${isEdit ? 'Save Product' : 'Add Product to Catalog'}</button>
+        <div class="ex-form-foot">
+          <button type="button" class="btn btn-secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" id="prodSubmitBtn" class="btn btn-primary">${isEdit ? 'Save product' : 'Add product'}</button>
+        </div>
       </form>
     `);
 
@@ -2921,6 +4143,7 @@
       reader.readAsDataURL(f);
     });
 
+    watchFieldErrors($('prodForm'));
     $('prodForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('prodSubmitBtn');
@@ -2946,6 +4169,7 @@
         closeModal();
         loadProductsAndCategories();
       } catch (err) {
+        fieldErrorFrom($('prodForm'), err.message, PRODUCT_FIELD_RULES);
         showToast(err.message, true);
         btn.disabled = false;
       }
@@ -2997,20 +4221,24 @@
 
   function openCategoryModal(cat) {
     const isEdit = !!cat;
-    openModal(isEdit ? 'Edit Category' : 'Add Product Category', `
+    openModal(isEdit ? 'Edit category' : 'Add category', `
       <form id="catForm">
         <div class="form-group">
-          <label class="form-label">Category Name <span class="req">*</span></label>
+          <label class="form-label" for="catName">Category name <span class="req">*</span></label>
           <input type="text" id="catName" class="form-control" value="${escapeHtml(cat?.name || '')}" required />
         </div>
         <div class="form-group">
-          <label class="form-label">Description</label>
+          <label class="form-label" for="catDesc">Description</label>
           <textarea id="catDesc" class="form-control" rows="2">${escapeHtml(cat?.description || '')}</textarea>
         </div>
-        <button type="submit" id="catSubmitBtn" class="btn btn-primary btn-block">Save Category</button>
+        <div class="ex-form-foot">
+          <button type="button" class="btn btn-secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" id="catSubmitBtn" class="btn btn-primary">Save category</button>
+        </div>
       </form>
     `);
 
+    watchFieldErrors($('catForm'));
     $('catForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('catSubmitBtn');
@@ -3023,6 +4251,7 @@
         closeModal();
         loadProductsAndCategories();
       } catch (err) {
+        fieldErrorFrom($('catForm'), err.message, [[/name/i, 'catName'], [/^description/i, 'catDesc']]);
         showToast(err.message, true);
         btn.disabled = false;
       }
@@ -3030,7 +4259,8 @@
   }
 
   // 6. CONVERSATIONS: built-in WhatsApp + email inbox, templates, saved replies, channel settings
-  const inboxUi = { mounted: false, channel: '', liveBound: false };
+  // quiet: a chat being closed only to open another, so the address goes straight to the new one.
+  const inboxUi = { mounted: false, channel: '', liveBound: false, quiet: false };
 
   function setSideCount(id, n) {
     const el = $(id);
@@ -3054,6 +4284,8 @@
       user: state.user,
       onOpenEnquiry: (id) => openEnquiryDrawer(Number(id)),
       onNewDocument: (enquiryId) => window.LiscoDocs.openComposer({ type: 'quotation', enquiryId: Number(enquiryId) }),
+      // A 401 to a chat request signs out cleanly instead of leaving the page half-working.
+      onSessionEnded,
     });
     if (!inboxUi.liveBound) {
       inboxUi.liveBound = true;
@@ -3073,7 +4305,7 @@
     if (!inboxUi.mounted) {
       window.LiscoInbox.mount(el, {
         mode: 'admin', channel: channel || null, onOpenFromNotification: openConversation,
-        onCurrentChange: (id) => { if (state.currentView === 'inbox') setUrl(routePath('inbox', state.inboxChannel, id), id ? 'push' : 'replace'); },
+        onCurrentChange: (id) => { if (state.currentView === 'inbox' && !inboxUi.quiet) setUrl(routePath('inbox', state.inboxChannel, id), id ? 'push' : 'replace'); },
         onChannelChange: (ch, mode) => {
           const conv = mode === 'replace' ? window.LiscoInbox.current : null;
           switchView('inbox', ch, { url: mode, conv });
@@ -3085,10 +4317,21 @@
     }
   }
 
-  function openConversation(id) {
+  // Opens a chat: one step in the browser history (Back returns to what was on screen, e.g. the
+  // enquiry), on the page of the chat's own channel when it is known.
+  function openConversation(id, channel) {
+    const convId = Number(id);
+    const ch = channel === 'email' || channel === 'whatsapp' ? channel : (state.inboxChannel || 'whatsapp');
     closeDrawer();
-    switchView('inbox', state.inboxChannel || 'whatsapp');
-    window.LiscoInbox.open(Number(id));
+    // A chat still open in the inbox would be closed by the switch with a step of its own: close it
+    // first, quietly, so opening the new one is a single step and Back returns to what was on screen
+    // (the other chat too, when the inbox itself was showing).
+    if (window.LiscoInbox.current && Number(window.LiscoInbox.current) !== convId) {
+      inboxUi.quiet = true;
+      try { window.LiscoInbox.close(); } finally { inboxUi.quiet = false; }
+    }
+    switchView('inbox', ch, { conv: convId });
+    window.LiscoInbox.open(convId);
   }
 
   // Welcome status of one visitor on one channel.
@@ -3134,18 +4377,23 @@
       </div>`;
   }
 
-  function wireConversationsPanel(e, id) {
-    document.querySelectorAll('.conv-open-btn').forEach((btn) => btn.addEventListener('click', async () => {
+  // `onChange(parts)` draws the drawer's parts again after a welcome is sent.
+  function wireConversationsPanel(e, id, root = document, onChange = null) {
+    root.querySelectorAll('.conv-open-btn').forEach((btn) => btn.addEventListener('click', async () => {
+      // Going to the chat closes the drawer: ask before dropping what is typed in it.
+      const U = window.LiscoUnsaved;
+      if (U && U.isDirty() && !(await U.ask())) return;
       btn.disabled = true;
       try {
         const convId = await window.LiscoInbox.conversationForEnquiry(Number(id), btn.dataset.channel);
-        openConversation(convId);
+        if (U) U.clear();
+        openConversation(convId, btn.dataset.channel);
       } catch (err) {
         showToast(err.message, true);
         btn.disabled = false;
       }
     }));
-    document.querySelectorAll('.conv-welcome-btn').forEach((btn) => btn.addEventListener('click', () => {
+    root.querySelectorAll('.conv-welcome-btn').forEach((btn) => btn.addEventListener('click', () => {
       const ch = btn.dataset.channel;
       const what = ch === 'email' ? 'welcome email' : 'WhatsApp welcome';
       confirmAction(`Send the ${what}?`, `${e.contact_name || 'This visitor'} gets the ${what} for their exhibition now.`, 'Send', async () => {
@@ -3156,7 +4404,8 @@
           if (st && st.status === 'failed') showToast(st.error || 'It could not be sent', true);
           else if (st && st.status === 'skipped') showToast(st.error || 'Not sent', true);
           else showToast(ch === 'email' ? 'Welcome email sent' : 'WhatsApp welcome sent');
-          openEnquiryDrawer(Number(id));
+          if (onChange) onChange(['conv', 'history']);
+          else openEnquiryDrawer(Number(id));
         } catch (err) {
           showToast(err.message, true);
           btn.disabled = false;
@@ -3211,7 +4460,8 @@
     const problems = [...(wa.error ? [wa.error] : []), ...(wa.healthProblems || [])];
     $('waProblems').innerHTML = problems.map((p) => `<div>${escapeHtml(p)}</div>`).join('');
     $('waProblems').classList.toggle('hidden', !problems.length);
-    $('waSyncTemplatesBtn').disabled = !wa.templatesEnabled;
+    setWhy($('waSyncTemplatesBtn'), 'waSyncWhy', wa.templatesEnabled ? ''
+      : (wa.configured ? 'Loading templates needs WHATSAPP_WABA_ID in .env (then restart LISCO).' : "WhatsApp isn't set up yet (see Status above), so there are no templates to load."));
 
     const em = st.email || {};
     const emBadge = $('emailStatusBadge');
@@ -3223,16 +4473,31 @@
       ['Sender name', em.fromName || '—'],
       ['Sends with', em.smtpHost || '—'],
       ['Reads replies with', em.imapHost ? `${em.imapHost}, every ${em.pollSeconds}s` : 'Not set (EMAIL_IMAP_HOST): replies are not read'],
-      ['Last check', em.lastPollAt ? new Date(em.lastPollAt).toLocaleString() : 'Not yet'],
+      ['Last check', em.lastPollAt ? (window.LiscoTime.dateTime(em.lastPollAt) || 'Not yet') : 'Not yet'],
       ...(em.lastError ? [['Last error', em.lastError]] : []),
     ] : [
       ['Status', 'Add EMAIL_SMTP_HOST, EMAIL_USER and EMAIL_PASSWORD to .env and restart LISCO'],
     ]);
-    $('emailTestBtn').disabled = !em.canSend;
-    $('emailPollBtn').disabled = !em.canReceive;
+    const noEmail = "Email isn't set up yet (see Status above), so no test can be sent and no replies are read.";
+    setWhy($('emailTestBtn'), 'emailWhy', em.canSend ? '' : noEmail);
+    setWhy($('emailPollBtn'), 'emailWhy', em.canReceive ? '' : (em.canSend ? 'Replies are not read: add EMAIL_IMAP_HOST to .env and restart LISCO.' : noEmail));
     if (!$('emailTestTo').value && state.user) $('emailTestTo').value = state.user.email || '';
 
     $('navChannelDot').classList.toggle('hidden', Boolean(wa.configured && em.canSend));
+  }
+
+  // A button that can't be used says why: on hover, and in a line under the buttons (one line can
+  // serve several buttons).
+  function setWhy(btn, hintId, reason) {
+    btn.disabled = Boolean(reason);
+    btn.title = reason;
+    if (reason) btn.setAttribute('aria-describedby', hintId);
+    else btn.removeAttribute('aria-describedby');
+    const hint = $(hintId);
+    if (!hint) return;
+    const reasons = [...new Set(Array.from(document.querySelectorAll(`[aria-describedby="${hintId}"]`)).map((b) => b.title).filter(Boolean))];
+    hint.textContent = reasons.join(' ');
+    hint.classList.toggle('hidden', !reasons.length);
   }
 
   async function withBusy(btn, busyText, fn) {
@@ -3275,17 +4540,17 @@
       <tr>
         <td><code>/${escapeHtml(r.shortCode)}</code></td>
         <td><span class="clamp-2" title="${escapeHtml(r.content)}">${escapeHtml(r.content)}</span></td>
-        <td><div style="display:flex; gap:6px; justify-content:flex-end;">
-          <button type="button" class="btn btn-secondary btn-sm canned-edit" data-id="${r.id}">Edit</button>
+        <td><div class="row-actions">
+          ${iconBtn('canned-edit', r.id, 'edit', `Edit /${r.shortCode}`)}
           <button type="button" class="btn btn-outline btn-sm canned-del" data-id="${r.id}">Remove</button>
         </div></td>
       </tr>`).join('') || '<tr><td colspan="3" class="empty-state">No saved replies yet.</td></tr>';
     $('labelTableBody').innerHTML = (l.labels || []).map((r) => `
       <tr>
-        <td><span class="label-pill" style="--label:${escapeHtml(r.color)}">${escapeHtml(r.name)}</span></td>
-        <td class="tabular">${r.used} conversation${r.used === 1 ? '' : 's'}</td>
-        <td><div style="display:flex; gap:6px; justify-content:flex-end;">
-          <button type="button" class="btn btn-secondary btn-sm label-edit" data-id="${r.id}">Edit</button>
+        <td><span class="label-pill" style="--label:${escapeHtml(r.color)}">${escapeHtml(r.name)}</span><div class="cell-sub label-used-sub">Used on ${r.used} conversation${r.used === 1 ? '' : 's'}</div></td>
+        <td class="tabular label-used">${r.used} conversation${r.used === 1 ? '' : 's'}</td>
+        <td><div class="row-actions">
+          ${iconBtn('label-edit', r.id, 'edit', `Edit label ${r.name}`)}
           <button type="button" class="btn btn-outline btn-sm label-del" data-id="${r.id}">Remove</button>
         </div></td>
       </tr>`).join('') || '<tr><td colspan="3" class="empty-state">No labels yet.</td></tr>';
@@ -3318,21 +4583,36 @@
       <form id="cannedForm">
         <div class="form-group">
           <label class="form-label" for="cannedCode">Short code <span class="req">*</span></label>
-          <input type="text" id="cannedCode" class="form-control" maxlength="40" required value="${escapeHtml(row?.shortCode || '')}" placeholder="e.g. address" />
-          <p class="field-hint">Type /${escapeHtml(row?.shortCode || 'address')} in a reply to insert it. Letters, numbers, - and _.</p>
+          <input type="text" id="cannedCode" class="form-control" maxlength="40" required value="${escapeHtml(row?.shortCode || '')}" placeholder="e.g. address" aria-describedby="cannedCodeHint" autocapitalize="none" spellcheck="false" />
+          <p class="field-hint" id="cannedCodeHint">Type /${escapeHtml(row?.shortCode || 'address')} in a reply to insert it. Letters, numbers, - and _.</p>
         </div>
         <div class="form-group">
           <label class="form-label" for="cannedText">Reply text <span class="req">*</span></label>
           <textarea id="cannedText" class="form-control" rows="6" maxlength="4000" required>${escapeHtml(row?.content || '')}</textarea>
         </div>
-        <button type="submit" class="btn btn-primary btn-block" id="cannedSaveBtn">Save</button>
+        <div class="ex-form-foot">
+          <button type="button" class="btn btn-secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" class="btn btn-primary" id="cannedSaveBtn">Save</button>
+        </div>
       </form>`);
+    // The hint shows the short code the way it is saved: small letters, no slash.
+    const codeHint = () => {
+      const code = $('cannedCode').value.trim().toLowerCase().replace(/^\//, '');
+      $('cannedCodeHint').textContent = `Type /${code || 'address'} in a reply to insert it. Letters, numbers, - and _.`;
+    };
+    $('cannedCode').addEventListener('input', codeHint);
+    watchFieldErrors($('cannedForm'));
     $('cannedForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       withBusy($('cannedSaveBtn'), 'Saving…', async () => {
         const body = JSON.stringify({ shortCode: $('cannedCode').value.trim(), content: $('cannedText').value.trim() });
-        if (row) await api(`/api/inbox/canned/${row.id}`, { method: 'PUT', body });
-        else await api('/api/inbox/canned', { method: 'POST', body });
+        try {
+          if (row) await api(`/api/inbox/canned/${row.id}`, { method: 'PUT', body });
+          else await api('/api/inbox/canned', { method: 'POST', body });
+        } catch (err) {
+          fieldErrorFrom($('cannedForm'), err.message, [[/short code/i, 'cannedCode'], [/reply text/i, 'cannedText']]);
+          throw err;
+        }
         window.LiscoInbox.invalidateTemplates();
         closeModal();
         showToast('Saved reply saved');
@@ -3346,20 +4626,46 @@
       <form id="labelForm">
         <div class="form-group">
           <label class="form-label" for="labelName">Name <span class="req">*</span></label>
-          <input type="text" id="labelName" class="form-control" maxlength="40" required value="${escapeHtml(row?.name || '')}" placeholder="e.g. hot" />
+          <input type="text" id="labelName" class="form-control" maxlength="40" required value="${escapeHtml(row?.name || '')}" placeholder="e.g. Hot lead" aria-describedby="labelNameHint" />
+          <p class="field-hint" id="labelNameHint">Letters, numbers, spaces, - and _.</p>
         </div>
         <div class="form-group">
           <label class="form-label" for="labelColor">Colour</label>
           <input type="color" id="labelColor" class="form-control" style="height:40px; padding:4px;" value="${escapeHtml(row?.color || '#B3261E')}" />
         </div>
-        <button type="submit" class="btn btn-primary btn-block" id="labelSaveBtn">Save</button>
+        <div class="label-preview"><span class="form-label">Shows as</span> <span class="label-pill" id="labelPreview" aria-live="polite"></span></div>
+        <div class="ex-form-foot">
+          <button type="button" class="btn btn-secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" class="btn btn-primary" id="labelSaveBtn">Save</button>
+        </div>
       </form>`);
+    // The label as it will be saved: as typed, with extra spaces taken out.
+    // The server's rule (routes/inbox.js readLabel): letters (with their marks) and numbers, spaces,
+    // - and _; the joiners ZWJ / ZWNJ inside a word, as Malayalam and Hindi names have them.
+    const LABEL_NAME = /^(?:[\p{L}\p{N}](?:[\p{Mn}\p{Mc}]|[\u200C\u200D](?=[\p{L}\p{Mn}\p{Mc}]))*|[ _-])+$/u;
+    const labelNameOk = (name) => LABEL_NAME.test(name) && /[\p{L}\p{N}]/u.test(name)
+      && !/\p{Default_Ignorable_Code_Point}/u.test(name.replace(/[\u200C\u200D]/g, ''));
+    const tidyLabel = () => $('labelName').value.normalize('NFC').trim().replace(/\s+/g, ' ');
+    const labelPreview = () => {
+      const name = tidyLabel();
+      $('labelPreview').textContent = name || 'Label name';
+      $('labelPreview').style.setProperty('--label', $('labelColor').value);
+      setFieldError($('labelName'), name && !labelNameOk(name) ? 'A label name can only have letters, numbers, spaces, - and _' : '');
+    };
+    $('labelName').addEventListener('input', labelPreview);
+    $('labelColor').addEventListener('input', labelPreview);
+    labelPreview();
     $('labelForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       withBusy($('labelSaveBtn'), 'Saving…', async () => {
-        const body = JSON.stringify({ name: $('labelName').value.trim(), color: $('labelColor').value });
-        if (row) await api(`/api/inbox/labels/${row.id}`, { method: 'PUT', body });
-        else await api('/api/inbox/labels', { method: 'POST', body });
+        const body = JSON.stringify({ name: tidyLabel(), color: $('labelColor').value });
+        try {
+          if (row) await api(`/api/inbox/labels/${row.id}`, { method: 'PUT', body });
+          else await api('/api/inbox/labels', { method: 'POST', body });
+        } catch (err) {
+          fieldErrorFrom($('labelForm'), err.message, [[/label/i, 'labelName'], [/colou?r/i, 'labelColor']]);
+          throw err;
+        }
         window.LiscoInbox.reloadLabels();
         closeModal();
         showToast('Label saved');
@@ -3481,12 +4787,7 @@
       $(id).addEventListener('focus', () => { lastFocus = $(id); });
     });
     document.querySelectorAll('.et-insert').forEach((b) => b.addEventListener('click', () => {
-      const ta = lastFocus;
-      const token = `{{${b.dataset.field}}}`;
-      const start = ta.selectionStart ?? ta.value.length;
-      ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
-      ta.focus();
-      ta.selectionStart = ta.selectionEnd = start + token.length;
+      insertField(lastFocus, `{{${b.dataset.field}}}`);
       preview();
     }));
     preview();
@@ -3558,7 +4859,16 @@
       state.welcomeTemplates = [];
       showToast(err.message, true);
     }
+    syncWtRefresh();
     renderWelcomeTemplates();
+  }
+
+  // "Refresh from Meta" only works once the WhatsApp Business account is set up.
+  function syncWtRefresh() {
+    const btn = $('wtRefreshBtn');
+    if (!btn || btn.dataset.busy) return;
+    btn.disabled = !state.wtMeta.metaEnabled;
+    btn.title = state.wtMeta.metaEnabled ? '' : 'WhatsApp is not set up yet. See Settings › Channels.';
   }
 
   function metaTemplateFor(entry) {
@@ -3655,7 +4965,17 @@
     const isEdit = !!entry;
     const canWrite = state.wtMeta.metaEnabled && !isEdit;
     const order = { approved: 0, pending: 1 };
-    const templates = [...state.waTemplates].sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2));
+    // Only templates that can be a welcome are offered (the one already chosen stays, so it can be
+    // seen and changed); the others are named with the reason, so nobody wonders where they went.
+    const isCurrent = (t) => Boolean(entry && t.name === entry.templateName && t.language === entry.language);
+    const unusable = state.waTemplates.filter((t) => t.welcomeProblem && !isCurrent(t));
+    const templates = state.waTemplates.filter((t) => !t.welcomeProblem || isCurrent(t))
+      .sort((a, b) => (order[String(a.status).toLowerCase()] ?? 2) - (order[String(b.status).toLowerCase()] ?? 2));
+    const unusableNote = unusable.length ? `
+                <div class="wt-unusable" id="wtUnusable">
+                  <p class="field-hint"><b>${unusable.length} template${unusable.length === 1 ? '' : 's'} can't be used for a welcome:</b></p>
+                  <ul>${unusable.map((t) => `<li>${escapeHtml(t.welcomeProblem)}.</li>`).join('')}</ul>
+                </div>` : '';
     const fieldButtons = Object.entries(state.wtMeta.fields).map(([k, v]) => `<button type="button" class="tpl-field wt-insert" data-field="${k}">${escapeHtml(v)}</button>`).join('');
 
     openModal(isEdit ? `Edit welcome message: ${entry.label}` : 'Add welcome message', `
@@ -3683,9 +5003,10 @@
                   ${templates.length ? '<option value="">Choose a template</option>' + templates.map((t) => {
                     const st = String(t.status || '').toLowerCase();
                     return `<option value="${escapeHtml(`${t.name}|${t.language}`)}">${escapeHtml(t.name)} · ${escapeHtml(t.language)}${st === 'approved' ? '' : ` (${escapeHtml(st || 'not approved')})`}</option>`;
-                  }).join('') : '<option value="">No templates yet: click "Refresh from Meta"</option>'}
+                  }).join('') : `<option value="">${unusable.length ? 'None of your templates can be a welcome yet' : 'No templates yet: click "Refresh from Meta"'}</option>`}
                 </select>
                 ${state.wtMeta.metaEnabled ? '' : '<p class="field-hint">Templates are made at Meta (WhatsApp Manager → Message templates). After making one, click "Refresh from Meta" on this page.</p>'}
+                ${unusableNote}
               </div>
               <div id="wtParamsWrap" class="hidden">
                 <div class="form-label">Fill the placeholders with</div>
@@ -3784,6 +5105,7 @@
       }
     }
     renderParams(entry ? entry.params : null);
+    watchFieldErrors($('wtForm'));
     $('wtTemplate').addEventListener('change', () => renderParams(null));
     $('wtParamsList').addEventListener('change', waPreview);
 
@@ -3797,12 +5119,7 @@
       }));
       $('wtBody').addEventListener('input', waPreview);
       document.querySelectorAll('.wt-insert').forEach((b) => b.addEventListener('click', () => {
-        const ta = $('wtBody');
-        const token = `{{${b.dataset.field}}}`;
-        const start = ta.selectionStart ?? ta.value.length;
-        ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
-        ta.focus();
-        ta.selectionStart = ta.selectionEnd = start + token.length;
+        insertField($('wtBody'), `{{${b.dataset.field}}}`);
         waPreview();
       }));
     }
@@ -3821,9 +5138,23 @@
       } else {
         const t = chosenTemplate();
         const v = $('wtTemplate').value;
-        if (!v) { showToast('Choose a Meta template', true); return; }
+        if (!v) {
+          setFieldError($('wtTemplate'), 'Choose a Meta template.');
+          showToast('Choose a Meta template', true);
+          $('wtTemplate').focus();
+          return;
+        }
         const [name, language] = v.split('|');
-        payload = { label, templateName: name, language, params: Array.from($('wtParamsList').querySelectorAll('select')).map((s) => s.value), isDefault };
+        const fields = Array.from($('wtParamsList').querySelectorAll('select')).map((s) => s.value);
+        // Each blank of the template needs one field, no more and no less.
+        const blanks = t ? Number(t.variableCount || 0) : fields.length;
+        if (fields.length !== blanks || fields.some((f) => !f)) {
+          const msg = `This template has ${blanks} blank${blanks === 1 ? '' : 's'}: choose a field for each.`;
+          setFieldError($('wtTemplate'), msg);
+          showToast(msg, true);
+          return;
+        }
+        payload = { label, templateName: name, language, params: fields, isDefault };
         if (isEdit) { url = `/api/welcome-templates/${entry.id}`; method = 'PUT'; }
         if (t && String(t.status || '').toLowerCase() !== 'approved') payload.warn = true;
       }
@@ -3839,8 +5170,11 @@
           showToast('Sent to Meta for approval. Click "Refresh from Meta" in a few minutes to see its status.');
           await reloadWaTemplates();
           renderAllWaTemplates();
+        } else if (res.warning) {
+          // Saved, but the server could not check it (e.g. Meta could not be reached): say so.
+          showToast(res.warning, true, 9000);
         } else {
-          showToast(warn ? 'Saved. Meta has not approved this template yet, so visitors will not get it until it is.' : 'Saved', warn);
+          showToast(warn ? 'Saved. Meta has not approved this template yet, so visitors will not get it until it is.' : 'Saved', warn, warn ? 7000 : 3500);
         }
         renderWelcomeTemplates();
       } catch (err) {
@@ -3855,6 +5189,7 @@
   $('wtRefreshBtn').addEventListener('click', async () => {
     const btn = $('wtRefreshBtn');
     btn.disabled = true;
+    btn.dataset.busy = '1';
     btn.textContent = 'Refreshing…';
     try {
       await api('/api/welcome-templates/refresh', { method: 'POST' });
@@ -3866,8 +5201,9 @@
     } catch (err) {
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
+      delete btn.dataset.busy;
       btn.textContent = 'Refresh from Meta';
+      syncWtRefresh();
     }
   });
 
@@ -3876,33 +5212,74 @@
   // changes. The figures are fetched once per filter and reused while you switch tabs.
   const rupees = (n) => `\u20b9${Math.round(Number(n || 0)).toLocaleString('en-IN')}`;
   const plural = (n, one, many) => `${Number(n || 0).toLocaleString('en-IN')} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
-  const utcDay = (d) => d.toISOString().slice(0, 10);
-  const dayAdd = (iso, n) => utcDay(new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000));
-  const fmtDay = (iso, year) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
-  const fmtMonth = (ym, long) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit', timeZone: 'UTC' });
+  // Days are India days, the same ones the server counts in.
+  const dayAdd = (iso, n) => window.LiscoTime.addDays(iso, n);
+  const fmtDay = (iso, year) => window.LiscoTime.day(iso, year ? {} : { year: undefined });
+  const fmtMonth = (ym, long) => window.LiscoTime.day(`${ym}-01`, { day: undefined, month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit' });
+  const monthEnd = (ym) => dayAdd(window.LiscoTime.monthStart(`${ym}-01`, 1), -1);
 
+  const REP_PERIODS = ['all', 'today', '7d', '30d', 'month', 'lastmonth', 'fy'];
   function periodRange(period) {
-    const today = utcDay(new Date());
-    const t = new Date(`${today}T00:00:00Z`);
-    const y = t.getUTCFullYear();
-    const m = t.getUTCMonth();
-    const ymd = (yy, mm, dd) => utcDay(new Date(Date.UTC(yy, mm, dd)));
+    const T = window.LiscoTime;
+    const today = T.today();
+    const [y, m] = today.split('-').map(Number); // m: 1-12
     switch (period) {
       case 'all': return ['', ''];
       case 'today': return [today, today];
       case '7d': return [dayAdd(today, -6), today];
       case '30d': return [dayAdd(today, -29), today];
-      case 'month': return [ymd(y, m, 1), today];
-      case 'lastmonth': return [ymd(y, m - 1, 1), ymd(y, m, 0)];
-      case 'fy': return [ymd(m >= 3 ? y : y - 1, 3, 1), today]; // Indian financial year: 1 April to 31 March
+      case 'month': return [T.monthStart(today), today];
+      case 'lastmonth': return [T.monthStart(today, -1), dayAdd(T.monthStart(today), -1)];
+      case 'fy': return [`${m >= 4 ? y : y - 1}-04-01`, today]; // Indian financial year: 1 April to 31 March
       default: return null;
     }
   }
   function periodFor(from, to) {
-    return ['all', 'today', '7d', '30d', 'month', 'lastmonth', 'fy'].find((p) => {
+    return REP_PERIODS.find((p) => {
       const r = periodRange(p);
       return r[0] === from && r[1] === to;
     }) || 'custom';
+  }
+
+  // The tab is in the path; the exhibition and period in the address
+  // (/admin/reports/sales?exhibitionId=2&period=month, or from= and to= for custom dates), replaced
+  // rather than added, so a refresh, Back or a shared link shows the same report. A plain address
+  // (the menu, another tab) keeps the filters as they were.
+  const REP_URL_KEYS = ['exhibitionId', 'period', 'from', 'to'];
+  const onReportsPage = () => /^\/admin\/reports(\/|$)/.test(window.location.pathname);
+  function repFromUrl() {
+    if (!onReportsPage()) return;
+    const p = new URLSearchParams(window.location.search);
+    if (!REP_URL_KEYS.some((k) => p.has(k))) return;
+    const ex = p.get('exhibitionId') || '';
+    $('repExhibitionFilter').value = /^\d+$/.test(ex) ? ex : ''; // one the list does not have: all exhibitions
+    const period = p.get('period') || '';
+    if (REP_PERIODS.includes(period)) {
+      // A period is worked out again from today, so "Last 7 days" stays the last 7 days.
+      const [from, to] = periodRange(period);
+      $('repDateFrom').value = from;
+      $('repDateTo').value = to;
+      $('repPeriod').value = period;
+    } else {
+      const day = (k) => { const v = p.get(k) || ''; return window.LiscoTime.isFullDay(v) ? v : ''; };
+      $('repDateFrom').value = day('from');
+      $('repDateTo').value = day('to');
+      $('repPeriod').value = periodFor($('repDateFrom').value, $('repDateTo').value);
+    }
+  }
+  function repToUrl() {
+    if (!onReportsPage()) return;
+    const period = $('repPeriod').value;
+    const custom = period === 'custom';
+    filtersToUrl([
+      ['exhibitionId', $('repExhibitionFilter').value],
+      ['period', custom || period === 'all' ? '' : period],
+      ['from', custom ? $('repDateFrom').value : ''],
+      ['to', custom ? $('repDateTo').value : ''],
+    ]);
+  }
+  function repReversed() {
+    return datesReversed('repDateFrom', 'repDateTo', 'repRangeError', document.querySelectorAll('#view-reports [data-rep-panel]'), Boolean(rep.analytics));
   }
   function repFilters() {
     return { exhibitionId: $('repExhibitionFilter').value, dateFrom: $('repDateFrom').value, dateTo: $('repDateTo').value };
@@ -3927,11 +5304,21 @@
     document.querySelectorAll('[data-rep-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.repPanel !== current));
   }
 
-  async function loadReports() {
+  // fromUrl: the page (or a tab) is being entered, so the address says which filters to show first.
+  // A load started by a change of the filters never reads it: the fields are what is being typed.
+  async function loadReports({ fromUrl = false } = {}) {
+    if (fromUrl) repFromUrl();
     showReportTab(state.reportTab);
+    if (rep.analytics && !trendFits()) renderTrend(); // drawn while its tab was hidden
+    if (typingDate('repDateFrom', 'repDateTo')) return; // a year still being typed
+    repToUrl();
     const f = repFilters();
     $('repResetBtn').classList.toggle('hidden', !(f.exhibitionId || f.dateFrom || f.dateTo));
-    if (rangeIsInverted('repDateFrom', 'repDateTo')) return;
+    if (repReversed()) {
+      rep.seq += 1; // figures still on their way were asked for with other dates
+      $('view-reports').classList.remove('rep-loading');
+      return;
+    }
     const key = JSON.stringify(f);
     if (rep.analytics && rep.key === key && Date.now() - rep.at < 120000) return;
     const seq = ++rep.seq;
@@ -3978,6 +5365,21 @@
 
   const repEmpty = (text) => `<div class="rep-empty">${escapeHtml(text)}</div>`;
 
+  // A sales tile opens its list with the report's exhibition and dates (India days) in the address
+  // the list pages read: /admin/quotations?exhibition=2&from=2026-12-01&to=2026-12-25&stage=accepted,
+  // /admin/payments?exhibition=2&from=… (Received) and /admin/payments?exhibition=2&tab=due (Due).
+  function openSalesList(view, type, extra = {}, withDates = true) {
+    const f = repFilters();
+    const p = new URLSearchParams();
+    if (f.exhibitionId) p.set('exhibition', f.exhibitionId);
+    if (withDates && f.dateFrom) p.set('from', f.dateFrom);
+    if (withDates && f.dateTo) p.set('to', f.dateTo);
+    Object.entries(extra).forEach(([k, v]) => { if (v) p.set(k, v); });
+    const q = p.toString();
+    window.history.pushState(null, '', `${routePath(view, type)}${q ? `?${q}` : ''}`);
+    switchView(view, type, { url: null });
+  }
+
   function renderSalesReport() {
     const s = rep.sales;
     if (!s || s.error) {
@@ -3988,11 +5390,11 @@
     }
     const t = s.totals;
     renderKpis($('repSalesKpis'), [
-      { icon: 'file', tone: 'blue', label: 'Quoted', value: rupees(t.quoted), hint: plural(t.quotations, 'quotation'), onClick: () => switchView('documents', 'quotation') },
-      { icon: 'check', tone: 'green', label: 'Won', value: rupees(t.acceptedValue), hint: t.winRate === null ? plural(t.accepted, 'accepted', 'accepted') : `${t.accepted} accepted &middot; ${t.winRate}%`, title: t.winRate === null ? '' : `Win rate ${t.winRate}%` },
-      { icon: 'receipt', tone: 'violet', label: 'Invoiced', value: rupees(t.invoiced), hint: 'After credit notes', title: 'Tax invoices issued, less credit notes', onClick: () => switchView('documents', 'invoice') },
-      { icon: 'wallet', tone: 'teal', label: 'Received', value: rupees(t.received), hint: 'Payments recorded', onClick: () => switchView('payments') },
-      { icon: 'clock', tone: 'amber', label: 'Due', value: rupees(t.outstanding), hint: 'Still to collect', title: 'Unpaid on open proforma and tax invoices, whenever they were made', alert: t.outstanding > 0, onClick: () => switchView('payments') },
+      { icon: 'file', tone: 'blue', label: 'Quoted', value: rupees(t.quoted), hint: plural(t.quotations, 'quotation'), onClick: () => openSalesList('documents', 'quotation') },
+      { icon: 'check', tone: 'green', label: 'Won', value: rupees(t.acceptedValue), hint: t.winRate === null ? plural(t.accepted, 'accepted', 'accepted') : `${t.accepted} accepted &middot; ${t.winRate}%`, title: t.winRate === null ? 'Show the accepted quotations' : `Win rate ${t.winRate}%. Show the accepted quotations`, onClick: () => openSalesList('documents', 'quotation', { stage: 'accepted' }) },
+      { icon: 'receipt', tone: 'violet', label: 'Invoiced', value: rupees(t.invoiced), hint: 'After credit notes', title: 'Tax invoices issued, less credit notes', onClick: () => openSalesList('documents', 'invoice', { stage: 'issued' }) },
+      { icon: 'wallet', tone: 'teal', label: 'Received', value: rupees(t.received), hint: 'Payments recorded', onClick: () => openSalesList('payments', null) },
+      { icon: 'clock', tone: 'amber', label: 'Due', value: rupees(t.outstanding), hint: 'Still to collect', title: 'Unpaid on open proforma and tax invoices, whenever they were made', alert: t.outstanding > 0, onClick: () => openSalesList('payments', null, { tab: 'due' }, false) },
     ]);
     const decided = t.accepted + t.rejected + t.expired;
     renderDonut($('repQuoteOutcome'), [
@@ -4027,13 +5429,16 @@
     let perDay = '';
     if (f.dateFrom && f.dateTo && total) {
       const days = Math.round((Date.parse(`${f.dateTo}T00:00:00Z`) - Date.parse(`${f.dateFrom}T00:00:00Z`)) / 86400000) + 1;
-      perDay = `${(total / days).toLocaleString('en-IN', { maximumFractionDigits: 1 })} a day on average`;
+      const avg = (n, unit) => `${n.toLocaleString('en-IN', { maximumFractionDigits: 1 })} a ${unit} on average`;
+      // Fewer than one in 20 days would read "0 a day": then it is per month.
+      perDay = total / days >= 0.05 ? avg(total / days, 'day') : avg((total / days) * 30, 'month');
     }
     renderKpis($('repEnqKpis'), [
       { icon: 'enquiries', tone: 'blue', label: 'Enquiries', value: total.toLocaleString('en-IN'), hint: perDay || 'Open the list', onClick: () => repDrill() },
       { icon: 'check', tone: 'green', label: 'Qualified leads', value: String(st.qualified || 0), hint: `${pct(st.qualified || 0)}% of enquiries`, onClick: () => repDrill({ status: 'qualified' }) },
       k.welcomeFailed > 0
-        ? { icon: 'send', tone: 'red', label: 'Welcome message', value: String(k.welcomed), hint: `sent &middot; <strong>${k.welcomeFailed} not delivered</strong>`, alert: true, title: 'Show the enquiries whose welcome message was not delivered', onClick: () => repDrill({ welcomeStatus: 'failed' }) }
+        // The number on the tile is the number of enquiries it opens.
+        ? { icon: 'send', tone: 'red', label: 'Welcome not delivered', value: String(k.welcomeFailed), hint: `${Number(k.welcomed).toLocaleString('en-IN')} sent on WhatsApp or email`, alert: true, title: 'Show the enquiries whose welcome message was not delivered', onClick: () => repDrill({ welcomeStatus: 'failed' }) }
         : { icon: 'send', tone: 'teal', label: 'Welcome message sent', value: String(k.welcomed), hint: 'On WhatsApp or email', onClick: () => repDrill({ welcomeStatus: 'sent,delivered,read' }) },
       { icon: 'calendar', tone: 'amber', label: 'Follow-ups pending', value: String(fu.pending), hint: fu.total ? `${fu.completed} of ${fu.total} done` : 'None planned' },
     ]);
@@ -4052,11 +5457,17 @@
     }
   }
 
+  // Whether the trend chart on screen was drawn for the width it has now.
+  function trendFits() {
+    const box = $('repTrendChart');
+    return !box.querySelector('.rep-cols') || !box.clientWidth || Math.abs(box.clientWidth - Number(box.dataset.width || 0)) < 8;
+  }
+
   // Enquiries per day or per month. Long ranges start by month; up to 60 days are shown by day.
   function renderTrend() {
     const a = rep.analytics;
     const f = repFilters();
-    const today = utcDay(new Date());
+    const today = (a && a.today) || window.LiscoTime.today(); // an India day
     const daily = a.dailyStats || [];
     const end = f.dateTo || today;
     const start = f.dateFrom || (daily[0] && daily[0].day) || dayAdd(end, -13);
@@ -4089,7 +5500,7 @@
       }
       if (months.length > 24) note = 'Showing the last 24 months of this period. ';
       points = months.slice(-24).map((ym) => {
-        const last = utcDay(new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)));
+        const last = monthEnd(ym);
         const from = f.dateFrom && f.dateFrom > `${ym}-01` ? f.dateFrom : `${ym}-01`;
         const to = f.dateTo && f.dateTo < last ? f.dateTo : last;
         return { key: ym, value: byMonth.get(ym) || 0, short: fmtMonth(ym), long: fmtMonth(ym, true), from, to };
@@ -4103,7 +5514,11 @@
     }
     const max = Math.max(1, ...points.map((p) => p.value));
     const best = points.reduce((b, p) => (p.value > b.value ? p : b), points[0]);
-    const every = Math.ceil(points.length / 12);
+    // As many labels as fit side by side (at most 12), so they never run into each other on a phone.
+    box.dataset.width = String(box.clientWidth);
+    const width = box.clientWidth ? box.clientWidth - 32 : ($('view-reports').clientWidth || window.innerWidth) - 34;
+    const fit = Math.max(2, Math.min(12, Math.floor(width / (mode === 'day' ? 46 : 54))));
+    const every = Math.ceil(points.length / fit);
     const unit = mode === 'day' ? 'day' : 'month';
     box.innerHTML = `
       <div class="cols-summary"><strong class="tabular">${sum.toLocaleString('en-IN')}</strong> ${sum === 1 ? 'enquiry' : 'enquiries'}
@@ -4111,11 +5526,11 @@
       <div class="cols rep-cols" style="grid-template-columns: repeat(${points.length}, minmax(0, 1fr))" role="img" aria-label="Enquiries per ${unit}">
         ${points.map((p, i) => `
           <button type="button" class="col" data-i="${i}" title="${escapeHtml(p.long)}: ${p.value} ${p.value === 1 ? 'enquiry' : 'enquiries'}">
-            <span class="col-plot">
+            <span class="col-plot" style="min-width:0">
               ${points.length <= 31 ? `<span class="col-val tabular">${p.value || ''}</span>` : ''}
               <span class="col-bar" style="height:${p.value ? Math.max(3, (p.value / max) * 85) : 0}%"></span>
             </span>
-            <span class="col-day">${(points.length - 1 - i) % every === 0 ? escapeHtml(p.short) : '&nbsp;'}</span>
+            <span class="col-day" style="${COL_LABEL_STYLE}">${(points.length - 1 - i) % every === 0 ? escapeHtml(p.short) : '&nbsp;'}</span>
           </button>`).join('')}
       </div>`;
     box.querySelectorAll('[data-i]').forEach((el) => el.addEventListener('click', () => {
@@ -4141,11 +5556,11 @@
     const s = rep.sales && !rep.sales.error ? rep.sales : null;
     const money = new Map((s ? s.bySalesperson : []).map((x) => [Number(x.id), x]));
     const rows = (a.bySalesperson || []).map((u) => ({
-      id: Number(u.id), name: u.name, active: Number(u.is_active) === 1, enquiries: Number(u.enquiry_count || 0),
+      id: Number(u.id), name: u.name, role: u.role, active: Number(u.is_active) === 1, enquiries: Number(u.enquiry_count || 0),
       qr: Number(u.qr_count || 0), ocr: Number(u.ocr_count || 0), manual: Number(u.manual_count || 0), m: money.get(Number(u.id)) || null,
     }));
-    // Quotations for visitors an admin captured: listed too, so the money adds up.
-    money.forEach((x, id) => { if (!rows.some((r) => r.id === id)) rows.push({ id, name: x.name, active: true, enquiries: null, qr: 0, ocr: 0, manual: 0, m: x, notSales: true }); });
+    // Quotations for visitors an admin captured before this period: listed too, so the money adds up.
+    money.forEach((x, id) => { if (!rows.some((r) => r.id === id)) rows.push({ id, name: x.name, role: x.role, active: true, enquiries: 0, qr: 0, ocr: 0, manual: 0, m: x }); });
     rows.sort((x, y) => (y.enquiries || 0) - (x.enquiries || 0) || ((y.m && y.m.quoted) || 0) - ((x.m && x.m.quoted) || 0) || x.name.localeCompare(y.name));
     const body = $('repSalesTableBody');
     if (!rows.length) {
@@ -4157,7 +5572,7 @@
       const m = r.m || { quotations: 0, quoted: 0, acceptedValue: 0, winRate: null, received: 0, outstanding: 0 };
       const quiet = !r.enquiries && !m.quotations && !m.received && !m.outstanding;
       return `<tr data-row-id="${r.id}" tabindex="0" class="${quiet ? 'rep-muted' : ''}" aria-label="Show the enquiries of ${escapeHtml(r.name)}">
-        <td><strong>${escapeHtml(r.name)}</strong>${r.active ? '' : ' <span class="badge badge-gray">Inactive</span>'}${r.notSales ? ' <span class="badge badge-gray">Admin</span>' : ''}</td>
+        <td><strong>${escapeHtml(r.name)}</strong>${r.role === 'admin' ? ' <span class="badge badge-gray">Admin</span>' : ''}${r.active ? '' : ' <span class="badge badge-gray">Inactive</span>'}</td>
         ${countCell(r.enquiries)}
         <td>${captureSplit(r.qr, r.ocr, r.manual)}</td>
         ${countCell(m.quotations)}${moneyCell(m.quoted)}${moneyCell(m.acceptedValue)}
@@ -4172,7 +5587,7 @@
       <td class="num tabular">${t && t.winRate !== null ? `${t.winRate}%` : '&mdash;'}</td><td class="num tabular">${t ? rupees(t.received) : '&mdash;'}</td><td class="num tabular">${t && t.outstanding > 0 ? rupees(t.outstanding) : '&mdash;'}</td></tr>`;
   }
 
-  const EX_STATUS = { active: ['Active', 'badge-green'], upcoming: ['Upcoming', 'badge-blue'], completed: ['Completed', 'badge-gray'] };
+  const EX_STATUS = { active: ['Active', 'badge-green'], upcoming: ['Upcoming', 'badge-blue'], completed: ['Completed', 'badge-gray'], cancelled: ['Cancelled', 'badge-soft-red'] };
   function exDates(start, end) {
     if (!start) return '';
     const s = String(start).slice(0, 10);
@@ -4194,11 +5609,12 @@
     }
     body.innerHTML = rows.map((x) => {
       const m = money.get(Number(x.id)) || { quotations: 0, quoted: 0, acceptedValue: 0, received: 0, outstanding: 0 };
-      const [label, cls] = EX_STATUS[x.status] || [x.status || '', 'badge-gray'];
+      const other = String(x.status || '');
+      const [label, cls] = EX_STATUS[other] || [other.charAt(0).toUpperCase() + other.slice(1).toLowerCase(), 'badge-gray'];
       const sub = [x.city, exDates(x.start_date, x.end_date)].filter(Boolean).join(' \u00b7 ');
       const quiet = !Number(x.enquiry_count) && !m.quotations;
       return `<tr data-row-id="${Number(x.id)}" tabindex="0" class="${quiet ? 'rep-muted' : ''}" aria-label="Show the enquiries from ${escapeHtml(x.name)}">
-        <td><strong>${escapeHtml(x.name)}</strong>${sub ? `<div class="cell-sub">${escapeHtml(sub)}</div>` : ''}</td>
+        <td><strong>${escapeHtml(x.name)}</strong>${x.archived ? ' <span class="badge badge-gray" title="Hidden from the lists and the stall app; its enquiries still count here">Archived</span>' : ''}${sub ? `<div class="cell-sub">${escapeHtml(sub)}</div>` : ''}</td>
         <td><span class="badge ${cls}">${escapeHtml(label)}</span></td>
         ${countCell(Number(x.active_reps || 0))}${countCell(Number(x.enquiry_count || 0))}${countCell(m.quotations)}
         ${moneyCell(m.quoted)}${moneyCell(m.acceptedValue)}${moneyCell(m.received)}${dueCell(m.outstanding)}
@@ -4248,6 +5664,8 @@
   }
 
   // Filters: a period choice fills the dates; changing a date picks the matching period (or Custom).
+  // Each change goes into the address (loadReports writes it), then the figures load for it. A date
+  // whose year is still being typed changes nothing yet.
   $('repPeriod').addEventListener('change', () => {
     const r = periodRange($('repPeriod').value);
     if (!r) { $('repDateFrom').focus(); return; }
@@ -4256,10 +5674,11 @@
     loadReports();
   });
   ['repDateFrom', 'repDateTo'].forEach((id) => $(id).addEventListener('change', () => {
+    if (typingDate('repDateFrom', 'repDateTo')) return;
     $('repPeriod').value = periodFor($('repDateFrom').value, $('repDateTo').value);
     loadReports();
   }));
-  $('repExhibitionFilter').addEventListener('change', loadReports);
+  $('repExhibitionFilter').addEventListener('change', () => loadReports());
   $('repResetBtn').addEventListener('click', () => {
     $('repExhibitionFilter').value = '';
     $('repDateFrom').value = '';
@@ -4271,6 +5690,13 @@
     rep.trend = b.dataset.repTrend;
     if (rep.analytics) renderTrend();
   }));
+  // The trend's labels are spaced for the chart's width: draw it again when that changes (a phone
+  // turned sideways, a window made narrower).
+  let trendResize = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(trendResize);
+    trendResize = setTimeout(() => { if (rep.analytics && state.currentView === 'reports' && !trendFits()) renderTrend(); }, 150);
+  });
   $('repProdSearch').addEventListener('input', () => { if (rep.analytics) renderProductReport(); });
   $('repProdCategory').addEventListener('change', () => { if (rep.analytics) renderProductReport(); });
   // Tabs: each one has its own address (Back returns to the previous tab); arrow keys move between them.
@@ -4288,12 +5714,13 @@
   });
 
   $('exportAnalyticsExcelBtn').addEventListener('click', () => {
+    if (typingDate('repDateFrom', 'repDateTo') || repReversed()) { $('repDateFrom').focus(); return; } // the message by the dates says why
     const params = new URLSearchParams();
     if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);
     if ($('repDateFrom').value) params.set('dateFrom', $('repDateFrom').value);
     if ($('repDateTo').value) params.set('dateTo', $('repDateTo').value);
     const qs = params.toString();
-    downloadFile(`/api/reports/export/excel${qs ? '?' + qs : ''}`, `exhibition-analytics-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    downloadFile(`/api/reports/export/excel${qs ? '?' + qs : ''}`, `exhibition-analytics-${window.LiscoTime.fileDay()}.xlsx`);
   });
 
   initSortableTables();

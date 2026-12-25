@@ -79,7 +79,7 @@ router.post('/email/test', requireAuth, requireAdmin, async (req, res) => {
 
 router.post('/email/poll', requireAuth, requireAdmin, async (req, res) => {
   try {
-    if (!email.canReceive()) throw new InputError('Add EMAIL_IMAP_HOST to .env to receive replies');
+    if (!email.canReceive()) throw new InputError('Reading replies is not set up yet: the mailbox\'s IMAP server (EMAIL_IMAP_HOST) is missing. See the note below.');
     const result = await email.pollOnce();
     if (result.error) throw new email.EmailError(`Could not read the mailbox: ${result.error}`);
     res.json(result);

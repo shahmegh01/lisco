@@ -332,6 +332,10 @@ function parseVCard(text) {
       }
     } else if (key === 'EMAIL' && !result.email) {
       result.email = val.replace(/^mailto:/i, '').toLowerCase();
+    } else if (key === 'URL' && isWhatsAppLink(val)) {
+      // A WhatsApp chat link holds the visitor's WhatsApp number; it is never their website.
+      const waPhone = extractWhatsAppPhone(val);
+      if (waPhone && !result.whatsappNumber) result.whatsappNumber = waPhone;
     } else if (key === 'URL' && !result.website) {
       result.website = normalizeUrl(val);
     } else if (key === 'ADR' && !result.address) {
@@ -393,7 +397,8 @@ function detectQrFormat(rawText) {
   if (t.startsWith('{') && t.endsWith('}')) return 'json';
   if (/^mailto:/i.test(t) || /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(t)) return 'email';
   if (/^tel:/i.test(t) || (/^[\d\s+()-]{7,20}$/.test(t) && cleanPhone(t))) return 'phone';
-  if (/(?:wa\.me\/|whatsapp\.com\/send)/i.test(t)) return 'whatsapp_url';
+  if (/(?:wa\.me\/|whatsapp\.com\/send)/i.test(t) || isWhatsAppLink(t)) return 'whatsapp_url';
+  if (isNotAContact(t)) return 'not_contact';
   if (isSingleUrl(t)) return 'url';
   return 'text';
 }
@@ -424,8 +429,13 @@ function parseMeCard(text) {
     else if (key === 'ORG' || key === 'C') result.companyName = val;
     else if ((key === 'TEL' || key === 'TEL-AV' || key === 'M') && !result.mobile) result.mobile = cleanPhone(val);
     else if ((key === 'EMAIL' || key === 'E') && !result.email) result.email = val.toLowerCase();
-    else if ((key === 'URL' || key === 'W') && !result.website) result.website = normalizeUrl(val);
-    else if ((key === 'ADR' || key === 'A') && !result.address) result.address = val.replace(/,/g, ', ');
+    else if (key === 'URL' || key === 'W') {
+      const url = val.replace(/\\([\\:;,])/g, '$1'); // MECARD escapes ":" as "\:"
+      if (isWhatsAppLink(url)) { // a WhatsApp chat link: the WhatsApp number, not the website
+        const waPhone = extractWhatsAppPhone(url);
+        if (waPhone && !result.whatsappNumber) result.whatsappNumber = waPhone;
+      } else if (!result.website) result.website = normalizeUrl(url);
+    } else if ((key === 'ADR' || key === 'A') && !result.address) result.address = val.replace(/,/g, ', ');
     else if ((key === 'TITLE' || key === 'NOTE') && !result.designation) result.designation = val;
   }
   return extractAddressParts(result);
@@ -439,9 +449,32 @@ function isSingleUrl(text) {
     /^[a-z0-9-]+\.(?:com|in|org|net|io|co|biz|info|ai|tech|me|link|dev|app|xyz)(?:\/[^\s]*)?$/i.test(t);
 }
 
+// A link that opens a WhatsApp chat (wa.me/919820144556, api.whatsapp.com/send?phone=...,
+// whatsapp://send?phone=...). It holds the visitor's WhatsApp number; it is never their website.
+const WHATSAPP_LINK_RE = /^(?:(?:https?:\/\/)?(?:www\.)?(?:wa\.me|(?:api\.|web\.)?whatsapp\.com)(?:\/|$)|whatsapp:\/\/)/i;
+function isWhatsAppLink(text) {
+  return WHATSAPP_LINK_RE.test(String(text || '').trim());
+}
+
+// The number in a WhatsApp link, with its + (WhatsApp links always carry the country code; in a
+// link's query the + may be written %2B).
 function extractWhatsAppPhone(urlText) {
-  const waMatch = urlText.match(/(?:wa\.me\/|whatsapp\.com\/send\?phone=)(\+?\d{7,15})/i);
-  return waMatch ? cleanPhone(waMatch[1]) : '';
+  const waMatch = String(urlText || '').match(/(?:wa\.me\/|whatsapp\.com\/send\/?\?(?:[^#\s]*&)?phone=|whatsapp:\/\/send\/?\?(?:[^#\s]*&)?phone=)(?:\+|%2B)?(\d{7,15})(?!\d)/i);
+  return waMatch ? cleanPhone(`+${waMatch[1]}`) : '';
+}
+
+// QR codes that are about a payment, a Wi-Fi network, a login, an app, a text message, an email to
+// send, a calendar event or a place on a map, not about a person.
+const NOT_A_CONTACT_RE = /^(?:(?:upi|bitcoin|ethereum|litecoin|wifi|otpauth|market|intent|smsto|sms|mmsto|matmsg|geo):|begin:(?:vevent|vcalendar)\b)/i;
+// A single "word:CODE" token (ticket:ABC123, order:AX-2291) is a ticket or product code. A detail with
+// its label ("Name:Asha", "Mob:9811122233") is not one of these.
+const CODE_TOKEN_RE = /^([a-z][a-z0-9_-]+):([a-z0-9][a-z0-9_-]*)$/i;
+const CONTACT_LABEL_RE = /^(?:name|fullname|contact|person|company|org|organi[sz]ation|firm|business|designation|title|role|position|job|address|addr|location|office|city|email|e-mail|mail|web|website|url|site|phone|mobile|mob|tel|telephone|cell|ph|whatsapp|wa|call|fax)$/i;
+function isNotAContact(text) {
+  const t = String(text || '').trim();
+  if (NOT_A_CONTACT_RE.test(t)) return true;
+  const code = CODE_TOKEN_RE.exec(t);
+  return Boolean(code) && !CONTACT_LABEL_RE.test(code[1]) && !cleanPhone(code[2]);
 }
 
 function parseRawText(rawText) {
@@ -507,13 +540,24 @@ function parseRawText(rawText) {
     return result;
   }
 
-  // Check single URL (e.g. wa.me or website QR)
-  if (isSingleUrl(trimmed)) {
-    result.website = normalizeUrl(trimmed);
+  // A WhatsApp link fills only the WhatsApp number (the app also puts it in an empty mobile box).
+  if (!/\s/.test(trimmed) && isWhatsAppLink(trimmed)) {
     const waPhone = extractWhatsAppPhone(trimmed);
-    if (waPhone) result.mobile = waPhone;
+    if (waPhone) result.whatsappNumber = waPhone;
     return result;
   }
+
+  // A payment (UPI), Wi-Fi, app, text-message, calendar, map or ticket code holds no contact details.
+  if (isNotAContact(trimmed)) return result;
+
+  // Check single URL (website QR)
+  if (isSingleUrl(trimmed)) {
+    result.website = normalizeUrl(trimmed);
+    return result;
+  }
+
+  // One word that is none of the above ("HELLO-STALL-42", a product or ticket code) names nobody.
+  if (!/[\s|;:=]/.test(trimmed)) return result;
 
   // Expand single-line delimited text (|, ;, tab) into virtual lines
   const lines = trimmed
@@ -567,10 +611,14 @@ function parseRawText(rawText) {
     // 2. Website (skip if it was part of an email)
     const urlMatch = working.match(urlRegex);
     if (urlMatch) {
-      if (!result.website) result.website = normalizeUrl(urlMatch[0]);
-      const waPhone = extractWhatsAppPhone(urlMatch[0]);
-      if (waPhone && !result.mobile) result.mobile = waPhone;
-      working = working.replace(urlMatch[0], '').replace(/^(?:web|website|url|site)[:.\s-]*/i, '').trim();
+      // A WhatsApp link on a card is the WhatsApp number, not the website.
+      if (isWhatsAppLink(urlMatch[0])) {
+        const waPhone = extractWhatsAppPhone(urlMatch[0]);
+        if (waPhone && !result.whatsappNumber) result.whatsappNumber = waPhone;
+      } else if (!result.website) {
+        result.website = normalizeUrl(urlMatch[0]);
+      }
+      working = working.replace(urlMatch[0], '').replace(/^(?:web|website|url|site|whatsapp|wa)[:.\s-]*/i, '').trim();
     }
 
     // 3. Phone

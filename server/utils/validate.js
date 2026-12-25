@@ -63,6 +63,17 @@ function queryString(value) {
   return typeof value === 'string' ? value : '';
 }
 
+// A record id from an address, a query or a body: a positive whole number JavaScript holds exactly
+// (so "abc", "1.5", "-3" and 99999999999999999999 never reach the database, where PostgreSQL would
+// fail on them). Returns the number, or null when it can't be an id.
+function safeId(value) {
+  let n;
+  if (typeof value === 'number') n = value;
+  else if (typeof value === 'string' && /^\s*\d{1,16}\s*$/.test(value)) n = Number(value.trim());
+  else return null;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 module.exports = {
   EMAIL_FORMAT_RE,
   InputError,
@@ -73,4 +84,5 @@ module.exports = {
   passwordProblem,
   isUniqueViolation,
   queryString,
+  safeId,
 };

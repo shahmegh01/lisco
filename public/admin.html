@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/css/documents.css" />
   <link rel="stylesheet" href="/css/sales.css" />
   <link rel="stylesheet" href="/css/inbox.css" />
+  <link rel="stylesheet" href="/css/followups.css" />
   <link rel="stylesheet" href="/css/dropdown.css" />
 </head>
 <body class="admin-body">
@@ -38,6 +39,11 @@
             <p>Admin workspace</p>
           </div>
         </div>
+        <div id="adminBootNotice" class="login-notice hidden" role="alert">
+          <p><b>Can't reach LeadPro right now.</b> You are still signed in. Check the connection, then try again.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="adminBootRetryBtn">Try again</button>
+        </div>
+        <div id="adminLoginNote" class="login-note hidden" role="status"></div>
         <form id="adminLoginForm">
           <div class="form-group">
             <label class="form-label" for="adminUsername">Username or email</label>
@@ -45,8 +51,12 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="adminPassword">Password</label>
-            <input type="password" id="adminPassword" class="form-control" autocomplete="current-password" required />
+            <div class="pw-field">
+              <input type="password" id="adminPassword" class="form-control" autocomplete="current-password" required />
+              <button type="button" class="pw-toggle" id="adminPwToggle" aria-controls="adminPassword" aria-pressed="false" aria-label="Show password">Show</button>
+            </div>
           </div>
+          <div id="adminLoginError" class="login-error hidden" role="alert"></div>
           <button type="submit" class="btn btn-primary btn-lg btn-block" id="adminLoginBtn">Sign in</button>
           <p class="login-foot">Salesperson? <a href="/app">Open the stall app</a></p>
         </form>
@@ -69,6 +79,7 @@
       <nav class="sidebar-nav">
         <button class="side-link active" data-view="dashboard"><span class="side-link-left" data-icon="dashboard">Dashboard</span></button>
         <button class="side-link" data-view="enquiries"><span class="side-link-left" data-icon="enquiries">Enquiries</span><span class="side-count" id="navCountEnquiries">0</span></button>
+         <button class="side-link" data-view="calendar"><span class="side-link-left" data-icon="calendar">Calendar</span></button>
 
         <div class="nav-group nav-group-open" data-group="sales" id="navSalesGroup">
           <button type="button" class="side-link side-group-toggle" aria-expanded="true" aria-controls="navSalesSub">
@@ -160,7 +171,7 @@
               <div class="pm-links">
                 <button type="button" class="pm-link" role="menuitem" data-pm="profile"><span data-tb-icon="user"></span>My profile</button>
                 <button type="button" class="pm-link" role="menuitem" data-pm="password"><span data-tb-icon="settings"></span>Change password</button>
-                <a href="/app" class="pm-link" role="menuitem"><span data-tb-icon="external"></span>Open stall app</a>
+                <a href="/app" class="pm-link" role="menuitem" target="_blank" rel="noopener" title="Opens in a new tab"><span data-tb-icon="external"></span>Open stall app</a>
               </div>
               <div class="pm-foot">
                 <button type="button" class="pm-link pm-danger" role="menuitem" id="adminLogoutBtn"><span data-tb-icon="logout"></span>Sign out</button>
@@ -179,6 +190,7 @@
               <label class="inline-date"><span>From</span><input type="date" id="dashDateFrom" class="form-control" aria-label="Dashboard from date" /></label>
               <label class="inline-date"><span>To</span><input type="date" id="dashDateTo" class="form-control" aria-label="Dashboard to date" /></label>
               <button type="button" class="btn btn-ghost btn-sm" id="dashResetFilterBtn">Clear</button>
+              <span class="field-error hidden" id="dashRangeError" role="alert" style="margin-top:0">The From date is after the To date. The figures below are still for the dates you had before.</span>
             </div>
             <div class="toolbar-group">
               <button type="button" class="btn btn-primary btn-sm" id="qaAddSalespersonBtn">+ Salesperson</button>
@@ -188,7 +200,7 @@
             </div>
           </div>
 
-          <div class="kpi-grid kpi-grid-4">
+          <div class="kpi-grid kpi-grid-4" data-dash-figures>
             <button type="button" class="kpi-card" id="kpiCardTotal">
               <span class="kpi-icon kpi-icon-blue" data-kpi-icon="enquiries"></span>
               <span class="kpi-text"><span class="kpi-label">Total enquiries</span><span class="kpi-value" id="kpiTotalEnquiries">0</span><span class="kpi-hint">Open the list</span></span>
@@ -197,17 +209,19 @@
               <span class="kpi-icon kpi-icon-violet" data-kpi-icon="sparkle"></span>
               <span class="kpi-text"><span class="kpi-label">Today</span><span class="kpi-value" id="kpiTodayEnquiries">0</span><span class="kpi-hint">Captured today</span></span>
             </button>
-            <button type="button" class="kpi-card" id="kpiCardConversations">
+            <div class="kpi-card" id="kpiCardConversations" role="group" aria-labelledby="kpiConvLabel">
               <span class="kpi-icon kpi-icon-green" data-kpi-icon="chat"></span>
-              <span class="kpi-text"><span class="kpi-label">Open conversations</span><span class="kpi-value" id="kpiOpenConversations">0</span><span class="kpi-hint"><span id="kpiAwaitingReply">0</span> waiting for a reply</span></span>
-            </button>
+              <span class="kpi-text"><span class="kpi-label" id="kpiConvLabel">Open conversations</span><span class="kpi-value" id="kpiOpenConversations">0</span>
+                <span class="kpi-hint"><button type="button" class="link-btn" data-conv-channel="whatsapp">WhatsApp <span id="kpiOpenWa">0</span></button> &middot; <button type="button" class="link-btn" data-conv-channel="email">Email <span id="kpiOpenEmail">0</span></button></span>
+                <span class="kpi-hint"><span id="kpiAwaitingReply">0</span> waiting for a reply</span></span>
+            </div>
             <button type="button" class="kpi-card kpi-alert" id="kpiCardWelcomeFailed">
               <span class="kpi-icon kpi-icon-red" data-kpi-icon="bell"></span>
               <span class="kpi-text"><span class="kpi-label">Needs attention</span><span class="kpi-value" id="kpiWelcomeFailed">0</span><span class="kpi-hint">Welcome not delivered</span></span>
             </button>
           </div>
 
-          <div class="dash-charts">
+          <div class="dash-charts" data-dash-figures>
             <div class="card">
               <div class="card-header"><h3 class="card-title">How leads were captured</h3></div>
               <div class="card-body" id="dashCaptureChart"></div>
@@ -221,7 +235,7 @@
             </div>
           </div>
 
-          <div class="card">
+          <div class="card" data-dash-figures>
             <div class="card-header">
               <h3 class="card-title">Latest visitors</h3>
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.adminNav('enquiries')">All enquiries</button>
@@ -244,6 +258,10 @@
         </section>
 
         <!-- Enquiries -->
+        <section id="view-calendar" class="hidden">
+          <div id="calendarMount"></div>
+        </section>
+
         <section id="view-enquiries" class="hidden">
           <div class="card filter-card">
             <div class="card-header">
@@ -261,7 +279,7 @@
             </div>
             <div class="card-body">
               <div class="filter-bar">
-                <input type="search" id="enqFilterSearch" class="form-control" placeholder="Search ID, company, contact, mobile" />
+                <input type="search" id="enqFilterSearch" class="form-control" placeholder="ID, name, company, phone or email" aria-label="Search enquiries by ID, name, company, phone or email" />
                 <select id="enqFilterSalesperson" class="form-control" aria-label="Filter enquiries by salesperson"><option value="">All salespeople</option></select>
                 <select id="enqFilterProduct" class="form-control" aria-label="Filter enquiries by product"><option value="">All products</option></select>
                 <select id="enqFilterExhibition" class="form-control" aria-label="Filter enquiries by exhibition"><option value="">All exhibitions</option></select>
@@ -296,7 +314,6 @@
                 </div>
               </div>
               <div class="toolbar-group">
-                <button type="button" class="btn btn-primary btn-sm" id="applyEnqFiltersBtn">Apply filters</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="resetEnqFiltersBtn">Reset</button>
               </div>
             </div>
@@ -435,7 +452,7 @@
                     <div class="form-grid-2">
                       <div class="form-group"><label class="form-label" for="cpName">Company name <span class="req">*</span></label><input type="text" id="cpName" class="form-control" maxlength="120" required /><p class="field-hint">The name visitors see in messages and emails.</p></div>
                       <div class="form-group"><label class="form-label" for="cpLegal">Legal name <span class="req">*</span></label><input type="text" id="cpLegal" class="form-control" maxlength="160" required /><p class="field-hint">Printed on quotations and invoices.</p></div>
-                      <div class="form-group"><label class="form-label" for="cpGstin">GSTIN</label><input type="text" id="cpGstin" class="form-control upper" maxlength="15" placeholder="24ABCDE1234F1Z5" autocomplete="off" /></div>
+                      <div class="form-group"><label class="form-label" for="cpGstin">GSTIN</label><input type="text" id="cpGstin" class="form-control upper" maxlength="15" placeholder="e.g. 24ABCDE1234F1Z6" autocomplete="off" /></div>
                       <div class="form-group"><label class="form-label" for="cpState">State</label><input type="text" id="cpState" class="form-control" maxlength="60" list="cpStates" autocomplete="off" /><datalist id="cpStates"></datalist><p class="field-hint">Filled from the GSTIN when left empty.</p></div>
                       <div class="form-group span-2"><label class="form-label" for="cpAddress">Address</label><textarea id="cpAddress" class="form-control" rows="3" maxlength="400"></textarea></div>
                       <div class="form-group"><label class="form-label" for="cpPhone">Phone</label><input type="tel" id="cpPhone" class="form-control" maxlength="40" /></div>
@@ -523,6 +540,7 @@
                     <div class="toolbar-group">
                       <button type="button" class="btn btn-secondary btn-sm" id="waSyncTemplatesBtn">Refresh templates from Meta</button>
                     </div>
+                    <p class="field-hint channel-why hidden" id="waSyncWhy"></p>
                     <p class="field-hint">Phone number, token and secrets are set in the server's <code>.env</code> file (WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_WABA_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN).</p>
                   </div>
                 </div>
@@ -545,6 +563,7 @@
                       <button type="button" class="btn btn-secondary btn-sm" id="emailTestBtn">Send test email</button>
                       <button type="button" class="btn btn-secondary btn-sm" id="emailPollBtn">Check for replies now</button>
                     </div>
+                    <p class="field-hint channel-why hidden" id="emailWhy"></p>
                     <p class="field-hint">Mailbox details are set in <code>.env</code> (EMAIL_SMTP_HOST, EMAIL_IMAP_HOST, EMAIL_USER, EMAIL_PASSWORD, EMAIL_FROM_NAME). For Gmail, use an app password.</p>
                   </div>
                 </div>
@@ -574,7 +593,14 @@
 
         <section id="view-salespeople" class="hidden">
           <div class="view-toolbar">
-            <input type="search" id="spSearchInput" class="form-control"  placeholder="Search by name, username or email" />
+            <div class="view-filters">
+              <input type="search" id="spSearchInput" class="form-control" placeholder="Search by name, username or email" aria-label="Search salespeople" />
+              <select id="spStatusFilter" class="form-control" aria-label="Status">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
             <button type="button" class="btn btn-primary" id="openNewSalespersonBtn">+ Add salesperson</button>
           </div>
           <div class="card">
@@ -583,10 +609,10 @@
                 <thead>
                   <tr>
                     <th>Salesperson</th>
-                    <th>Username / Email</th>
-                    <th>Assigned Exhibitions</th>
+                    <th>Username / email</th>
+                    <th>Exhibitions</th>
                     <th>Enquiries</th>
-                    <th>Last Login</th>
+                    <th>Last login</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -600,7 +626,17 @@
         <!-- Exhibitions View -->
         <section id="view-exhibitions" class="hidden">
           <div class="view-toolbar">
-            <p class="view-hint">Manage exhibitions, venues, hall/stall details, dates, and assigned sales teams.</p>
+            <div class="view-filters">
+              <input type="search" id="exSearchInput" class="form-control" placeholder="Search by name, code, venue or city" aria-label="Search exhibitions" />
+              <select id="exStatusFilter" class="form-control" aria-label="Status">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="upcoming">Upcoming</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <label class="switch-label"><button type="button" class="toggle-switch" id="exShowArchived" role="switch" aria-checked="false"><span></span></button>Show archived</label>
+            </div>
             <button type="button" class="btn btn-primary" id="openNewExhibitionBtn">+ New exhibition</button>
           </div>
           <div class="card">
@@ -608,10 +644,10 @@
               <table class="table">
                 <thead>
                   <tr>
-                    <th>Exhibition &amp; Code</th>
-                    <th>Venue, City &amp; Hall</th>
+                    <th>Exhibition &amp; code</th>
+                    <th>Venue, city &amp; hall</th>
                     <th>Dates</th>
-                    <th>Assigned Reps</th>
+                    <th>Team</th>
                     <th>Enquiries</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -651,6 +687,7 @@
               <label class="inline-date"><span>From</span><input type="date" id="repDateFrom" class="form-control" aria-label="Report start date" /></label>
               <label class="inline-date"><span>To</span><input type="date" id="repDateTo" class="form-control" aria-label="Report end date" /></label>
               <button type="button" class="btn btn-ghost btn-sm hidden" id="repResetBtn">Clear</button>
+              <span class="field-error hidden" id="repRangeError" role="alert" style="margin-top:0; grid-column:1 / -1">The From date is after the To date. The figures below are still for the dates you had before.</span>
             </div>
             <div class="toolbar-group">
               <button type="button" class="btn btn-secondary btn-sm" id="exportAnalyticsExcelBtn"><span data-tb-icon="download"></span>Export to Excel</button>
@@ -795,12 +832,16 @@
           </div>
           <div id="forcePwError" class="alert-error hidden" role="alert"></div>
           <p class="field-hint">At least 10 characters, with a letter and a number.</p>
-          <button type="submit" class="btn btn-primary" id="forcePwSubmit">Set password and continue</button>
+          <div class="force-pw-actions">
+            <button type="submit" class="btn btn-primary" id="forcePwSubmit">Set password and continue</button>
+            <p class="force-pw-foot">Not you? <button type="button" class="link-btn" id="forcePwSignOut">Sign out</button></p>
+          </div>
         </form>
       </div>
     </div>
   </div>
 
+  <script src="/js/ist.js" defer></script>
   <script src="/js/unsaved.js" defer></script>
   <script src="/js/save-state.js" defer></script>
   <script src="/js/dropdown.js" defer></script>
@@ -808,6 +849,7 @@
   <script src="/js/list-view.js" defer></script>
   <script src="/js/documents.js" defer></script>
   <script src="/js/sales-admin.js" defer></script>
+  <script src="/js/followups.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/admin.js" defer></script>
 </body>

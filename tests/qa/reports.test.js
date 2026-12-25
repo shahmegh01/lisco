@@ -59,7 +59,7 @@ test('REP01 Reports: tabs have their own address, Back and refresh keep the tab,
 
   // A period fills the dates and applies at once; editing a date turns it into Custom; Clear resets.
   await page.selectOption('#repPeriod', '7d');
-  const today = utcDay(new Date());
+  const today = utcDay(new Date(Date.now() + 330 * 60000)); // today in India (UTC+5:30), as the page uses
   const weekAgo = utcDay(new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86400000));
   assert.equal(await page.inputValue('#repDateFrom'), weekAgo);
   assert.equal(await page.inputValue('#repDateTo'), today);

@@ -5,17 +5,34 @@
 //   const list = LiscoList.create(rootElement, {
 //     searchPlaceholder, searchId, tbodyId,          // ids are optional (kept for older code and tests)
 //     tabs: [{ value, label }],                      // optional segmented switch (e.g. Received / Due)
-//     filters: [{ key, label, type: 'select' | 'check' | 'date', options, default, visible(st) }],
+//     filters: [{ key, label, type: 'select' | 'check' | 'date', options, default, visible(st),
+//                 offLabel,                          // chip text of a check filter that is on by default
+//                 chip(value, st),                   // and is turned off (e.g. "All revisions"); chip()
+//                                                    // gives a filter its own chip text
+//                 strict }],                         // select: a value in the address that is not one
+//                                                    // of its choices is dropped (no chip, not sent)
 //     actions: [{ label, icon, primary, id, visible(st), onClick(st) }],
 //     exportName,                                    // string or (st) => string; turns on Export (CSV)
 //     columns,                                       // array or (st) => array of
-//                                                    //   { label, cls, html(row), text(row), sort(row), exportOnly }
+//                                                    //   { key, label, cls, html(row), text(row), sort(row), exportOnly }
 //     rowAttrs(row), load(st) -> rows, empty(st), summary(st), onRender(tbody, rows), pageSize,
+//     url: { path, search, sort, params },           // optional: keep the search, filters and sort in the
+//                                                    // address (see "The list in the address" below)
+//     searchChip,                                    // true: the search shows as a removable chip too
 //   });
-//   list.reload(); list.reset();
+//   list.reload(); list.reset(); list.fromUrl(); list.redraw(); list.redrawBar();
 //
 // Any option given as a function is read again whenever the bar is redrawn, so one list can serve
 // several pages (the four document types share one).
+//
+// The list in the address: with `url`, the search (?q=), the filters (?<param>=, only those that
+// differ from their default; a check filter is 1 or 0) and the sort (?sort=total or total-desc, the
+// column's key or its label in small letters) are written to the address with replaceState whenever
+// they change, so a refresh, Back and Forward show the same list and a link can open it filtered.
+// list.fromUrl() shows the list as the address says (whatever it leaves out is back at its
+// default) and returns whether that changed anything; the page then calls reload(). `path` (a
+// string or (st) => string) is the page's address; on any other address nothing is read or written.
+// Other parts of the address (an open panel's ?doc=, ?product=) are left alone.
 (function () {
   'use strict';
 
@@ -37,13 +54,24 @@
     if (/^[=+@\t\r]/.test(s) || /^-[^\d.]/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
+  // Today's date for a file name, in India time (the browser's own clock as a fallback).
+  function fileDay() {
+    if (window.LiscoTime) return window.LiscoTime.fileDay();
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  // A real day from 1900 on (what a date filter in the address may be).
+  const isDay = (v) => (window.LiscoTime && window.LiscoTime.isFullDay ? window.LiscoTime.isFullDay(v)
+    : /^(19|2\d)\d{2}-\d{2}-\d{2}$/.test(String(v || '')));
+  const showDay = (v) => (window.LiscoTime ? window.LiscoTime.day(v) : v);
+  // A column's name in the address: its key, or its label in small letters ("Price / Unit" -> price-unit).
+  const slug = (c) => String(c.key || c.label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
   function download(name, lines) {
     const csv = `\ufeff${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const d = new Date();
-    const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    a.download = `${name}-${ymd}.csv`;
+    a.download = `${name}-${fileDay()}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -97,9 +125,84 @@
     // What the page loads with: only filters that apply to this page/tab count.
     st.active = () => Object.fromEntries(visibleFilters().map((f) => [f.key, st.filters[f.key]]));
 
+    // --- The list in the address (cfg.url) ---
+    const url = cfg.url || null;
+    const onPage = () => Boolean(url) && window.location.pathname.replace(/\/+$/, '') === val(url.path, st);
+    const searchParam = () => (url && url.search) || 'q';
+    const sortParam = () => (url && url.sort) || 'sort';
+    function sortText() {
+      if (!st.sort) return '';
+      const name = st.sort.index < 0 ? 'order' : slug(columns()[st.sort.index] || {});
+      return name ? `${name}${st.sort.dir === 'desc' ? '-desc' : ''}` : '';
+    }
+    function sortFrom(text) {
+      const m = /^([a-z0-9-]+?)(-desc)?$/.exec(String(text || '').toLowerCase());
+      if (!m) return null;
+      const index = m[1] === 'order' ? -1 : columns().findIndex((c) => c.sort && slug(c) === m[1]);
+      return index === -1 && m[1] !== 'order' ? null : { index, dir: m[2] ? 'desc' : 'asc' };
+    }
+    function toUrl() {
+      if (!onPage()) return;
+      const p = new URLSearchParams(window.location.search);
+      if (st.search) p.set(searchParam(), st.search); else p.delete(searchParam());
+      const active = st.active();
+      Object.entries(url.params || {}).forEach(([key, param]) => {
+        const f = filters.find((x) => x.key === key);
+        const v = f && key in active ? active[key] : undefined;
+        if (!f || v === undefined || v === defaultOf(f)) p.delete(param);
+        else p.set(param, f.type === 'check' ? (v ? '1' : '0') : String(v));
+      });
+      if (url.sort !== false) { const s = sortText(); if (s) p.set(sortParam(), s); else p.delete(sortParam()); }
+      const qs = p.toString().replace(/%2C/gi, ',');
+      const next = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      if (next !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, '', next);
+    }
+    // The address -> the list. Returns true when that changed the search, a filter or the sort.
+    function fromUrl() {
+      if (!onPage()) return false;
+      const p = new URLSearchParams(window.location.search);
+      let moved = false;
+      const search = (p.get(searchParam()) || '').trim();
+      if (search !== st.search) { st.search = search; moved = true; }
+      const input = q('.fl-search input');
+      if (input.value.trim() !== st.search) input.value = st.search;
+      Object.entries(url.params || {}).forEach(([key, param]) => {
+        const f = filters.find((x) => x.key === key);
+        if (!f) return;
+        const raw = p.get(param);
+        let v = defaultOf(f);
+        if (raw !== null && raw !== '') {
+          if (f.type === 'check') v = raw === '1' || raw === 'true';
+          else if (f.type === 'date') { if (isDay(raw)) v = raw; }
+          // A strict choice the list does not have (?stage=bogus, ?exhibition=abc) is left out.
+          else if (!f.strict || (val(f.options, st) || []).some(([o]) => String(o) === raw)) v = raw;
+        }
+        if (v !== st.filters[key]) { st.filters[key] = v; moved = true; }
+      });
+      if (url.sort !== false) {
+        const s = sortFrom(p.get(sortParam()));
+        if (JSON.stringify(s) !== JSON.stringify(st.sort)) { st.sort = s; moved = true; }
+      }
+      if (moved) {
+        st.page = 1;
+        closePop();
+        drawChrome();
+        drawHead();
+      }
+      return moved;
+    }
+
     function optionLabel(f, v) {
       const opt = (val(f.options, st) || []).find(([o]) => String(o) === String(v));
       return opt ? opt[1] : v;
+    }
+
+    // What a set filter's chip says: "Stage: Accepted", "From: 1 Dec 2026", "Money due only".
+    function chipText(f, v) {
+      if (f.chip) return f.chip(v, st);
+      if (f.type === 'check') return v ? f.label : (f.offLabel || `Not: ${f.label}`);
+      if (f.type === 'date') return `${f.label}: ${showDay(v)}`;
+      return `${f.label}: ${f.type === 'select' ? optionLabel(f, v) : v}`;
     }
 
     function drawFilters() {
@@ -135,12 +238,15 @@
         filterBtn.classList.toggle('is-set', n > 0);
         const chips = q('.fl-chips');
         const set = vis.filter(isSet);
-        chips.classList.toggle('hidden', !set.length);
-        chips.innerHTML = set.map((f) => {
-          const v = st.filters[f.key];
-          const text = f.type === 'check' ? (v ? f.label : `Not: ${f.label}`) : `${f.label}: ${f.type === 'select' ? optionLabel(f, v) : v}`;
-          return `<span class="fl-chip">${esc(text)}<button type="button" data-fl-unset="${esc(f.key)}" aria-label="Remove filter ${esc(f.label)}">${icon('x')}</button></span>`;
-        }).join('') + (set.length > 1 ? '<button type="button" class="tb-text-btn" data-fl-clear>Clear all</button>' : '');
+        // cfg.searchChip: the search shows as a chip too (e.g. one that came with a link).
+        const searchChip = cfg.searchChip && st.search
+          ? `<span class="fl-chip">${esc(`Search: \u201c${st.search}\u201d`)}<button type="button" data-fl-unset-search aria-label="Clear the search">${icon('x')}</button></span>` : '';
+        const count = set.length + (searchChip ? 1 : 0);
+        chips.classList.toggle('hidden', !count);
+        chips.innerHTML = searchChip + set.map((f) => {
+          const text = chipText(f, st.filters[f.key]);
+          return `<span class="fl-chip">${esc(text)}<button type="button" data-fl-unset="${esc(f.key)}" aria-label="Remove filter ${esc(text)}">${icon('x')}</button></span>`;
+        }).join('') + (count > 1 ? '<button type="button" class="tb-text-btn" data-fl-clear>Clear all</button>' : '');
         if (!pop.classList.contains('hidden')) drawFilters();
       }
     }
@@ -187,6 +293,7 @@
 
     async function reload() {
       const seq = ++st.seq;
+      toUrl();
       tbody.setAttribute('aria-busy', 'true');
       let rows = [];
       st.error = '';
@@ -228,9 +335,19 @@
     const changed = () => { st.page = 1; drawChrome(); reload(); };
 
     let timer = null;
+    function clearSearch() {
+      clearTimeout(timer);
+      st.search = '';
+      q('.fl-search input').value = '';
+    }
     q('.fl-search input').addEventListener('input', (e) => {
       clearTimeout(timer);
-      timer = setTimeout(() => { st.search = e.target.value.trim(); st.page = 1; reload(); }, 250);
+      timer = setTimeout(() => {
+        st.search = e.target.value.trim();
+        st.page = 1;
+        if (cfg.searchChip) drawChrome();
+        reload();
+      }, 250);
     });
     root.addEventListener('click', (e) => {
       const t = e.target;
@@ -249,6 +366,7 @@
         const index = Number(sort.dataset.flSort);
         st.sort = { index, dir: st.sort && st.sort.index === index && st.sort.dir === 'asc' ? 'desc' : 'asc' };
         render();
+        toUrl();
         return;
       }
       const pg = t.closest('[data-fl-page]');
@@ -268,8 +386,15 @@
         changed();
         return;
       }
+      if (t.closest('[data-fl-unset-search]')) {
+        clearSearch();
+        changed();
+        q('.fl-search input').focus();
+        return;
+      }
       if (t.closest('[data-fl-clear]')) {
         visibleFilters().forEach((f) => { st.filters[f.key] = defaultOf(f); });
+        if (cfg.searchChip) clearSearch();
         changed();
       }
     });
@@ -294,7 +419,8 @@
 
     drawChrome();
     drawHead();
-    return { reload, reset, redraw: () => { drawChrome(); drawHead(); render(); }, state: st, tbody };
+    // redrawBar: only the bar and chips again (e.g. once a filter's choices have loaded).
+    return { reload, reset, fromUrl, toUrl, redraw: () => { drawChrome(); drawHead(); render(); }, redrawBar: drawChrome, state: st, tbody };
   }
 
   window.LiscoList = { create };

@@ -5,7 +5,9 @@ const db = require('../db');
 const config = require('../config');
 const inbox = require('./inbox');
 
+// How long to wait for Meta (tests may set config.whatsapp.timeoutMs to wait less).
 const TIMEOUT_MS = 20000;
+const timeoutMs = () => Number(config.whatsapp.timeoutMs) || TIMEOUT_MS;
 
 class WhatsAppError extends Error {
   constructor(message, status = 502, code = null) {
@@ -27,16 +29,62 @@ function base() {
   return `${config.whatsapp.graphUrl}/${config.whatsapp.apiVersion}`;
 }
 
-// Meta's error object, in words a person can act on.
+// Meta's error object, in words a person can act on: its title, message and details, each said
+// once ("(#131030) " code prefixes dropped, a part that only repeats another left out), then the
+// code for support, e.g. "Recipient phone number not in allowed list: Add recipient phone number
+// to recipient list and try again. (code 131030)". Never an empty reason.
 function describeMetaError(err, status) {
-  if (!err) return `WhatsApp answered ${status}`;
-  const details = err.error_data?.details;
-  const parts = [err.error_user_title, err.error_user_msg || err.message, details && details !== err.message ? details : null].filter(Boolean);
-  return `${parts.join(': ') || `WhatsApp answered ${status}`}${err.code ? ` (code ${err.code})` : ''}`;
+  const fallback = status ? `WhatsApp refused the request without saying why (error ${status})` : 'WhatsApp did not say why';
+  if (!err || typeof err !== 'object') return fallback;
+  const clean = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
+    .replace(/^\s*\(#\d+\)\s*/, '').replace(/\s+/g, ' ').trim();
+  // A part's words, padded so "error" is found in "an error here" but not in "terror".
+  const words = (s) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+  const parts = [];
+  for (const raw of [err.error_user_title, err.error_user_msg, err.title, err.message, err.error_data?.details]) {
+    const s = clean(raw);
+    const w = s ? words(s) : '';
+    if (!w.trim()) continue;
+    // Keep the fuller of two parts when one only repeats the other.
+    if (parts.some((p) => words(p).includes(w))) continue;
+    for (let i = parts.length - 1; i >= 0; i -= 1) if (w.includes(words(parts[i]))) parts.splice(i, 1);
+    parts.push(s);
+  }
+  const code = clean(err.code);
+  const text = parts.map((p, i) => (i < parts.length - 1 ? p.replace(/[.:;\s]+$/, '') : p)).join(': ');
+  return `${text || fallback}${code ? ` (code ${code})` : ''}`;
+}
+
+// What people are told when WhatsApp could not be reached at all (no answer, or too late). The
+// low-level reason goes to the server log only.
+const UNREACHABLE = 'Could not reach WhatsApp. Check the internet connection and try again.';
+const TOO_SLOW = 'WhatsApp took too long to answer. Try again.';
+
+const timedOut = (err) => Boolean(err) && (err.name === 'TimeoutError' || err.name === 'AbortError');
+
+// The low-level reason something failed, for the server log: the error and its cause (such as
+// "TypeError: fetch failed: ECONNREFUSED"), never the address asked for or anything sent with it,
+// so no access token or phone number. Long runs of digits are hidden all the same.
+function logReason(err) {
+  const parts = [err && err.name, err && err.message, err && err.cause && (err.cause.code || err.cause.message)];
+  return parts.filter(Boolean).map(String).join(': ').replace(/\d{7,}/g, '…').slice(0, 200);
+}
+
+// Which call failed, for the server log: the method and the words of the address ("POST messages",
+// "GET message_templates"), never its ids or its query (a paging link carries the access token).
+function requestLabel(method, path) {
+  let pathname = '';
+  try { pathname = new URL(path, 'http://graph.invalid').pathname; } catch { pathname = ''; }
+  const words = pathname.split('/').filter((s) => s && !/\d/.test(s));
+  return `${method} ${words.join('/') || 'details'}`;
+}
+
+function logUnreachable(method, path, err) {
+  console.error(`[whatsapp] ${requestLabel(method, path)}: no answer from WhatsApp (${logReason(err)})`);
 }
 
 async function graph(method, path, { json, form, raw = false } = {}) {
-  if (!config.whatsapp.accessToken) throw new WhatsAppError('WhatsApp is not set up: WHATSAPP_ACCESS_TOKEN is missing in .env', 400);
+  if (!config.whatsapp.accessToken) throw new WhatsAppError('WhatsApp is not set up yet: the access token (WHATSAPP_ACCESS_TOKEN) is missing. See Settings › Channels.', 400);
   const url = path.startsWith('http') ? path : `${base()}${path}`;
   const headers = { Authorization: `Bearer ${config.whatsapp.accessToken}` };
   let body;
@@ -48,21 +96,43 @@ async function graph(method, path, { json, form, raw = false } = {}) {
   }
   let res;
   try {
-    res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(timeoutMs()) });
   } catch (err) {
-    throw new WhatsAppError(`Could not reach WhatsApp (${err.name === 'TimeoutError' ? 'timed out' : err.message})`);
+    logUnreachable(method, path, err);
+    throw new WhatsAppError(timedOut(err) ? TOO_SLOW : UNREACHABLE);
   }
   if (raw) {
-    if (!res.ok) throw new WhatsAppError(`WhatsApp answered ${res.status} for a media download`, 502);
+    if (!res.ok) {
+      console.error(`[whatsapp] ${requestLabel(method, path)}: WhatsApp answered ${res.status}`);
+      throw new WhatsAppError('WhatsApp did not hand over the file.', 502);
+    }
     return res;
   }
-  const data = await res.json().catch(() => ({}));
+  // The answer itself can break off or time out half-way: that is no answer either (not an empty
+  // one, which would, for example, empty the copy of the template list).
+  let answer;
+  try {
+    answer = await res.text();
+  } catch (err) {
+    logUnreachable(method, path, err);
+    throw new WhatsAppError(timedOut(err) ? TOO_SLOW : UNREACHABLE);
+  }
+  // A 200 answer that isn't JSON (a proxy's or a hotel Wi-Fi's own page, for example) didn't come
+  // from WhatsApp: treat it as no answer, not as an empty one.
+  let data = {};
+  let readable = true;
+  try { data = answer ? JSON.parse(answer) : {}; } catch { readable = false; data = {}; }
+  if (!data || typeof data !== 'object') { readable = false; data = {}; }
+  if (res.ok && !readable) {
+    console.error(`[whatsapp] ${requestLabel(method, path)}: the answer (${res.status}) was not WhatsApp's JSON`);
+    throw new WhatsAppError(UNREACHABLE);
+  }
   if (!res.ok || data.error) throw new WhatsAppError(describeMetaError(data.error, res.status), res.ok ? 502 : (res.status >= 500 ? 502 : 400), data.error?.code || null);
   return data;
 }
 
 function requireSending() {
-  if (!isConfigured()) throw new WhatsAppError('WhatsApp is not set up. Add WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN to .env and restart LISCO.', 400);
+  if (!isConfigured()) throw new WhatsAppError('WhatsApp is not set up yet, so nothing was sent. See Settings › Channels.', 400);
 }
 
 async function sendPayload(to, payload) {
@@ -122,7 +192,13 @@ async function downloadMedia(mediaId) {
   const info = await graph('GET', `/${mediaId}`);
   if (!info?.url) throw new WhatsAppError('WhatsApp did not give a download link for the file');
   const res = await graph('GET', info.url, { raw: true });
-  const buffer = Buffer.from(await res.arrayBuffer());
+  let buffer;
+  try {
+    buffer = Buffer.from(await res.arrayBuffer());
+  } catch (err) {
+    logUnreachable('GET', info.url, err); // the connection broke off, or timed out, half-way
+    throw new WhatsAppError(timedOut(err) ? TOO_SLOW : UNREACHABLE);
+  }
   return { buffer, mime: info.mime_type || res.headers.get('content-type') || 'application/octet-stream' };
 }
 
@@ -142,12 +218,17 @@ function headerFormat(components) {
 
 // Copies every template of the WhatsApp Business Account into LISCO (name, language, status, text).
 async function syncTemplates() {
-  if (!canManageTemplates()) throw new WhatsAppError('Add WHATSAPP_WABA_ID (and the access token) to .env to fetch templates from Meta.', 400);
+  if (!canManageTemplates()) throw new WhatsAppError('Templates can\'t be fetched from Meta yet: the WhatsApp Business account is not set up (WHATSAPP_WABA_ID and the access token). See Settings › Channels.', 400);
   const all = [];
   let next = `/${config.whatsapp.wabaId}/message_templates?fields=name,language,status,category,components&limit=100`;
   for (let page = 0; next && page < 20; page += 1) {
     const data = await graph('GET', next);
-    all.push(...(data.data || []));
+    // Without its list the answer can't be trusted: never empty the saved copy because of it.
+    if (!Array.isArray(data.data)) {
+      console.error('[whatsapp] GET message_templates: the answer had no list of templates');
+      throw new WhatsAppError(UNREACHABLE);
+    }
+    all.push(...data.data);
     next = data.paging?.next || null;
   }
   const ts = inbox.nowStr();
@@ -169,19 +250,42 @@ async function syncTemplates() {
   return all.length;
 }
 
+const MEDIA_HEADERS = { DOCUMENT: 'a document', IMAGE: 'a picture', VIDEO: 'a video', LOCATION: 'a location' };
+const NOT_APPROVED = {
+  PENDING: 'is still waiting for Meta\'s approval',
+  IN_APPEAL: 'is still waiting for Meta\'s approval',
+  REJECTED: 'was rejected by Meta',
+  PAUSED: 'is paused by Meta',
+  DISABLED: 'is disabled by Meta',
+};
+
+// Why a template can never be a welcome message, whichever fields fill it ('' when it can be one):
+// Meta must have approved it, and it can't need a document, picture, video or location header,
+// because a welcome is sent with text only.
+function welcomeProblem(t) {
+  const name = `Template "${t.name}"`;
+  if (t.status !== 'APPROVED') return `${name} ${NOT_APPROVED[t.status] || 'is not approved by Meta'}, so WhatsApp will not send it`;
+  if (MEDIA_HEADERS[t.headerFormat]) return `${name} needs ${MEDIA_HEADERS[t.headerFormat]} with every message, so it can't be a welcome message`;
+  return '';
+}
+
 async function listTemplates({ approvedOnly = false } = {}) {
   const rows = await db.query('SELECT * FROM whatsapp_message_templates ORDER BY name, language');
   return rows
-    .map((r) => ({
-      name: r.name,
-      language: r.language,
-      status: String(r.status || '').toUpperCase(),
-      category: r.category,
-      body: r.body || '',
-      headerFormat: r.header_format || '',
-      variableCount: (String(r.body || '').match(/\{\{\s*\d+\s*\}\}/g) || []).length,
-      syncedAt: inbox.toIso(r.synced_at),
-    }))
+    .map((r) => {
+      const t = {
+        name: r.name,
+        language: r.language,
+        status: String(r.status || '').toUpperCase(),
+        category: r.category,
+        body: r.body || '',
+        headerFormat: r.header_format || '',
+        variableCount: (String(r.body || '').match(/\{\{\s*\d+\s*\}\}/g) || []).length,
+        syncedAt: inbox.toIso(r.synced_at),
+      };
+      t.welcomeProblem = welcomeProblem(t);
+      return t;
+    })
     .filter((t) => !approvedOnly || t.status === 'APPROVED');
 }
 
@@ -204,7 +308,7 @@ async function approvedTemplate(name, language) {
 }
 
 async function createTemplate({ name, language, category, components }) {
-  if (!canManageTemplates()) throw new WhatsAppError('Add WHATSAPP_WABA_ID and WHATSAPP_ACCESS_TOKEN to .env to create templates from LISCO.', 400);
+  if (!canManageTemplates()) throw new WhatsAppError('New templates can\'t be sent to Meta yet: the WhatsApp Business account is not set up (WHATSAPP_WABA_ID and the access token). See Settings › Channels.', 400);
   const data = await graph('POST', `/${config.whatsapp.wabaId}/message_templates`, { json: { name, language, category, components } });
   await syncTemplates().catch(() => {});
   return data;
@@ -269,7 +373,9 @@ async function handleInbound(m, contacts) {
       const fileName = media.filename || `${m.type}-${Date.now()}.${MIME_EXT[file.mime.split(';')[0]] || 'bin'}`;
       attachments.push({ fileName, mime: file.mime.split(';')[0], size: file.buffer.length, storagePath: inbox.saveFile(file.buffer, fileName) });
     } catch (err) {
-      note = `\n(The ${m.type} could not be downloaded: ${err.message})`;
+      // The chat says so in plain words; the reason goes to the server log.
+      console.error(`[whatsapp] a ${m.type} a visitor sent could not be saved: ${logReason(err)}`);
+      note = `\n(The ${m.type} could not be downloaded. Ask the visitor to send it again.)`;
     }
   }
   const sentAt = m.timestamp ? inbox.nowStr(new Date(Number(m.timestamp) * 1000)) : null;
@@ -290,7 +396,8 @@ const STATUS_MAP = { sent: 'sent', delivered: 'delivered', read: 'read', failed:
 async function handleStatus(s) {
   const status = STATUS_MAP[s.status];
   if (!status) return;
-  const reason = (s.errors || []).map((e) => describeMetaError(e, '')).join('; ');
+  const reason = (Array.isArray(s.errors) ? s.errors : []).map((e) => describeMetaError(e, '')).join('; ')
+    || (status === 'failed' ? 'WhatsApp did not say why' : '');
   const msg = await inbox.updateMessageStatus(s.id, status, reason);
   if (msg) {
     // Welcome message outcome shown on the enquiry.
@@ -388,6 +495,7 @@ async function status() {
 
 module.exports = {
   WhatsAppError,
+  describeMetaError,
   isConfigured,
   canManageTemplates,
   sendText,

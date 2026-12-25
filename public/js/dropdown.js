@@ -23,10 +23,32 @@
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  // Phone app: a list opened by a finger adds a step to the browser history, so the phone's Back
+  // closes the list and stays on the screen. Closing it any other way takes that step out again.
+  let step = null; // the history step the open list added
+  let skipPops = 0; // the popstate that taking it out again causes
+  let skipUntil = 0;
+  function addStep() {
+    if (step && window.history.state && window.history.state.lxDd === step) return; // another list: same step
+    step = `dd${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    try {
+      window.history.pushState(Object.assign({}, window.history.state, { lxDd: step }), '', window.location.href);
+    } catch { step = null; }
+  }
+  function dropStep() {
+    const s = step;
+    step = null;
+    if (!s || !window.history.state || window.history.state.lxDd !== s) return;
+    skipPops += 1;
+    skipUntil = Date.now() + 1500;
+    window.history.back();
+  }
+
   // `touch`: opened by a finger. Focus is left alone then, because focusing a <select> makes iPhones
   // open their own picker as well, and focusing the search box brings up the keyboard.
   function open(sel, touch = false) {
-    close();
+    close(true);
+    if (touch && onPhones()) addStep(); else dropStep();
     const box = document.createElement('div');
     box.className = 'lx-dd';
     box.setAttribute('role', 'listbox');
@@ -153,12 +175,15 @@
     }
   }
 
-  function close() {
-    if (!cur) return;
-    cur.select.classList.remove('lx-dd-open');
-    cur.select.setAttribute('aria-expanded', 'false');
-    cur.box.remove();
-    cur = null;
+  // `keep` (true): the list's history step stays, because Back already took it or another list opens.
+  function close(keep) {
+    if (cur) {
+      cur.select.classList.remove('lx-dd-open');
+      cur.select.setAttribute('aria-expanded', 'false');
+      cur.box.remove();
+      cur = null;
+    }
+    if (keep !== true) dropStep();
   }
 
   function onKey(e) {
@@ -207,12 +232,25 @@
     const label = e.target.closest && e.target.closest('label');
     const sel = (e.target.closest && e.target.closest('select')) || (label && label.control);
     const was = cur && cur.select;
-    if (was) { e.preventDefault(); close(); }
-    if (!eligible(sel) || sel === was) return;
+    const next = eligible(sel) && sel !== was;
+    if (was) { e.preventDefault(); close(next); } // a tap on another box keeps the history step for its list
+    if (!next) return;
     e.preventDefault();
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     open(sel, true);
   }, { capture: true, passive: false });
+
+  // Esc closes an open list, and only the list: not the pop-up it sits in, and without asking about
+  // unsaved changes. Caught on window, before anything else, because a list opened by a tap has no
+  // focus anywhere.
+  window.addEventListener('keydown', (e) => {
+    if (!cur || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const { select, touch } = cur;
+    close();
+    if (!touch) select.focus({ preventScroll: true });
+  }, true);
 
   document.addEventListener('keydown', (e) => {
     if (cur && document.activeElement === cur.select) { onKey(e); return; }
@@ -236,7 +274,14 @@
     if (!cur || cur.box.contains(e.target)) return;
     if (typing()) position(); else close();
   }, true);
-  window.addEventListener('popstate', close);
+  // Caught first (capture), so the page's own Back handling never sees the list's step.
+  window.addEventListener('popstate', (e) => {
+    if (skipPops > 0 && Date.now() < skipUntil) { skipPops -= 1; e.stopImmediatePropagation(); return; }
+    skipPops = 0;
+    if (cur && step) { step = null; e.stopImmediatePropagation(); close(true); return; } // Back closed the list
+    if (e.state && e.state.lxDd) { e.stopImmediatePropagation(); window.history.back(); return; } // a step left behind
+    close();
+  }, true);
   window.addEventListener('blur', close);
 
   window.LiscoDropdown = { close, get openSelect() { return cur ? cur.select : null; } };

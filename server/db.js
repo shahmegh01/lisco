@@ -231,7 +231,16 @@ function getSqliteSchema() {
   `;
 }
 
+// PostgreSQL text can't hold a NUL character, and nothing a person types or a website shows needs
+// one: it is dropped from every text value sent to the database (on SQLite too, so both answer the
+// same), instead of the query failing with a database error.
+function cleanParams(params) {
+  if (!Array.isArray(params)) return params;
+  return params.map((p) => (typeof p === 'string' && p.includes('\u0000') ? p.replace(/\u0000/g, '') : p));
+}
+
 async function query(sql, params = []) {
+  params = cleanParams(params);
   if (isPostgres()) {
     const { rows } = await pgConn().query(toPostgresSql(sql), params);
     return rows;
@@ -246,6 +255,7 @@ async function get(sql, params = []) {
 }
 
 async function run(sql, params = []) {
+  params = cleanParams(params);
   if (isPostgres()) {
     const result = await pgConn().query(toPostgresSql(sql), params);
     const last = result.rows && result.rows.length ? result.rows[result.rows.length - 1] : null;
@@ -324,8 +334,10 @@ async function initDb(options = {}) {
     sqliteDb.exec(getSqliteSchema());
   }
 
+  // On PostgreSQL the migrations run in one transaction holding the write lock, so copies of LISCO
+  // starting together take turns (see migrations/index.js).
   const { runMigrations } = require('./migrations');
-  await runMigrations({ query, get, run, execRaw, dbClient: config.dbClient });
+  await runMigrations({ query, get, run, execRaw, transaction, dbClient: config.dbClient });
 
   const shouldSeed =
     options.seed === true ||

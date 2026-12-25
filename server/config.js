@@ -2,16 +2,25 @@ const path = require('node:path');
 
 // Automated tests must never open the real database named in .env (a test wipes and re-seeds its
 // database). Under `node --test` the database type and PostgreSQL address come only from what the
-// test itself sets; .env's values are ignored, so tests default to their own SQLite file.
-const DB_ENV = ['DB_CLIENT', 'DATABASE_URL'];
-const dbEnvBeforeDotenv = Object.fromEntries(DB_ENV.map((k) => [k, process.env[k]]));
+// test itself sets; .env's values are ignored, so tests default to their own SQLite file. The same
+// goes for the logo and signature folder (BRANDING_DIR), so a test never writes over the live
+// app's images.
+const TEST_OWN_ENV = ['DB_CLIENT', 'DATABASE_URL', 'BRANDING_DIR'];
+// LISCO's public address: under `node --test` .env's value is ignored too (links a test server
+// makes must not point at the live app), unless LISCO_TEST_CHANNELS=1, as for the channels below.
+const TEST_ADDRESS_ENV = ['PUBLIC_BASE_URL'];
+const envBeforeDotenv = Object.fromEntries(
+  [...TEST_OWN_ENV, ...TEST_ADDRESS_ENV, 'LISCO_TEST_CHANNELS'].map((k) => [k, process.env[k]])
+);
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+// Only the test process itself can turn the test channels on, never a line in .env.
+const testChannels = Boolean(envBeforeDotenv.LISCO_TEST_CHANNELS);
 if (process.env.NODE_TEST_CONTEXT) {
-  for (const k of DB_ENV) {
-    if (dbEnvBeforeDotenv[k] === undefined) delete process.env[k];
-    else process.env[k] = dbEnvBeforeDotenv[k];
+  for (const k of [...TEST_OWN_ENV, ...(testChannels ? [] : TEST_ADDRESS_ENV)]) {
+    if (envBeforeDotenv[k] === undefined) delete process.env[k];
+    else process.env[k] = envBeforeDotenv[k];
   }
 }
 
@@ -23,7 +32,7 @@ const CHANNEL_ENV = [
   'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_GRAPH_URL', 'META_ACCESS_TOKEN', 'META_WABA_ID',
   'EMAIL_SMTP_HOST', 'EMAIL_IMAP_HOST', 'EMAIL_USER', 'EMAIL_PASSWORD', 'EMAIL_FROM_ADDRESS', 'EMAIL_TRANSPORT',
 ];
-if (process.env.NODE_TEST_CONTEXT && !process.env.LISCO_TEST_CHANNELS) {
+if (process.env.NODE_TEST_CONTEXT && !testChannels) {
   for (const k of CHANNEL_ENV) process.env[k] = '';
 }
 
@@ -98,6 +107,9 @@ module.exports = {
   // and proforma PDFs from here, so it must be reachable from outside. Empty: PDFs can be
   // downloaded and sent inside an open chat, but not through a WhatsApp template.
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+  // The company logo and signature printed on documents (kept out of the public folder). A relative
+  // BRANDING_DIR is taken from the LISCO folder.
+  brandingDir: path.resolve(path.join(__dirname, '..'), env('BRANDING_DIR') || path.join('data', 'branding')),
   // WhatsApp Cloud API (Meta), used directly: LISCO sends, receives and tracks every message.
   whatsapp: {
     phoneNumberId: env('WHATSAPP_PHONE_NUMBER_ID'),

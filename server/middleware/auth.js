@@ -10,7 +10,12 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const decoded = jwt.verify(token, config.jwtSecret);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, config.jwtSecret);
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired session token' });
+    }
     if (!decoded || !decoded.id || !decoded.jti) {
       return res.status(401).json({ error: 'Invalid or legacy session token' });
     }
@@ -21,6 +26,12 @@ async function requireAuth(req, res, next) {
       [decoded.jti, decoded.id]
     );
     if (!session || session.revoked_at || String(session.expires_at) <= nowStr) {
+      // Turning an account off ends its sessions: say so (the token is the server's own, so this
+      // tells nothing to anyone who could not already use that account), not "signed out".
+      const owner = await db.get('SELECT is_active FROM users WHERE id = ?', [decoded.id]);
+      if (!owner || !owner.is_active) {
+        return res.status(401).json({ error: 'Account is inactive or not found' });
+      }
       return res.status(401).json({ error: 'Session has expired or been logged out' });
     }
 
@@ -45,10 +56,14 @@ async function requireAuth(req, res, next) {
 
     req.user = user;
     req.authJti = decoded.jti;
-    next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired session token' });
+  } catch (err) {
+    // The token was fine but the database could not be asked (busy, restarting). Saying 401 here
+    // would sign people out; 503 tells the app to try again.
+    console.error('[auth] could not check the session:', err.message);
+    return res.status(503).json({ error: 'Could not check your sign-in right now. Please try again.' });
   }
+  // Outside the try: an error in the route itself is the route's, not a sign-in problem.
+  return next();
 }
 
 function requireAdmin(req, res, next) {

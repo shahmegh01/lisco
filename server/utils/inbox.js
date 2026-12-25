@@ -106,7 +106,7 @@ async function getConversation(id) {
 
 async function conversationFor(user, id) {
   const convId = Number(id);
-  if (!Number.isInteger(convId) || convId <= 0) throw new InboxError('Invalid conversation', 400);
+  if (!Number.isSafeInteger(convId) || convId <= 0) throw new InboxError('Invalid conversation', 400);
   const conv = await getConversation(convId);
   if (!conv || !canSee(user, conv)) throw new InboxError('Conversation not found', 404);
   return conv;
@@ -269,7 +269,11 @@ async function updateMessageStatus(externalId, status, error = '') {
   if (status === 'failed' && msg.direction === 'out' && conv) {
     const who = conv.contact_name || conv.contact_phone || conv.contact_email || 'a visitor';
     const recipients = new Set(await audienceFor(conv));
-    if (msg.sender_user_id) recipients.add(Number(msg.sender_user_id));
+    // Its sender too, unless the chat was handed to someone else since: they could not open it.
+    if (msg.sender_user_id) {
+      const sender = await db.get('SELECT id, role FROM users WHERE id = ?', [msg.sender_user_id]);
+      if (canSee(sender, conv)) recipients.add(Number(sender.id));
+    }
     await notify([...recipients], 'failed', conv, msg.id, `Message to ${who} was not delivered: ${preview(error, 140) || 'unknown reason'}`);
   }
   return { ...msg, status };
@@ -307,6 +311,40 @@ async function markRead(userId, conversationId, messageId = null) {
 // ---------------------------------------------------------------------------
 // Notifications
 // ---------------------------------------------------------------------------
+
+// The alerts a person sees in the bell: every alert that is not about a conversation (a new
+// enquiry, a failed welcome, an overdue invoice, a WhatsApp account notice), and the ones about a
+// conversation they can open now, by the same rule as opening it (canSee): an admin any that
+// exists, a salesperson those assigned to them. An alert about a chat handed to someone else
+// stays stored, but is left out of the list and of the unread count until the chat is theirs again.
+// SQL condition over `notifications n LEFT JOIN conversations c ON c.id = n.conversation_id`.
+function notificationScope(user) {
+  if (user.role === 'admin') return { sql: '(n.conversation_id IS NULL OR c.id IS NOT NULL)', params: [] };
+  return { sql: '(n.conversation_id IS NULL OR c.assignee_id = ?)', params: [Number(user.id)] };
+}
+
+// This person's alerts, newest first: at most `limit`, only unread ones with `unreadOnly`.
+async function notificationsFor(user, { limit = 30, unreadOnly = false } = {}) {
+  const scope = notificationScope(user);
+  const max = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 30));
+  return db.query(
+    `SELECT n.*, c.channel FROM notifications n LEFT JOIN conversations c ON c.id = n.conversation_id
+     WHERE n.user_id = ? AND ${scope.sql}${unreadOnly ? ' AND n.read_at IS NULL' : ''}
+     ORDER BY n.id DESC LIMIT ${max}`,
+    [user.id, ...scope.params]
+  );
+}
+
+// How many of the alerts this person sees are unread (the bell's number).
+async function unreadNotificationCount(user) {
+  const scope = notificationScope(user);
+  const row = await db.get(
+    `SELECT COUNT(*) AS total FROM notifications n LEFT JOIN conversations c ON c.id = n.conversation_id
+     WHERE n.user_id = ? AND n.read_at IS NULL AND ${scope.sql}`,
+    [user.id, ...scope.params]
+  );
+  return Number(row?.total || 0);
+}
 
 async function notify(userIds, type, conv, messageId, body) {
   const unique = Array.from(new Set((userIds || []).map(Number).filter(Boolean)));
@@ -355,19 +393,36 @@ async function notifyMentions(conv, messageId, body, author) {
 async function assign(conv, assigneeId, actor) {
   let id = assigneeId === null || assigneeId === '' || assigneeId === undefined ? null : Number(assigneeId);
   if (id !== null) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new InboxError('Choose an active team member');
     const user = await db.get('SELECT id, name, is_active FROM users WHERE id = ?', [id]);
     if (!user || !Number(user.is_active)) throw new InboxError('Choose an active team member');
     id = Number(user.id);
   }
   await db.run('UPDATE conversations SET assignee_id = ?, updated_at = ? WHERE id = ?', [id, nowStr(), conv.id]);
   const updated = await getConversation(conv.id);
+  const previous = conv.assignee_id ? Number(conv.assignee_id) : null;
+  if (previous && previous !== id) await clearStaleNotifications(previous, conv.id);
   // The previous assignee loses sight of it; tell their screens to drop it.
-  emit('conversation.updated', updated, { previousAssigneeId: conv.assignee_id ? Number(conv.assignee_id) : null });
+  emit('conversation.updated', updated, { previousAssigneeId: previous });
   if (id && id !== Number(actor?.id)) {
     const who = updated.contact_name || updated.contact_phone || updated.contact_email || 'a visitor';
     await notify([id], 'assigned', updated, null, `${actor?.name || 'An admin'} assigned you the conversation with ${who}`);
   }
   return updated;
+}
+
+// A chat handed to someone else (or to nobody): the previous owner's unread "assigned you" alerts
+// for it are marked read. A salesperson loses the chat altogether, so their other unread alerts
+// about it are marked read too (and the bell leaves them out: see notificationScope); an admin
+// can still open it and keeps those.
+async function clearStaleNotifications(userId, conversationId) {
+  const user = await db.get('SELECT role FROM users WHERE id = ?', [userId]);
+  const everyType = !user || user.role !== 'admin';
+  const res = await db.run(
+    `UPDATE notifications SET read_at = ? WHERE user_id = ? AND conversation_id = ? AND read_at IS NULL${everyType ? '' : " AND type = 'assigned'"}`,
+    [nowStr(), userId, conversationId]
+  );
+  if (res && res.changes) bus.emit('event', { type: 'read', userId: Number(userId), conversationId: Number(conversationId) });
 }
 
 async function setStatus(conv, status, snoozedUntil = null) {
@@ -441,6 +496,9 @@ module.exports = {
   updateMessageStatus,
   markMessage,
   markRead,
+  notificationScope,
+  notificationsFor,
+  unreadNotificationCount,
   notify,
   notifyMentions,
   assign,

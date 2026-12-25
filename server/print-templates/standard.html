@@ -114,10 +114,20 @@
       {{#if currency.isForeign}}<tr><td>Equivalent in INR</td><td>{{currency.grandInr}}</td></tr>{{/if}}
       {{#if payment.hasPayments}}
       <tr><td>Received</td><td>{{payment.paid}}</td></tr>
+      {{#if payment.hasCredit}}<tr><td>Credit notes</td><td>{{payment.credited}}</td></tr>{{/if}}
       <tr class="balance"><td>Balance due</td><td>{{payment.balance}}</td></tr>
+      {{#if payment.hasRefund}}<tr><td>Refund due</td><td>{{payment.refundDue}}</td></tr>{{/if}}
       {{/if}}
     </table>
   </section>
+
+  {{#if doc.isExportInvoice}}
+  <section class="block">
+    <div class="label">Export</div>
+    <div class="small">{{doc.exportNote}}</div>
+    {{#if doc.lutNumber}}<div class="small">LUT No. {{doc.lutNumber}}</div>{{/if}}
+  </section>
+  {{/if}}
 
   {{#if doc.showBank}}
   <section class="block">
