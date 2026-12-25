@@ -89,7 +89,7 @@ test('PROF01 anyone can update their own name, email and phone; bad input and a 
   assert.equal((await c.api('PUT', '/api/auth/me', { body: { name: 'Nobody', email: 'x@example.com' } })).status, 401);
 });
 
-test('PROF02 the admin top bar: bell count, profile menu and the My profile page', async () => {
+test('PROF02 the admin top bar: bell count, and the profile menu opens Settings > Company profile', async () => {
   if (!qa.browserExe) return;
   const browser = await qa.launchBrowser();
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
@@ -109,12 +109,36 @@ test('PROF02 the admin top bar: bell count, profile menu and the My profile page
   assert.ok(await page.isHidden('#notifPanel'), 'only one panel open at a time');
   assert.ok(await page.isVisible('#profileMenu'));
   assert.ok((await page.textContent('#adminNameLabel')).trim().length > 0);
+  assert.equal(await page.locator('[data-pm="company"]').count(), 0, 'no separate Company details link');
+  // My profile opens Settings > Company profile, with your own account filled in.
   await page.click('[data-pm="profile"]');
-  await page.waitForFunction(() => location.pathname === '/admin/profile');
-  await page.waitForFunction(() => document.getElementById('pfNameInput').value.length > 0);
-  await page.reload();
+  await page.waitForFunction(() => location.pathname === '/admin/settings/company');
+  await page.waitForFunction(() => document.getElementById('acctName').value.length > 0);
+  assert.equal(await page.textContent('#pageTitle'), 'Company profile');
+  assert.equal(await page.locator('#view-profile').count(), 0, 'the old My profile page is gone');
+  assert.ok(await page.isVisible('#companyProfileForm'));
+  assert.ok(await page.isDisabled('#acctSaveBtn'), 'Save stays off until something changes');
+  await page.fill('#acctPhone', '98250 11111');
+  assert.ok(await page.isEnabled('#acctSaveBtn'));
+  await page.click('#acctDiscardBtn');
+  assert.ok(await page.isDisabled('#acctSaveBtn'));
+  // Change password goes to the password form on the same page.
+  await page.click('#profileBtn');
+  await page.click('[data-pm="password"]');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'pwCurrent');
+  assert.ok(await page.isDisabled('#pwBtn'), 'Change password stays off until typed in');
+  await page.fill('#pwCurrent', 'not-the-password-1');
+  await page.fill('#pwNew', 'BrandNewPass2026');
+  await page.fill('#pwConfirm', 'BrandNewPass2026');
+  await page.click('#pwBtn');
+  await page.waitForSelector('#pwForm [data-el="error"]:not(.hidden)');
+  assert.match(await page.textContent('#pwForm [data-el="error"]'), /current password is incorrect/i);
+  assert.ok(await page.isVisible('#adminWorkspace'), 'a wrong current password does not sign you out');
+  // The old address still works.
+  await page.goto(`${base}/admin/profile`);
   await page.waitForSelector('#adminWorkspace:not(.hidden)');
-  assert.equal(await page.textContent('#pageTitle'), 'My profile');
+  await page.waitForFunction(() => !document.getElementById('view-company').classList.contains('hidden'));
+  assert.equal(await page.textContent('#pageTitle'), 'Company profile');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();

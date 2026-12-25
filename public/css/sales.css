@@ -122,6 +122,4 @@
   .sa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sa-dl { grid-template-columns: 1fr; }
 }
-.rep-reasons-title { margin: 14px 0 8px; font-size: 13px; color: var(--text-secondary, #4b5563); }
-.rep-reasons .badge { margin: 0 4px 4px 0; }
 .nowrap { white-space: nowrap; }

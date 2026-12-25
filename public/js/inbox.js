@@ -22,6 +22,18 @@
   const $ = (sel, el = S.root) => (el ? el.querySelector(sel) : null);
   const $$ = (sel, el = S.root) => (el ? Array.from(el.querySelectorAll(sel)) : []);
   const isAdmin = () => cfg.user && cfg.user.role === 'admin';
+  // Admins start new chats from the admin inbox ("New chat").
+  const canStart = () => isAdmin() && S.mode === 'admin';
+
+  // The thread pane when no conversation is open.
+  function emptyThreadHtml() {
+    return `<div class="lx-empty-state">
+      <div class="lx-empty-icon">${icon('chat')}</div>
+      <h3>Choose a conversation</h3>
+      <p>WhatsApp chats and emails with your visitors appear here as they arrive.</p>
+      ${canStart() ? `<button type="button" class="lx-btn lx-btn-secondary lx-empty-new" data-new-chat>${icon('plus', 'icon')}Start a new chat</button>` : ''}
+    </div>`;
+  }
 
   function linkify(text) {
     return esc(text).replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
@@ -280,13 +292,16 @@
           <div class="lx-list-head">
             <div class="lx-list-title-row">
               <h2 class="lx-list-title" id="lxTitle"></h2>
-              <select class="lx-select lx-select-sm lx-status-select" id="lxStatus" aria-label="Conversation status">
-                <option value="open">Open</option>
-                <option value="pending">Pending</option>
-                <option value="snoozed">Snoozed</option>
-                <option value="resolved">Resolved</option>
-                <option value="all">All</option>
-              </select>
+              <div class="lx-title-actions">
+                <select class="lx-select lx-select-sm lx-status-select" id="lxStatus" aria-label="Conversation status">
+                  <option value="open">Open</option>
+                  <option value="pending">Pending</option>
+                  <option value="snoozed">Snoozed</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="all">All</option>
+                </select>
+                ${canStart() ? `<button type="button" class="lx-btn lx-btn-primary lx-btn-sm lx-new-btn" id="lxNewChat" data-new-chat title="Start a new WhatsApp chat or email">${icon('plus', 'icon')}<span>New chat</span></button>` : ''}
+              </div>
             </div>
             ${isAdmin() ? `
             <div class="lx-tabs" role="tablist">
@@ -313,17 +328,12 @@
           </div>
           <div class="lx-items" id="lxItems"></div>
         </aside>
-        <section class="lx-thread" id="lxThread">
-          <div class="lx-empty-state">
-            <div class="lx-empty-icon">${icon('chat')}</div>
-            <h3>Choose a conversation</h3>
-            <p>WhatsApp chats and emails with your visitors appear here as they arrive.</p>
-          </div>
-        </section>
+        <section class="lx-thread" id="lxThread">${emptyThreadHtml()}</section>
         <aside class="lx-details" id="lxDetails"></aside>
       </div>`;
 
     $('#lxStatus').value = S.status;
+    el.addEventListener('click', (e) => { if (e.target.closest('[data-new-chat]')) openNewChat(); });
     $('#lxStatus').addEventListener('change', (e) => { S.status = e.target.value; loadList(true); });
     $$('.lx-tab').forEach((b) => b.addEventListener('click', () => { S.tab = b.dataset.tab; loadList(true); }));
     let searchTimer = null;
@@ -794,7 +804,7 @@
     S.detail = null;
     if (S.onCurrent) S.onCurrent(null);
     applyWidth();
-    $('#lxThread').innerHTML = `<div class="lx-empty-state"><div class="lx-empty-icon">${icon('chat')}</div><h3>Choose a conversation</h3><p>WhatsApp chats and emails with your visitors appear here as they arrive.</p></div>`;
+    $('#lxThread').innerHTML = emptyThreadHtml();
     $('#lxDetails').innerHTML = '';
     renderList();
   }
@@ -860,7 +870,9 @@
   function renderHeader() {
     const d = S.detail;
     const c = d.conversation;
-    const sub = [c.channel === 'whatsapp' ? `+${c.contactPhone}` : c.contactEmail, d.enquiry ? d.enquiry.company_name : ''].filter(Boolean).join(' · ');
+    // The number or address, unless it is already the title (a new contact with no name).
+    const sub = [c.channel === 'whatsapp' ? `+${c.contactPhone}` : c.contactEmail, d.enquiry ? d.enquiry.company_name : '']
+      .filter((v) => v && v !== contactTitle(c)).join(' · ');
     const head = $('.lx-thread-head');
     head.innerHTML = `
       <button type="button" class="lx-icon-btn lx-back" id="lxBack" aria-label="Back to conversations">${icon('back')}</button>
@@ -964,7 +976,8 @@
       if (c.window.open) {
         const hrs = Math.max(0, Math.round((new Date(c.window.closesAt) - Date.now()) / 3600000));
         parts.push(`<div class="lx-banner-row lx-banner-ok">${icon('clock', 'icon')}You can reply freely for ${hrs < 1 ? 'less than an hour' : `about ${hrs} hour${hrs === 1 ? '' : 's'}`}${S.mode === 'app' ? '' : " (WhatsApp's 24-hour window)"}.</div>`);
-      } else {
+      } else if (c.window.closesAt) {
+        // (Someone who has never written: the composer explains that a template comes first.)
         parts.push(`<div class="lx-banner-row lx-banner-warn">${icon('clock', 'icon')}The visitor has not written in the last 24 hours, so WhatsApp only allows an approved template. When they reply, you can chat normally.</div>`);
       }
     }
@@ -1069,10 +1082,14 @@
       </div>
       ${!note && waClosed ? `
         <div class="lx-closed">
-          <p>WhatsApp's 24-hour window is closed. Send an approved template to start the conversation again.</p>
+          <p>${c.window && c.window.closesAt
+            ? "WhatsApp's 24-hour window is closed. Send an approved template to start the conversation again."
+            : (S.messages.some((m) => !m.private)
+              ? "The visitor hasn't replied yet. Until they do, WhatsApp only allows approved templates."
+              : 'WhatsApp lets you start a chat only with an approved template. Send one to begin.')}</p>
           <button type="button" class="lx-btn lx-btn-primary" id="lxTemplateBtn2">${icon('layers', 'icon')}Choose a template</button>
         </div>` : `
-        ${!note && c.channel === 'email' ? `<input type="text" class="lx-input lx-subject" id="lxSubject" maxlength="300" placeholder="Subject (leave empty to reply in the same thread)"/>` : ''}
+        ${!note && c.channel === 'email' ? `<input type="text" class="lx-input lx-subject" id="lxSubject" maxlength="300" placeholder="${S.messages.some((m) => !m.private) ? 'Subject (leave empty to reply in the same thread)' : 'Subject'}"/>` : ''}
         <div class="lx-compose-area">
           <div class="lx-popup hidden" id="lxPopup" role="listbox"></div>
           <textarea id="lxText" rows="2" placeholder="${note ? 'Note for your team. Only LISCO users see it. Type @ to mention someone.' : (S.mode === 'app' ? 'Type a message…' : 'Type a message. Type / for a saved reply. Ctrl+Enter sends.')}"></textarea>
@@ -1231,6 +1248,169 @@
       $('#lxTplSel', box).addEventListener('change', draw);
       draw();
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // New chat (admins): pick a visitor from the enquiries, or type a new email address / WhatsApp number
+  // ---------------------------------------------------------------------------
+  function typedEmail(v) {
+    const e = String(v || '').trim().toLowerCase();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : '';
+  }
+
+  function typedPhone(v) {
+    const raw = String(v || '').trim();
+    if (!/^\+?[\d\s()-]{8,}$/.test(raw)) return '';
+    let d = raw.replace(/\D/g, '');
+    if (d.length === 10) d = `91${d}`;
+    if (d.length === 11 && d.startsWith('0')) d = `91${d.slice(1)}`;
+    return d.length >= 8 && d.length <= 15 ? d : '';
+  }
+
+  function openNewChat() {
+    if (!canStart()) return;
+    const st = { channel: S.channel || 'whatsapp', q: '', contacts: [], loading: true, pick: null, seq: 0, timer: null };
+    const wrap = dialog('New chat', `
+      <div class="lx-seg" role="radiogroup" aria-label="Channel">
+        <button type="button" class="lx-seg-btn" role="radio" data-nc-channel="whatsapp">${icon('whatsapp', 'icon')}WhatsApp</button>
+        <button type="button" class="lx-seg-btn" role="radio" data-nc-channel="email">${icon('mail', 'icon')}Email</button>
+      </div>
+      <div class="lx-search">
+        ${icon('search', 'icon lx-search-icon')}
+        <input type="search" id="lxNcSearch" autocomplete="off" aria-label="Search visitors" />
+      </div>
+      <div class="lx-nc-list" id="lxNcList" role="listbox" aria-label="Visitors"></div>
+      <label class="lx-field hidden" id="lxNcNameWrap"><span>Name <em class="lx-optional">(optional)</em></span>
+        <input class="lx-input" id="lxNcName" maxlength="200" placeholder="Who are you writing to?" />
+      </label>
+      <p class="lx-hint" id="lxNcHint"></p>`, 'Start chat', async (box) => {
+      if (!st.pick) throw new Error('Choose who to chat with.');
+      const body = { channel: st.channel };
+      if (st.pick.enquiryId) body.enquiryId = st.pick.enquiryId;
+      else {
+        body[st.channel === 'email' ? 'email' : 'phone'] = st.pick.key;
+        body.name = $('#lxNcName', box).value.trim();
+      }
+      const res = await api('/api/inbox/conversations', { method: 'POST', body });
+      await open(res.id);
+      loadList(true);
+      if (res.created) cfg.toast(st.channel === 'email' ? 'Chat started. Write the subject and message.' : 'Chat started. Send a template to begin.');
+    });
+    wrap.querySelector('.lx-dialog').classList.add('lx-dialog-newchat');
+    const ok = wrap.querySelector('[data-ok]');
+    const search = $('#lxNcSearch', wrap);
+    const list = $('#lxNcList', wrap);
+
+    const keyOf = (c) => (st.channel === 'email' ? c.email : c.phone);
+    const showPhone = (p) => (p ? `+${p}` : '');
+
+    function draw() {
+      const isMail = st.channel === 'email';
+      $$('[data-nc-channel]', wrap).forEach((b) => {
+        const on = b.dataset.ncChannel === st.channel;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      search.placeholder = isMail ? 'Search visitors, or type an email address' : 'Search visitors, or type a WhatsApp number';
+      const typedKey = isMail ? typedEmail(st.q) : typedPhone(st.q);
+      const exact = typedKey && st.contacts.some((c) => keyOf(c) === typedKey);
+      const rows = [];
+      if (typedKey && !exact) {
+        const sel = st.pick && !st.pick.enquiryId ? ' selected' : '';
+        rows.push(`<button type="button" class="lx-nc-item lx-nc-new${sel}" role="option" aria-selected="${sel ? 'true' : 'false'}" data-nc-new>
+          <span class="lx-avatar lx-avatar-${st.channel} lx-nc-avatar">${icon('plus', 'icon')}</span>
+          <span class="lx-nc-main"><span class="lx-nc-name">New contact</span><span class="lx-nc-sub">${esc(isMail ? typedKey : showPhone(typedKey))}</span></span>
+        </button>`);
+      }
+      st.contacts.forEach((c, i) => {
+        const sel = st.pick && st.pick.enquiryId === c.enquiryId ? ' selected' : '';
+        const reach = isMail ? (c.email || 'No email address') : (c.phone ? showPhone(c.phone) : 'No WhatsApp number');
+        rows.push(`<button type="button" class="lx-nc-item${sel}" role="option" aria-selected="${sel ? 'true' : 'false'}" data-nc-i="${i}" ${c.reachable ? '' : 'disabled'}>
+          <span class="lx-avatar lx-avatar-${st.channel} lx-nc-avatar">${esc(initials(c.name))}</span>
+          <span class="lx-nc-main">
+            <span class="lx-nc-name">${esc(c.name)}${c.company ? `<span class="lx-nc-company"> · ${esc(c.company)}</span>` : ''}</span>
+            <span class="lx-nc-sub">${esc(reach)}${c.exhibition ? ` · ${esc(c.exhibition)}` : ''}</span>
+          </span>
+          ${c.conversationId ? '<span class="lx-nc-tag">Has a chat</span>' : ''}
+        </button>`);
+      });
+      if (!rows.length) {
+        rows.push(`<div class="lx-nc-empty">${st.loading ? 'Searching…' : (st.q
+          ? (isMail ? 'No visitor matches. Type a full email address to write to someone new.' : 'No visitor matches. Type a full WhatsApp number, with the country code, to message someone new.')
+          : 'No visitors yet.')}</div>`);
+      }
+      list.innerHTML = rows.join('');
+      const isNew = st.pick && !st.pick.enquiryId;
+      $('#lxNcNameWrap', wrap).classList.toggle('hidden', !isNew);
+      ok.disabled = !st.pick;
+      ok.textContent = st.pick && st.pick.conversationId ? 'Open chat' : 'Start chat';
+      $('#lxNcHint', wrap).textContent = isMail
+        ? 'You write the subject and message next. Their replies come back here.'
+        : "WhatsApp only lets businesses start a chat with an approved template, so you'll pick one next.";
+    }
+
+    async function fetchContacts() {
+      const seq = ++st.seq;
+      st.loading = true;
+      draw();
+      try {
+        const data = await api(`/api/inbox/contacts?channel=${st.channel}&q=${encodeURIComponent(st.q)}`);
+        if (seq !== st.seq) return;
+        st.contacts = data.contacts || [];
+      } catch (err) {
+        if (seq !== st.seq) return;
+        st.contacts = [];
+        cfg.toast(err.message, true);
+      }
+      st.loading = false;
+      // Keep the choice only if it is still on screen.
+      if (st.pick && st.pick.enquiryId && !st.contacts.some((c) => c.enquiryId === st.pick.enquiryId)) st.pick = null;
+      draw();
+    }
+
+    function pickNew() {
+      const key = st.channel === 'email' ? typedEmail(st.q) : typedPhone(st.q);
+      st.pick = key ? { key } : null;
+      draw();
+      if (st.pick) $('#lxNcName', wrap).focus();
+    }
+
+    $$('[data-nc-channel]', wrap).forEach((b) => b.addEventListener('click', () => {
+      if (st.channel === b.dataset.ncChannel) return;
+      st.channel = b.dataset.ncChannel;
+      st.pick = null;
+      fetchContacts();
+      search.focus();
+    }));
+    search.addEventListener('input', () => {
+      st.q = search.value.trim();
+      if (st.pick && !st.pick.enquiryId) st.pick = null;
+      draw();
+      clearTimeout(st.timer);
+      st.timer = setTimeout(fetchContacts, 250);
+    });
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (st.pick) { ok.click(); return; }
+      const first = list.querySelector('.lx-nc-item:not(:disabled)');
+      if (first) first.click();
+    });
+    $('#lxNcName', wrap).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+    list.addEventListener('click', (e) => {
+      const item = e.target.closest('.lx-nc-item');
+      if (!item || item.disabled) return;
+      if (item.hasAttribute('data-nc-new')) { pickNew(); return; }
+      const c = st.contacts[Number(item.dataset.ncI)];
+      st.pick = { enquiryId: c.enquiryId, conversationId: c.conversationId };
+      draw();
+    });
+    list.addEventListener('dblclick', (e) => {
+      const item = e.target.closest('.lx-nc-item');
+      if (item && !item.disabled && st.pick) ok.click();
+    });
+    fetchContacts();
+    setTimeout(() => search.focus(), 30);
   }
 
   // ---------------------------------------------------------------------------

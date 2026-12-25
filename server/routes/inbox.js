@@ -348,12 +348,91 @@ router.patch('/conversations/:id', requireAuth, async (req, res) => {
   }
 });
 
-// Opens (or creates) the conversation with an enquiry's visitor on a channel: "Chat" on an enquiry.
+// Visitors an admin can start a chat with ("New chat"): enquiries matching the search, newest
+// first, with the conversation already open with them on the chosen channel, if any.
+router.get('/contacts', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const channel = req.query.channel === 'email' ? 'email' : 'whatsapp';
+    const raw = String(req.query.q || '').trim().slice(0, 80);
+    const where = [];
+    const params = [];
+    if (raw) {
+      const term = `%${raw.toLowerCase()}%`;
+      const digits = raw.replace(/\D/g, '');
+      const phoneTerm = digits.length >= 3 ? `%${digits}%` : term;
+      where.push(`(LOWER(COALESCE(e.contact_name, '')) LIKE ? OR LOWER(COALESCE(e.company_name, '')) LIKE ?
+        OR LOWER(COALESCE(e.email, '')) LIKE ? OR COALESCE(e.mobile, '') LIKE ? OR COALESCE(e.whatsapp_number, '') LIKE ?
+        OR LOWER(COALESCE(e.enquiry_code, '')) LIKE ?)`);
+      params.push(term, term, term, phoneTerm, phoneTerm, term);
+    }
+    const rows = await db.query(
+      `SELECT e.id, e.enquiry_code, e.contact_name, e.company_name, e.mobile, e.whatsapp_number, e.email, ex.name AS exhibition_name
+       FROM enquiries e LEFT JOIN exhibitions ex ON ex.id = e.exhibition_id
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY e.id DESC LIMIT 8`,
+      params
+    );
+    const contacts = [];
+    for (const r of rows) {
+      const phone = inbox.normalizePhone(r.whatsapp_number || r.mobile);
+      const email = inbox.normalizeEmail(r.email);
+      const conv = await db.get('SELECT id FROM conversations WHERE enquiry_id = ? AND channel = ? ORDER BY id LIMIT 1', [r.id, channel]);
+      contacts.push({
+        enquiryId: Number(r.id),
+        code: r.enquiry_code || '',
+        name: r.contact_name || r.company_name || 'Visitor',
+        company: r.contact_name ? (r.company_name || '') : '',
+        phone,
+        email,
+        exhibition: r.exhibition_name || '',
+        reachable: channel === 'email' ? Boolean(email) : Boolean(phone),
+        conversationId: conv ? Number(conv.id) : null,
+      });
+    }
+    res.json({ contacts });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// Starts (or reopens) a chat. With an enquiry: "Chat" on an enquiry, or "New chat" picking a visitor.
+// Without one (admins only): a new email address or WhatsApp number typed into "New chat"; it joins
+// the conversation that already exists with that address or number, or the enquiry that has it.
 router.post('/conversations', requireAuth, async (req, res) => {
   try {
     const b = req.body || {};
-    const enquiryId = Number(b.enquiryId);
     const channel = b.channel === 'email' ? 'email' : 'whatsapp';
+    if (b.enquiryId === undefined || b.enquiryId === null || b.enquiryId === '') {
+      if (req.user.role !== 'admin') throw new InputError('Choose an enquiry');
+      const key = channel === 'email' ? inbox.normalizeEmail(b.email) : inbox.normalizePhone(b.phone);
+      if (!key) throw new InputError(channel === 'email' ? 'Enter a valid email address.' : 'Enter a valid WhatsApp number, with the country code.');
+      const col = channel === 'email' ? 'contact_email' : 'contact_phone';
+      let conv = await db.get(
+        `SELECT * FROM conversations WHERE channel = ? AND ${col} = ? ORDER BY COALESCE(last_message_at, created_at) DESC, id DESC LIMIT 1`,
+        [channel, key]
+      );
+      let created = false;
+      if (!conv) {
+        const enquiries = await db.query('SELECT id, mobile, whatsapp_number, email FROM enquiries ORDER BY id DESC LIMIT 5000');
+        const match = enquiries.find((en) => (channel === 'email'
+          ? inbox.normalizeEmail(en.email) === key
+          : inbox.normalizePhone(en.whatsapp_number || en.mobile) === key || inbox.normalizePhone(en.mobile) === key));
+        if (match) conv = await inbox.conversationForEnquiry(match.id, channel);
+        else {
+          conv = await inbox.createConversation({
+            channel,
+            name: text(b.name, 'Name', { max: 200 }),
+            phone: channel === 'whatsapp' ? key : '',
+            email: channel === 'email' ? key : '',
+            assigneeId: req.user.id,
+          });
+          created = true;
+          await logActivity({ actorUserId: req.user.id, entityType: 'conversation', entityId: conv.id, action: 'conversation.start', details: { channel }, ipAddress: req.ip || '' });
+        }
+      }
+      return res.json({ id: Number(conv.id), created });
+    }
+    const enquiryId = Number(b.enquiryId);
     if (!Number.isInteger(enquiryId) || enquiryId <= 0) throw new InputError('Choose an enquiry');
     const en = await db.get('SELECT id, salesperson_id FROM enquiries WHERE id = ?', [enquiryId]);
     if (!en || (req.user.role !== 'admin' && Number(en.salesperson_id) !== Number(req.user.id))) throw new InputError('Enquiry not found', 404);

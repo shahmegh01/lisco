@@ -1,6 +1,7 @@
 // Email through one shared company mailbox: LISCO sends with SMTP and reads replies with IMAP.
 // A reply joins the conversation of the email it answers (In-Reply-To / References); otherwise
-// it goes to the most recent conversation with that address, or a new one.
+// it goes to that contact's conversation, but only when the address is saved on an enquiry or
+// LISCO has emailed it before. Other mail in the mailbox (newsletters, alerts) is skipped.
 const crypto = require('node:crypto');
 const nodemailer = require('nodemailer');
 const db = require('../db');
@@ -148,7 +149,21 @@ async function processInbound(parsed) {
       if (conv) break;
     }
   }
-  if (!conv) conv = await inbox.conversationForInbound('email', { email, name: from.name || '', subject: parsed.subject || '' });
+  if (!conv) {
+    // Only known contacts come into the inbox: a reply to an email LISCO sent (matched above), a new
+    // email from an address saved on an enquiry, or from someone LISCO has already emailed (an admin's
+    // "New chat"). Everything else in the shared mailbox (newsletters, alerts, personal mail) stays in
+    // the mailbox and is skipped here.
+    const known = await db.get('SELECT id FROM enquiries WHERE LOWER(TRIM(email)) = ? ORDER BY id DESC LIMIT 1', [email])
+      || await db.get(
+        `SELECT c.id FROM conversations c WHERE c.channel = 'email' AND c.contact_email = ?
+           AND (c.enquiry_id IS NOT NULL OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.direction = 'out' AND m.is_private = 0))
+         LIMIT 1`,
+        [email]
+      );
+    if (!known) return { ignored: 'not an enquiry' };
+    conv = await inbox.conversationForInbound('email', { email, name: from.name || '', subject: parsed.subject || '' });
+  }
 
   const attachments = [];
   for (const a of parsed.attachments || []) {

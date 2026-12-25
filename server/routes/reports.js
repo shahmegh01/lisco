@@ -110,25 +110,33 @@ async function computeAggregates(query) {
     f.params
   );
 
-  const dailyStats = await db.query(
+  // The most recent days and months (oldest first), so a long range still shows its latest activity.
+  const dailyStats = (await db.query(
     `SELECT substr(en.created_at, 1, 10) AS day, COUNT(*) AS enquiry_count
      FROM enquiries en
      ${f.whereSql}
      GROUP BY substr(en.created_at, 1, 10)
-     ORDER BY day ASC
-     LIMIT 30`,
+     ORDER BY day DESC
+     LIMIT 120`,
     f.params
-  );
+  )).reverse();
 
-  const monthlyStats = await db.query(
+  const monthlyStats = (await db.query(
     `SELECT substr(en.created_at, 1, 7) AS month, COUNT(*) AS enquiry_count
      FROM enquiries en
      ${f.whereSql}
      GROUP BY substr(en.created_at, 1, 7)
-     ORDER BY month ASC
-     LIMIT 12`,
+     ORDER BY month DESC
+     LIMIT 24`,
+    f.params
+  )).reverse();
+
+  const statusRows = await db.query(
+    `SELECT en.status AS status, COUNT(*) AS cnt FROM enquiries en ${f.whereSql} GROUP BY en.status`,
     f.params
   );
+  const statusBreakdown = { new: 0, contacted: 0, qualified: 0, closed: 0 };
+  for (const r of statusRows) statusBreakdown[r.status] = (statusBreakdown[r.status] || 0) + Number(r.cnt || 0);
 
   const followupSummary = await db.get(
     `SELECT
@@ -157,6 +165,7 @@ async function computeAggregates(query) {
       ocr: Number(scanRow?.ocr || 0),
       manual: Number(scanRow?.manual || 0),
     },
+    statusBreakdown,
     bySalesperson,
     byProduct,
     byExhibition,
@@ -306,6 +315,7 @@ router.get('/analytics', requireAuth, requireAdmin, async (req, res) => {
     res.json({
       kpis: agg.kpis,
       scanBreakdown: agg.scanBreakdown,
+      statusBreakdown: agg.statusBreakdown,
       bySalesperson: agg.bySalesperson,
       byProduct: agg.byProduct,
       byExhibition: agg.byExhibition,

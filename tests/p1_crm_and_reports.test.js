@@ -228,4 +228,13 @@ test('P1-4: Salesperson detail API & Dashboard/Reports SQL consistency check', a
   assert.equal(dash.kpis.welcomeFailed, sqlFailed);
   // Zero-enquiry products must still appear in byProduct when filtered
   assert.equal(rep.byProduct.length, (await db.get('SELECT COUNT(*) AS c FROM products')).c);
+  // Lead status counts (Reports > Enquiries) add up to the enquiries
+  const sqlNew = (await db.get("SELECT COUNT(*) AS c FROM enquiries WHERE exhibition_id = 1 AND status = 'new'")).c;
+  assert.equal(rep.statusBreakdown.new, sqlNew);
+  assert.equal(Object.values(rep.statusBreakdown).reduce((a, b) => a + b, 0), sqlTotal);
+  // Over-time figures run oldest to newest and end on the latest day with an enquiry
+  const days = rep.dailyStats.map((d) => d.day);
+  assert.deepEqual(days, [...days].sort());
+  const lastDay = (await db.get('SELECT MAX(substr(created_at, 1, 10)) AS d FROM enquiries WHERE exhibition_id = 1')).d;
+  if (lastDay) assert.equal(days[days.length - 1], lastDay);
 });
