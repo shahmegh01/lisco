@@ -340,8 +340,12 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
 
   // 7. Reports & Analytics
   await page.click('.side-link[data-view="reports"]');
+  await page.waitForSelector('#repSalesKpis .kpi-card');
+  await page.click('[data-rep-tab="salespeople"]');
   await page.waitForSelector('#repSalesTableBody tr');
   assert.match(await page.textContent('#repSalesTableBody'), /Rahul Sharma/);
+  await page.click('[data-rep-tab="products"]');
+  await page.waitForSelector('#repProdTableBody tr');
   assert.match(await page.textContent('#repProdTableBody'), /Apex ProPLC/);
 
   // 8. Mobile Admin Drawer Check (390x844)

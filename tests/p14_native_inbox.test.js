@@ -284,8 +284,74 @@ test('P14-8: email: send from the inbox, replies thread back by In-Reply-To, quo
   assert.equal((await email.processInbound({ from: { value: [{ address: 'sales@lisco.test' }] }, messageId: '<x@lisco.test>', text: 'loop' })).ignored, 'own address');
   assert.equal((await email.processInbound({ from: { value: [{ address: 'ravi@kumar.test' }] }, messageId: '<reply-1@kumar.test>', text: 'again' })).ignored, 'duplicate');
 
+  // Only enquiry email comes in: a newsletter from an unknown sender is skipped, no conversation is made.
+  const before = (await db.get("SELECT COUNT(*) AS n FROM conversations WHERE channel = 'email'")).n;
+  const junk = await email.processInbound({ from: { value: [{ address: 'news@shop.test', name: 'Shop' }] }, subject: 'Big sale', messageId: '<sale-1@shop.test>', text: '50% off' });
+  assert.equal(junk.ignored, 'not an enquiry');
+  assert.equal(Number((await db.get("SELECT COUNT(*) AS n FROM conversations WHERE channel = 'email'")).n), Number(before));
+  // A fresh email (not a reply) from an address saved on an enquiry still comes in, to that visitor's conversation.
+  const fresh = await email.processInbound({ from: { value: [{ address: 'RAVI@kumar.test', name: 'Ravi Kumar' }] }, subject: 'New requirement', messageId: '<new-1@kumar.test>', text: 'Need 5 more units.' });
+  assert.equal(fresh.conversationId, convId);
+
   // Priya cannot see the email conversation either.
   assert.equal((await call('GET', `/api/inbox/conversations/${convId}`, priyaToken)).status, 404);
+});
+
+test('P14-8b: admins start a new chat with a visitor or a new email address / WhatsApp number', async () => {
+  // Searching visitors is for admins only.
+  assert.equal((await call('GET', '/api/inbox/contacts?channel=email&q=ravi', rahulToken)).status, 403);
+  const found = await json('GET', '/api/inbox/contacts?channel=email&q=kumar', adminToken);
+  assert.equal(found.status, 200);
+  const ravi = found.data.contacts.find((c) => c.enquiryId === Number(rahulEnquiry.id));
+  assert.ok(ravi && ravi.reachable && ravi.email === 'ravi@kumar.test');
+  assert.ok(ravi.conversationId, 'the email chat made in P14-8 is reported');
+  const byPhone = await json('GET', '/api/inbox/contacts?channel=whatsapp&q=98765%2000011', adminToken);
+  assert.ok(byPhone.data.contacts.some((c) => c.enquiryId === Number(rahulEnquiry.id) && c.phone === '919876500011'));
+
+  // Picking a visitor opens their existing chat instead of making a second one.
+  const again = await json('POST', '/api/inbox/conversations', adminToken, { enquiryId: rahulEnquiry.id, channel: 'email' });
+  assert.equal(again.data.id, ravi.conversationId);
+
+  // Typing an address that is on an enquiry also lands in that visitor's chat.
+  const typed = await json('POST', '/api/inbox/conversations', adminToken, { channel: 'email', email: ' RAVI@kumar.test ' });
+  assert.equal(typed.data.id, ravi.conversationId);
+  assert.equal(typed.data.created, false);
+
+  // A brand-new email address: a new chat assigned to the admin who started it.
+  assert.equal((await call('POST', '/api/inbox/conversations', adminToken, { channel: 'email', email: 'not-an-email' })).status, 400);
+  assert.equal((await call('POST', '/api/inbox/conversations', rahulToken, { channel: 'email', email: 'meera@newco.test' })).status, 400);
+  const started = await json('POST', '/api/inbox/conversations', adminToken, { channel: 'email', email: 'Meera@NewCo.test', name: 'Meera Joshi' });
+  assert.equal(started.status, 200, started.data.error);
+  assert.equal(started.data.created, true);
+  const conv = await db.get('SELECT * FROM conversations WHERE id = ?', [started.data.id]);
+  assert.equal(conv.contact_email, 'meera@newco.test');
+  assert.equal(conv.contact_name, 'Meera Joshi');
+  assert.equal(conv.enquiry_id, null);
+  const adminId = (await db.get("SELECT id FROM users WHERE username = 'admin'")).id;
+  assert.equal(Number(conv.assignee_id), Number(adminId));
+  // Starting again with the same address reopens it.
+  const same = await json('POST', '/api/inbox/conversations', adminToken, { channel: 'email', email: 'meera@newco.test' });
+  assert.equal(same.data.id, started.data.id);
+  assert.equal(same.data.created, false);
+
+  // Until LISCO has written to her, a fresh email from her is skipped like any unknown sender.
+  assert.equal((await email.processInbound({ from: { value: [{ address: 'meera@newco.test' }] }, messageId: '<m0@newco.test>', text: 'hi' })).ignored, 'not an enquiry');
+  const sent = await json('POST', `/api/inbox/conversations/${started.data.id}/messages`, adminToken, { text: 'Hello Meera, sharing our brochure.', subject: 'Brochure' });
+  assert.equal(sent.status, 201, sent.data.error);
+  assert.equal(email.recorded.at(-1).to, 'meera@newco.test');
+  // After that, even a fresh email (not a reply) from her comes in, to the same chat.
+  const back = await email.processInbound({ from: { value: [{ address: 'meera@newco.test', name: 'Meera' }] }, subject: 'Question', messageId: '<m1@newco.test>', text: 'What is the lead time?' });
+  assert.equal(back.conversationId, started.data.id);
+
+  // A new WhatsApp number: the number is normalised; the chat starts closed, so only a template can open it.
+  const wa = await json('POST', '/api/inbox/conversations', adminToken, { channel: 'whatsapp', phone: '+91 90000 12345', name: 'New Buyer' });
+  assert.equal(wa.status, 200, wa.data.error);
+  const waConv = await json('GET', `/api/inbox/conversations/${wa.data.id}`, adminToken);
+  assert.equal(waConv.data.conversation.contactPhone, '919000012345');
+  assert.equal(waConv.data.conversation.window.open, false);
+  assert.equal((await call('POST', `/api/inbox/conversations/${wa.data.id}/messages`, adminToken, { text: 'hi' })).status >= 400, true);
+  // The salesperson doesn't see a chat an admin started for themself.
+  assert.equal((await call('GET', `/api/inbox/conversations/${wa.data.id}`, rahulToken)).status, 404);
 });
 
 test('P14-9: saved replies and labels are managed by admins and used by everyone', async () => {

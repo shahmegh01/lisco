@@ -508,7 +508,7 @@
     $('profileBtn').title = u.name || 'Your profile';
   }
 
-  // The company logo (Settings > Company & bank) in the profile menu and on the profile page.
+  // The company logo (Settings > Company profile) in the profile menu.
   async function loadCompanyLogo() {
     if (state.logoUrl) { URL.revokeObjectURL(state.logoUrl); state.logoUrl = ''; }
     try {
@@ -522,8 +522,6 @@
     const img = state.logoUrl ? `<img src="${state.logoUrl}" alt="">` : '';
     $('pmLogo').innerHTML = img || fallback;
     $('pmLogo').classList.toggle('has-img', Boolean(img));
-    const pf = $('pfLogo');
-    if (pf) { pf.innerHTML = img || '<span>No logo</span>'; pf.classList.toggle('has-img', Boolean(img)); }
   }
 
   const tbPops = { notifPanel: 'notifBtn', profileMenu: 'profileBtn' };
@@ -564,14 +562,17 @@
     const b = e.target.closest('[data-pm]');
     if (!b) return;
     closeTopPops();
-    if (b.dataset.pm === 'company') return switchView('company');
-    switchView('profile');
-    if (b.dataset.pm === 'password') {
+    // "My profile" and "Change password" both live on Settings > Company profile.
+    const toPassword = b.dataset.pm === 'password';
+    const go = () => {
+      if (state.currentView !== 'company') switchView('company');
       setTimeout(() => {
-        $('pfPasswordCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        $('pfPwCurrent').focus({ preventScroll: true });
+        (toPassword ? $('pwForm') : $('view-company')).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (toPassword) $('pwCurrent').focus({ preventScroll: true });
       }, 60);
-    }
+    };
+    if (state.currentView === 'company' || !window.LiscoUnsaved) go();
+    else window.LiscoUnsaved.guard(go);
   });
 
   // Notifications: new messages, assignments and mentions (from Conversations), plus new
@@ -674,109 +675,98 @@
     }
   });
 
-  // ---- My profile page ---------------------------------------------------------------------
-  function fmtProfileDate(v, withTime) {
-    if (!v) return '-';
+  // ---- Your account and password (Settings > Company profile) -----------------------------------
+  function fmtAccountDate(v) {
+    if (!v) return '';
     const d = new Date(String(v).includes('T') ? v : `${String(v).replace(' ', 'T')}Z`);
     if (Number.isNaN(d.getTime())) return String(v);
-    return withTime
-      ? d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-      : d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+    return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
-  async function loadProfile() {
-    const [me, br] = await Promise.all([
-      api('/api/auth/me'),
-      api('/api/sales-setup/branches').catch(() => ({ branches: [] })),
-    ]);
-    const u = me.user || {};
-    state.user = { ...state.user, ...u };
-    state.companyName = me.companyName || state.companyName;
+  function showFormError(form, msg) {
+    const box = form.querySelector('[data-el="error"]');
+    box.textContent = msg || '';
+    box.classList.toggle('hidden', !msg);
+  }
+
+  function setPasswordNote(u) {
+    $('pwSub').textContent = u.password_changed_at
+      ? `Last changed ${fmtAccountDate(u.password_changed_at)}.`
+      : 'You stay signed in on this device.';
+  }
+
+  function fillAccount(u) {
+    $('acctName').value = u.name || '';
+    $('acctEmail').value = u.email || '';
+    $('acctPhone').value = u.phone || '';
+    const who = `Signed in as ${u.username || '-'} (${ROLE_LABEL[u.role] || 'User'})`;
+    $('acctSub').textContent = u.last_login_at ? `${who}. Last sign-in ${fmtAccountDate(u.last_login_at)}.` : `${who}.`;
+    setPasswordNote(u);
+    showFormError($('acctForm'), '');
+    window.LiscoSaveState?.reset($('acctForm'));
+  }
+
+  async function loadAccount() {
+    const pw = $('pwForm');
+    pw.reset();
+    showFormError(pw, '');
+    window.LiscoSaveState?.reset(pw);
+    const me = await api('/api/auth/me');
+    state.user = { ...state.user, ...(me.user || {}) };
+    if (me.companyName) state.companyName = me.companyName;
     renderAccountChrome();
-    $('pfAvatar').textContent = initials(u.name);
-    $('pfName').textContent = u.name || '';
-    $('pfRole').textContent = ROLE_LABEL[u.role] || 'User';
-    $('pfCompany').textContent = state.companyName || '-';
-    $('pfUsername').textContent = u.username || '-';
-    $('pfJoined').textContent = fmtProfileDate(u.created_at, false);
-    $('pfLastLogin').textContent = fmtProfileDate(u.last_login_at, true);
-    $('pfNameInput').value = u.name || '';
-    $('pfRoleInput').value = ROLE_LABEL[u.role] || '';
-    $('pfEmailInput').value = u.email || '';
-    $('pfPhoneInput').value = u.phone || '';
-    $('pfFormMsg').textContent = '';
-    window.LiscoSaveState?.reset($('pfForm'));
-    $('pfPwSub').textContent = u.password_changed_at
-      ? `Last changed ${fmtProfileDate(u.password_changed_at, true)}. At least 10 characters, with a letter and a number.`
-      : 'At least 10 characters, with a letter and a number. You stay signed in on this device.';
-
-    const branch = (br.branches || []).find((b) => Number(b.is_default)) || (br.branches || [])[0] || null;
-    $('pfCompanyName').textContent = state.companyName || (branch && branch.name) || '-';
-    $('pfCompanyLegal').textContent = branch && branch.legal_name && branch.legal_name !== state.companyName ? branch.legal_name : '';
-    const rows = branch ? [
-      ['Main branch', branch.name], ['GSTIN', branch.gstin], ['State', branch.state],
-      ['Phone', branch.phone], ['Email', branch.email], ['Website', branch.website], ['Address', branch.address],
-    ] : [];
-    $('pfCompanyGrid').innerHTML = rows.length
-      ? rows.map(([k, v]) => `<div class="${k === 'Address' ? 'span-all' : ''}"><dt>${k}</dt><dd>${v ? escapeHtml(v) : '<span class="muted">Not set</span>'}</dd></div>`).join('')
-      : '<div class="span-all"><dd class="muted">No company details yet. Add them under Settings &gt; Company &amp; bank.</dd></div>';
-    paintLogos();
+    fillAccount(state.user);
   }
 
-  $('pfEditCompanyBtn').addEventListener('click', () => switchView('company'));
-  $('pfDiscardBtn').addEventListener('click', () => {
-    const u = state.user || {};
-    $('pfNameInput').value = u.name || '';
-    $('pfEmailInput').value = u.email || '';
-    $('pfPhoneInput').value = u.phone || '';
-    $('pfFormMsg').textContent = '';
-    window.LiscoSaveState?.reset($('pfForm'));
-  });
+  $('acctDiscardBtn').addEventListener('click', () => fillAccount(state.user || {}));
 
-  $('pfForm').addEventListener('submit', async (e) => {
+  $('acctForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const btn = $('pfSaveBtn');
+    const form = e.currentTarget;
+    showFormError(form, '');
+    if (!$('acctName').value.trim() || !$('acctEmail').value.trim()) {
+      showFormError(form, 'Your name and email are needed.');
+      return;
+    }
+    const btn = $('acctSaveBtn');
     btn.disabled = true;
-    $('pfFormMsg').textContent = '';
     try {
       const data = await api('/api/auth/me', {
         method: 'PUT',
-        body: JSON.stringify({ name: $('pfNameInput').value, email: $('pfEmailInput').value, phone: $('pfPhoneInput').value }),
+        body: JSON.stringify({ name: $('acctName').value, email: $('acctEmail').value, phone: $('acctPhone').value }),
       });
       state.user = { ...state.user, ...data.user };
       renderAccountChrome();
-      $('pfAvatar').textContent = initials(data.user.name);
-      $('pfName').textContent = data.user.name;
-      $('pfForm').dataset.saved = '1';
-      $('pfNameInput').value = data.user.name || '';
-      $('pfEmailInput').value = data.user.email || '';
-      $('pfPhoneInput').value = data.user.phone || '';
-      window.LiscoSaveState?.reset($('pfForm'));
-      showToast('Profile saved');
+      fillAccount(state.user);
+      showToast('Your account is saved');
     } catch (err) {
-      $('pfFormMsg').textContent = err.message;
+      showFormError(form, err.message);
     } finally {
       btn.disabled = false;
     }
   });
 
-  $('pfPwForm').addEventListener('submit', async (e) => {
+  $('pwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const cur = $('pfPwCurrent').value;
-    const next = $('pfPwNew').value;
-    const msg = $('pfPwMsg');
-    msg.textContent = '';
-    if (!cur || !next) { msg.textContent = 'Fill in your current and new password.'; return; }
-    if (next !== $('pfPwConfirm').value) { msg.textContent = 'The two new passwords do not match.'; return; }
-    const btn = $('pfPwBtn');
+    const form = e.currentTarget;
+    const cur = $('pwCurrent').value;
+    const next = $('pwNew').value;
+    showFormError(form, '');
+    if (!cur || !next) { showFormError(form, 'Fill in your current and new password.'); return; }
+    if (next !== $('pwConfirm').value) { showFormError(form, 'The two new passwords do not match.'); return; }
+    const btn = $('pwBtn');
     btn.disabled = true;
     try {
       await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: cur, new_password: next }) });
-      $('pfPwForm').reset();
+      form.reset();
+      window.LiscoSaveState?.reset(form);
       showToast('Password changed');
-      loadProfile().catch(() => {});
+      api('/api/auth/me').then((me) => {
+        state.user = { ...state.user, ...(me.user || {}) };
+        setPasswordNote(state.user);
+      }).catch(() => {});
     } catch (err) {
-      msg.textContent = err.message;
+      showFormError(form, err.message);
     } finally {
       btn.disabled = false;
     }
@@ -805,14 +795,13 @@
     exhibitions: ['Exhibitions', 'Trade fairs, halls, dates and the teams working them'],
     products: ['Products', 'Catalogue, SKUs, prices, GST rates and images shown in the stall app'],
     reports: ['Reports', 'Sales, enquiries and performance by exhibition, product and salesperson'],
-    company: ['Company profile', 'Your company name, head office details, logo and signature'],
+    company: ['Company profile', 'Your company details, logo and signature, and your own account and password'],
     billing: ['Branches & banks', 'Each branch prints its own GSTIN and address (its state decides CGST + SGST or IGST); bank accounts are printed on invoices'],
     taxes: ['GST rates', 'The tax rates products and document lines can use'],
     currencies: ['Currencies', 'Currencies you can quote in, and their rate to the rupee'],
     'doc-defaults': ['Documents', 'What every new quotation and invoice starts with, and how they are sent on WhatsApp'],
     integrations: ['Channels', 'WhatsApp and email connection'],
     canned: ['Saved replies & labels', 'Type / in a reply to insert a saved reply. Labels tag conversations so the inbox can be filtered by them.'],
-    profile: ['My profile', 'Your account, password and company details'],
     'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
     'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
     'tpl-quotation': ['Quotation templates', 'How quotation PDFs look'],
@@ -842,6 +831,9 @@
   DOC_PATHS.quotes = 'quotation'; // the old combined "Quotes & invoices" address
 
   const CHANNEL_TITLES = { whatsapp: ['WhatsApp', 'WhatsApp chats with your visitors'], email: ['Email', 'Emails with your visitors, from the company mailbox'] };
+  // Reports tabs, each at /admin/reports/<tab>. rep keeps the last figures so switching tabs doesn't refetch.
+  const REPORT_TABS = ['sales', 'enquiries', 'salespeople', 'exhibitions', 'products'];
+  const rep = { key: '', at: 0, analytics: null, sales: null, trend: '', seq: 0 };
 
   // URL routing: every page has its own address under /admin, so refresh, Back and shared links
   // land on the same page. An open conversation adds its id; an open enquiry adds ?enquiry=<id>.
@@ -852,7 +844,6 @@
     'doc-defaults': 'settings/documents', integrations: 'settings/channels', canned: 'settings/saved-replies',
     'wa-templates': 'templates/whatsapp', 'email-templates': 'templates/email',
     'tpl-quotation': 'templates/quotation', 'tpl-proforma': 'templates/proforma-invoice', 'tpl-invoice': 'templates/tax-invoice', 'tpl-credit-note': 'templates/credit-note',
-    profile: 'profile',
   };
   const ROUTE_VIEWS = Object.fromEntries(Object.entries(ROUTES).map(([v, r]) => [r, v]));
   // Old addresses, kept so bookmarks still work.
@@ -861,10 +852,12 @@
     'settings/email-templates': 'email-templates', 'settings/print-templates': 'tpl-quotation',
     'templates/print': 'tpl-quotation', 'templates/quotation-invoice': 'doc-defaults',
     'channel-settings': 'integrations', 'saved-replies': 'canned', labels: 'canned', 'settings/labels': 'canned', settings: 'company',
+    profile: 'company',
   });
 
   function routePath(view, channel, convId) {
     if (view === 'documents') return `/admin/${(DOC_PAGES[channel] || DOC_PAGES.quotation).path}`;
+    if (view === 'reports') return `/admin/reports/${REPORT_TABS.includes(channel) ? channel : 'sales'}`;
     let p = `/admin${ROUTES[view] ? `/${ROUTES[view]}` : ''}`;
     if (view === 'inbox') {
       if (channel) p += `/${channel}`;
@@ -885,6 +878,9 @@
     } else if (DOC_PATHS[parts[0]]) {
       out.view = 'documents';
       out.channel = DOC_PATHS[parts[0]];
+    } else if (parts[0] === 'reports') {
+      out.view = 'reports';
+      out.channel = REPORT_TABS.includes(parts[1]) ? parts[1] : '';
     } else if (parts.length) {
       out.view = ROUTE_VIEWS[parts.slice(0, 2).join('/')] || ROUTE_VIEWS[parts[0]] || 'dashboard';
     }
@@ -1032,7 +1028,11 @@
     if (subnav) state.subnavLast[subnav] = viewName;
     if (viewName === 'inbox') channel = channel || state.inboxChannel || 'whatsapp';
     else if (viewName === 'documents') channel = DOC_PAGES[channel] ? channel : state.docType;
+    else if (viewName === 'reports') channel = REPORT_TABS.includes(channel) ? channel : (state.reportTab || 'sales');
     else channel = '';
+    // Leaving Reports forgets its figures, so coming back shows fresh ones.
+    if (viewName !== 'reports') rep.at = 0;
+    else state.reportTab = channel;
     const url = opts.url === undefined ? 'push' : opts.url;
     if (url) setUrl(routePath(viewName, channel, viewName === 'inbox' ? opts.conv : null), url, opts.keepSearch);
     state.currentView = viewName;
@@ -1200,7 +1200,7 @@
     if (view === 'email-templates') return loadEmailTemplates();
     if (view === 'integrations') return loadIntegrations();
     if (view === 'canned') return loadCannedAndLabels();
-    if (view === 'company') return loadCompanyProfile();
+    if (view === 'company') return Promise.all([loadCompanyProfile(), loadAccount()]);
     if (view === 'documents') return loadDocuments();
     if (view === 'billing') return loadBilling();
     if (view === 'customers') return window.LiscoSalesAdmin.customers();
@@ -1210,7 +1210,6 @@
     if (view === 'doc-defaults') return window.LiscoSalesAdmin.docDefaults();
     if (TEMPLATE_DOC_TYPES[view]) return window.LiscoSalesAdmin.docTemplates(TEMPLATE_DOC_TYPES[view]);
     if (view === 'reports') return loadReports();
-    if (view === 'profile') return loadProfile();
   }
 
   // SALES DOCUMENTS: one list page per type (Quotations, Proforma invoices, Tax invoices, Credit notes),
@@ -1486,37 +1485,53 @@
     { key: 'manual', label: 'Typed by hand', color: '#A8A29E' },
   ];
   function renderCaptureDonut(box, sb) {
-    const parts = CAPTURE_PARTS.map((p) => ({ ...p, value: Number(sb[p.key] || 0) }));
+    renderDonut(box, CAPTURE_PARTS.map((p) => ({ ...p, value: Number(sb[p.key] || 0) })), {
+      caption: 'leads', label: 'Leads by capture method', onPick: (key) => drillToEnquiries({ scanMethod: key }),
+    });
+  }
+
+  // A donut with a legend. parts: [{ key, label, color, value }]. With onPick, the arcs and legend
+  // rows are buttons; empty shows a message instead of an empty ring; footer goes under the legend.
+  function renderDonut(box, parts, { caption = '', label = '', onPick = null, empty = '', footer = '' } = {}) {
     const total = parts.reduce((n, p) => n + p.value, 0);
+    if (!total && empty) {
+      box.innerHTML = `<div class="rep-empty">${escapeHtml(empty)}</div>`;
+      return;
+    }
     const R = 54, C = 2 * Math.PI * R;
+    const shown = parts.filter((p) => p.value > 0);
+    const gap = shown.length > 1 ? 2 : 0;
     let offset = 0;
-    const arcs = total ? parts.filter((p) => p.value > 0).map((p) => {
+    const arcs = shown.map((p) => {
       const len = (p.value / total) * C;
-      const gap = parts.filter((x) => x.value > 0).length > 1 ? 2 : 0;
-      const arc = `<circle class="donut-arc" data-drill="${p.key}" cx="70" cy="70" r="${R}" fill="none" stroke="${p.color}" stroke-width="18"
+      const arc = `<circle class="donut-arc${onPick ? '' : ' donut-arc-static'}" data-pick="${p.key}" cx="70" cy="70" r="${R}" fill="none" stroke="${p.color}" stroke-width="18"
         stroke-dasharray="${Math.max(len - gap, 0.5)} ${C}" stroke-dashoffset="${-offset}" transform="rotate(-90 70 70)"><title>${escapeHtml(p.label)}: ${p.value}</title></circle>`;
       offset += len;
       return arc;
-    }).join('') : '';
+    }).join('');
+    const row = (p) => `
+      <span class="donut-dot" style="background:${p.color}"></span>
+      <span class="donut-label">${escapeHtml(p.label)}</span>
+      <span class="donut-num tabular">${p.value}</span>
+      <span class="donut-pct tabular">${total ? Math.round((p.value / total) * 100) : 0}%</span>`;
     box.innerHTML = `
       <div class="donut-wrap">
-        <svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Leads by capture method, ${total} in total">
+        <svg class="donut" viewBox="0 0 140 140" role="img" aria-label="${escapeHtml(label)}, ${total} in total">
           <circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--border, #E7E3DC)" stroke-width="18"></circle>
           ${arcs}
           <text x="70" y="68" text-anchor="middle" class="donut-total">${total}</text>
-          <text x="70" y="86" text-anchor="middle" class="donut-caption">leads</text>
+          <text x="70" y="86" text-anchor="middle" class="donut-caption">${escapeHtml(caption)}</text>
         </svg>
-        <ul class="donut-legend">
-          ${parts.map((p) => `
-            <li><button type="button" data-drill="${p.key}">
-              <span class="donut-dot" style="background:${p.color}"></span>
-              <span class="donut-label">${escapeHtml(p.label)}</span>
-              <span class="donut-num tabular">${p.value}</span>
-              <span class="donut-pct tabular">${total ? Math.round((p.value / total) * 100) : 0}%</span>
-            </button></li>`).join('')}
-        </ul>
+        <div class="donut-side">
+          <ul class="donut-legend">
+            ${parts.map((p) => (onPick
+              ? `<li><button type="button" data-pick="${p.key}">${row(p)}</button></li>`
+              : `<li><div class="donut-row">${row(p)}</div></li>`)).join('')}
+          </ul>
+          ${footer}
+        </div>
       </div>`;
-    box.querySelectorAll('[data-drill]').forEach((el) => el.addEventListener('click', () => drillToEnquiries({ scanMethod: el.dataset.drill })));
+    if (onPick) box.querySelectorAll('[data-pick]').forEach((el) => el.addEventListener('click', () => onPick(el.dataset.pick)));
   }
 
   function renderDailyColumns(box, daily) {
@@ -1557,15 +1572,19 @@
     loadDashboard();
   });
 
+  // Opens Enquiries with the given filters. Exhibition and dates not given come from the dashboard's
+  // filters; a caller that passes them (even empty, like Reports) gets exactly those.
   function drillToEnquiries(filters = {}) {
+    const given = (key, fallback) => (key in filters ? String(filters[key] || '') : fallback);
     $('enqFilterSearch').value = '';
     $('enqFilterSalesperson').value = filters.salespersonId || '';
     $('enqFilterProduct').value = filters.productId || '';
-    $('enqFilterExhibition').value = filters.exhibitionId || $('dashExhibitionFilter').value || '';
-    $('enqFilterFrom').value = filters.dateFrom || $('dashDateFrom').value || '';
-    $('enqFilterTo').value = filters.dateTo || $('dashDateTo').value || '';
+    $('enqFilterExhibition').value = given('exhibitionId', $('dashExhibitionFilter').value || '');
+    $('enqFilterFrom').value = given('dateFrom', $('dashDateFrom').value || '');
+    $('enqFilterTo').value = given('dateTo', $('dashDateTo').value || '');
     $('enqFilterWelcome').value = filters.welcomeStatus || '';
     $('enqFilterStatus').value = filters.status || '';
+    $('enqFilterScan').value = filters.scanMethod || '';
     state.enqPage = 1;
     switchView('enquiries');
   }
@@ -1580,12 +1599,12 @@
 
   // Long lists show the first BAR_LIMIT rows with a button for the rest, so one card cannot fill the page.
   const BAR_LIMIT = 8;
-  function renderBars(container, items, showAll = false) {
+  function renderBars(container, items, showAll = false, opts = {}) {
     if (!items.length) {
       container.innerHTML = '<div class="empty-state" style="padding:18px;">No records available for this selection.</div>';
       return;
     }
-    const maxVal = Math.max(1, ...items.map((i) => i.value));
+    const maxVal = opts.relativeTo || Math.max(1, ...items.map((i) => i.value));
     container.innerHTML = '';
     const shown = showAll ? items : items.slice(0, BAR_LIMIT);
     shown.forEach((item) => {
@@ -1597,7 +1616,7 @@
           <span style="color:var(--text-primary); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
           <span class="tabular" style="color:var(--text-muted); font-size:12px; flex-shrink:0;">${escapeHtml(item.extra)}</span>
         </div>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;${item.color ? `background:${item.color};` : ''}"></div></div>
       `;
       if (item.onClick) {
         row.style.cursor = 'pointer';
@@ -1614,7 +1633,7 @@
       more.type = 'button';
       more.className = 'btn btn-ghost btn-sm bar-more';
       more.textContent = showAll ? 'Show fewer' : `Show all ${items.length}`;
-      more.addEventListener('click', () => renderBars(container, items, !showAll));
+      more.addEventListener('click', () => renderBars(container, items, !showAll, opts));
       container.appendChild(more);
     }
   }
@@ -1651,6 +1670,7 @@
     if ($('enqFilterProduct').value) params.set('productId', $('enqFilterProduct').value);
     if ($('enqFilterExhibition').value) params.set('exhibitionId', $('enqFilterExhibition').value);
     if ($('enqFilterWelcome').value) params.set('welcomeStatus', $('enqFilterWelcome').value);
+    if ($('enqFilterScan').value) params.set('scanMethod', $('enqFilterScan').value);
     if ($('enqFilterStatus').value) params.set('status', $('enqFilterStatus').value);
     else if (state.enqQuickChip === 'new' || state.enqQuickChip === 'qualified') {
       params.set('status', state.enqQuickChip);
@@ -1712,7 +1732,7 @@
     clearTimeout(enqSearchTimer);
     enqSearchTimer = setTimeout(loadEnquiries, 220);
   });
-  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+  ['enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterScan', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
     $(id).addEventListener('change', () => {
       state.enqPage = 1;
       syncEnquirySortIndicators();
@@ -1787,7 +1807,7 @@
     loadEnquiries();
   });
   $('resetEnqFiltersBtn').addEventListener('click', () => {
-    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
+    ['enqFilterSearch', 'enqFilterSalesperson', 'enqFilterProduct', 'enqFilterExhibition', 'enqFilterWelcome', 'enqFilterStatus', 'enqFilterScan', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => {
       $(id).value = '';
     });
     state.enqQuickChip = 'all';
@@ -3852,70 +3872,421 @@
   });
 
   // 7. REPORTS & ANALYTICS
-  async function loadSalesReport() {
-    const p = new URLSearchParams();
-    if ($('repExhibitionFilter').value) p.set('exhibitionId', $('repExhibitionFilter').value);
-    if ($('repDateFrom').value) p.set('from', $('repDateFrom').value);
-    if ($('repDateTo').value) p.set('to', $('repDateTo').value);
-    const r = await api(`/api/reports/sales?${p}`);
-    const t = r.totals;
-    const rs = (n) => `\u20b9${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    const kpi = (label, value, sub, cls = '') => `<div class="sa-kpi ${cls}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
-    $('repSalesKpis').innerHTML = [
-      kpi('Quoted', rs(t.quoted), `${t.quotations} quotation${t.quotations === 1 ? '' : 's'}`),
-      kpi('Won', rs(t.acceptedValue), `${t.accepted} accepted &middot; ${t.winRate === null ? 'no decisions yet' : `${t.winRate}% win rate`}`),
-      kpi('Invoiced', rs(t.invoiced), 'tax invoices less credit notes'),
-      kpi('Received', rs(t.received), 'payments recorded'),
-      kpi('Due', rs(t.outstanding), 'on open proforma and tax invoices', 'sa-kpi-due'),
-    ].join('');
-    $('repSalesBySpBody').innerHTML = (r.bySalesperson || []).length ? r.bySalesperson.map((x) => `
-      <tr><td><strong>${escapeHtml(x.name)}</strong></td><td class="num tabular">${x.quotations}</td><td class="num tabular">${rs(x.quoted)}</td>
-      <td class="num tabular">${x.accepted}</td><td class="num tabular">${x.winRate === null ? '&mdash;' : `${x.winRate}%`}</td><td class="num tabular">${rs(x.invoiced)}</td>
-      <td class="num tabular">${rs(x.received)}</td><td class="num tabular">${x.outstanding > 0 ? `<b class="sa-due">${rs(x.outstanding)}</b>` : '&mdash;'}</td></tr>`).join('')
-      : '<tr><td colspan="8" class="empty-state">No quotations in this period.</td></tr>';
-    $('repRejectReasons').innerHTML = (r.rejectionReasons || []).length
-      ? `<h4 class="rep-reasons-title">Why quotations were rejected</h4>${r.rejectionReasons.map((x) => `<span class="badge badge-gray">${escapeHtml(x.reason)} &middot; ${x.count}</span>`).join(' ')}`
-      : '';
+  // Five tabs, each with its own address. One filter bar for all of them, applied as soon as it
+  // changes. The figures are fetched once per filter and reused while you switch tabs.
+  const rupees = (n) => `\u20b9${Math.round(Number(n || 0)).toLocaleString('en-IN')}`;
+  const plural = (n, one, many) => `${Number(n || 0).toLocaleString('en-IN')} ${Number(n) === 1 ? one : (many || `${one}s`)}`;
+  const utcDay = (d) => d.toISOString().slice(0, 10);
+  const dayAdd = (iso, n) => utcDay(new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000));
+  const fmtDay = (iso, year) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+  const fmtMonth = (ym, long) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit', timeZone: 'UTC' });
+
+  function periodRange(period) {
+    const today = utcDay(new Date());
+    const t = new Date(`${today}T00:00:00Z`);
+    const y = t.getUTCFullYear();
+    const m = t.getUTCMonth();
+    const ymd = (yy, mm, dd) => utcDay(new Date(Date.UTC(yy, mm, dd)));
+    switch (period) {
+      case 'all': return ['', ''];
+      case 'today': return [today, today];
+      case '7d': return [dayAdd(today, -6), today];
+      case '30d': return [dayAdd(today, -29), today];
+      case 'month': return [ymd(y, m, 1), today];
+      case 'lastmonth': return [ymd(y, m - 1, 1), ymd(y, m, 0)];
+      case 'fy': return [ymd(m >= 3 ? y : y - 1, 3, 1), today]; // Indian financial year: 1 April to 31 March
+      default: return null;
+    }
+  }
+  function periodFor(from, to) {
+    return ['all', 'today', '7d', '30d', 'month', 'lastmonth', 'fy'].find((p) => {
+      const r = periodRange(p);
+      return r[0] === from && r[1] === to;
+    }) || 'custom';
+  }
+  function repFilters() {
+    return { exhibitionId: $('repExhibitionFilter').value, dateFrom: $('repDateFrom').value, dateTo: $('repDateTo').value };
+  }
+  // Enquiries for what a report row or bar shows, with the report's exhibition and dates.
+  function repDrill(extra = {}) {
+    const f = repFilters();
+    drillToEnquiries({ exhibitionId: f.exhibitionId, dateFrom: f.dateFrom, dateTo: f.dateTo, ...extra });
+  }
+
+  function showReportTab(tab) {
+    const current = REPORT_TABS.includes(tab) ? tab : 'sales';
+    document.querySelectorAll('[data-rep-tab]').forEach((b) => {
+      const on = b.dataset.repTab === current;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+      // On a phone the tabs scroll sideways: keep the chosen one in view.
+      const row = b.parentElement;
+      if (on && row.scrollWidth > row.clientWidth) row.scrollLeft += b.getBoundingClientRect().left - row.getBoundingClientRect().left - 12;
+    });
+    document.querySelectorAll('[data-rep-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.repPanel !== current));
   }
 
   async function loadReports() {
+    showReportTab(state.reportTab);
+    const f = repFilters();
+    $('repResetBtn').classList.toggle('hidden', !(f.exhibitionId || f.dateFrom || f.dateTo));
     if (rangeIsInverted('repDateFrom', 'repDateTo')) return;
-    const params = new URLSearchParams();
-    if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);
-    if ($('repDateFrom').value) params.set('dateFrom', $('repDateFrom').value);
-    if ($('repDateTo').value) params.set('dateTo', $('repDateTo').value);
-    const qs = params.toString();
-
-    const data = await api(`/api/reports/analytics${qs ? '?' + qs : ''}`);
-    loadSalesReport().catch((err) => { $('repSalesKpis').innerHTML = `<div class="cell-sub">${escapeHtml(err.message)}</div>`; });
-
-    $('repSalesTableBody').innerHTML = (data.bySalesperson || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td><td class="tabular">${Number(r.qr_count || 0)}</td><td class="tabular">${Number(r.ocr_count || 0)}</td><td class="tabular">${Number(r.manual_count || 0)}</td></tr>`)
-      .join('');
-
-    $('repExTableBody').innerHTML = (data.byExhibition || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.city)}</td><td class="tabular">${Number(r.active_reps || 0)}</td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td></tr>`)
-      .join('');
-
-    $('repProdTableBody').innerHTML = (data.byProduct || [])
-      .map((r) => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${escapeHtml(r.category_name)}</td><td class="tabular"><strong>${Number(r.enquiry_count)}</strong></td><td class="tabular">${Number(r.total_quantity)}</td></tr>`)
-      .join('');
-
-    const fu = data.followupSummary || { total: 0, pending: 0, completed: 0 };
-    $('repFollowupSummary').innerHTML = `<strong>Follow-ups:</strong> Total ${fu.total} &bull; Pending ${fu.pending} &bull; Completed ${fu.completed}`;
-
-    renderBars(
-      $('repDailyBars'),
-      (data.dailyStats || []).map((d) => ({ label: d.day, value: Number(d.enquiry_count), extra: `${d.enquiry_count} enquiries` }))
-    );
-
-    renderBars(
-      $('repMonthlyBars'),
-      (data.monthlyStats || []).map((m) => ({ label: m.month, value: Number(m.enquiry_count), extra: `${m.enquiry_count} enquiries` }))
-    );
+    const key = JSON.stringify(f);
+    if (rep.analytics && rep.key === key && Date.now() - rep.at < 120000) return;
+    const seq = ++rep.seq;
+    const aq = new URLSearchParams();
+    const sq = new URLSearchParams();
+    if (f.exhibitionId) { aq.set('exhibitionId', f.exhibitionId); sq.set('exhibitionId', f.exhibitionId); }
+    if (f.dateFrom) { aq.set('dateFrom', f.dateFrom); sq.set('from', f.dateFrom); }
+    if (f.dateTo) { aq.set('dateTo', f.dateTo); sq.set('to', f.dateTo); }
+    $('view-reports').classList.add('rep-loading');
+    try {
+      const [analytics, sales] = await Promise.all([
+        api(`/api/reports/analytics?${aq}`),
+        api(`/api/reports/sales?${sq}`).catch((err) => ({ error: err.message })),
+      ]);
+      if (seq !== rep.seq) return;
+      Object.assign(rep, { key, at: Date.now(), analytics, sales });
+      renderReports();
+    } catch (err) {
+      if (seq === rep.seq) showToast(err.message, true);
+    } finally {
+      if (seq === rep.seq) $('view-reports').classList.remove('rep-loading');
+    }
   }
 
-  $('applyReportFilterBtn').addEventListener('click', loadReports);
+  function renderReports() {
+    renderSalesReport();
+    renderEnquiryReport();
+    renderSalespeopleReport();
+    renderExhibitionReport();
+    renderProductReport();
+  }
+
+  // A row of KPI tiles. Tiles with onClick open the matching list.
+  function renderKpis(box, tiles) {
+    box.innerHTML = tiles.map((t, i) => {
+      const tag = t.onClick ? 'button' : 'div';
+      return `<${tag} ${t.onClick ? 'type="button" ' : ''}class="kpi-card${t.onClick ? '' : ' kpi-static'}${t.alert ? ' kpi-alert has-value' : ''}" data-kpi="${i}"${t.title ? ` title="${escapeHtml(t.title)}"` : ''}>
+        <span class="kpi-icon kpi-icon-${t.tone}">${window.LeadProIcon ? window.LeadProIcon(t.icon, 'icon') : ''}</span>
+        <span class="kpi-text"><span class="kpi-label">${escapeHtml(t.label)}</span><span class="kpi-value">${escapeHtml(t.value)}</span><span class="kpi-hint">${t.hint}</span></span>
+      </${tag}>`;
+    }).join('');
+    tiles.forEach((t, i) => { if (t.onClick) box.querySelector(`[data-kpi="${i}"]`).addEventListener('click', t.onClick); });
+  }
+
+  const repEmpty = (text) => `<div class="rep-empty">${escapeHtml(text)}</div>`;
+
+  function renderSalesReport() {
+    const s = rep.sales;
+    if (!s || s.error) {
+      $('repSalesKpis').innerHTML = repEmpty((s && s.error) || 'Could not load the sales figures.');
+      $('repQuoteOutcome').innerHTML = '';
+      $('repRejectReasons').innerHTML = '';
+      return;
+    }
+    const t = s.totals;
+    renderKpis($('repSalesKpis'), [
+      { icon: 'file', tone: 'blue', label: 'Quoted', value: rupees(t.quoted), hint: plural(t.quotations, 'quotation'), onClick: () => switchView('documents', 'quotation') },
+      { icon: 'check', tone: 'green', label: 'Won', value: rupees(t.acceptedValue), hint: t.winRate === null ? plural(t.accepted, 'accepted', 'accepted') : `${t.accepted} accepted &middot; ${t.winRate}%`, title: t.winRate === null ? '' : `Win rate ${t.winRate}%` },
+      { icon: 'receipt', tone: 'violet', label: 'Invoiced', value: rupees(t.invoiced), hint: 'After credit notes', title: 'Tax invoices issued, less credit notes', onClick: () => switchView('documents', 'invoice') },
+      { icon: 'wallet', tone: 'teal', label: 'Received', value: rupees(t.received), hint: 'Payments recorded', onClick: () => switchView('payments') },
+      { icon: 'clock', tone: 'amber', label: 'Due', value: rupees(t.outstanding), hint: 'Still to collect', title: 'Unpaid on open proforma and tax invoices, whenever they were made', alert: t.outstanding > 0, onClick: () => switchView('payments') },
+    ]);
+    const decided = t.accepted + t.rejected + t.expired;
+    renderDonut($('repQuoteOutcome'), [
+      { key: 'accepted', label: 'Accepted', color: '#079455', value: t.accepted },
+      { key: 'open', label: 'Open, waiting for an answer', color: 'var(--brand-600)', value: t.open },
+      { key: 'rejected', label: 'Rejected', color: '#D92D20', value: t.rejected },
+      { key: 'expired', label: 'Expired', color: '#A8A29E', value: t.expired },
+    ], {
+      caption: t.quotations === 1 ? 'quotation' : 'quotations',
+      label: 'Quotations by result',
+      empty: 'No quotations were made in this period.',
+      footer: decided
+        ? `<div class="rep-note">Win rate <strong>${t.winRate}%</strong>: ${t.accepted} of the ${decided} quotations that got an answer or expired were accepted.</div>`
+        : '<div class="rep-note">No quotation has been accepted, rejected or expired yet, so there is no win rate.</div>',
+    });
+    const reasons = s.rejectionReasons || [];
+    if (!reasons.length) {
+      $('repRejectReasons').innerHTML = repEmpty(t.rejected ? 'Rejected quotations had no reason given.' : 'No quotation was rejected in this period.');
+    } else {
+      renderBars($('repRejectReasons'), reasons.map((r) => ({ label: r.reason, value: r.count, extra: plural(r.count, 'quotation'), color: '#D92D20' })));
+    }
+  }
+
+  function renderEnquiryReport() {
+    const a = rep.analytics;
+    const f = repFilters();
+    const k = a.kpis;
+    const st = a.statusBreakdown || {};
+    const fu = a.followupSummary || { total: 0, pending: 0, completed: 0 };
+    const total = k.totalEnquiries;
+    const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+    let perDay = '';
+    if (f.dateFrom && f.dateTo && total) {
+      const days = Math.round((Date.parse(`${f.dateTo}T00:00:00Z`) - Date.parse(`${f.dateFrom}T00:00:00Z`)) / 86400000) + 1;
+      perDay = `${(total / days).toLocaleString('en-IN', { maximumFractionDigits: 1 })} a day on average`;
+    }
+    renderKpis($('repEnqKpis'), [
+      { icon: 'enquiries', tone: 'blue', label: 'Enquiries', value: total.toLocaleString('en-IN'), hint: perDay || 'Open the list', onClick: () => repDrill() },
+      { icon: 'check', tone: 'green', label: 'Qualified leads', value: String(st.qualified || 0), hint: `${pct(st.qualified || 0)}% of enquiries`, onClick: () => repDrill({ status: 'qualified' }) },
+      k.welcomeFailed > 0
+        ? { icon: 'send', tone: 'red', label: 'Welcome message', value: String(k.welcomed), hint: `sent &middot; <strong>${k.welcomeFailed} not delivered</strong>`, alert: true, title: 'Show the enquiries whose welcome message was not delivered', onClick: () => repDrill({ welcomeStatus: 'failed' }) }
+        : { icon: 'send', tone: 'teal', label: 'Welcome message sent', value: String(k.welcomed), hint: 'On WhatsApp or email', onClick: () => repDrill({ welcomeStatus: 'sent,delivered,read' }) },
+      { icon: 'calendar', tone: 'amber', label: 'Follow-ups pending', value: String(fu.pending), hint: fu.total ? `${fu.completed} of ${fu.total} done` : 'None planned' },
+    ]);
+    renderTrend();
+    renderDonut($('repCaptureChart'), CAPTURE_PARTS.map((p) => ({ ...p, value: Number((a.scanBreakdown || {})[p.key] || 0) })), {
+      caption: 'leads', label: 'Leads by capture method', empty: 'No enquiries in this period.',
+      onPick: (key) => repDrill({ scanMethod: key }),
+    });
+    const STATUS = [['new', 'New', 'var(--brand-600)'], ['contacted', 'Contacted', '#DC6803'], ['qualified', 'Qualified', '#079455'], ['closed', 'Closed', '#A8A29E']];
+    if (!total) $('repStatusBars').innerHTML = repEmpty('No enquiries in this period.');
+    else {
+      renderBars($('repStatusBars'), STATUS.map(([key, label, color]) => ({
+        label, value: Number(st[key] || 0), color, extra: `${Number(st[key] || 0)} \u00b7 ${pct(Number(st[key] || 0))}%`,
+        onClick: () => repDrill({ status: key }),
+      })), true, { relativeTo: total });
+    }
+  }
+
+  // Enquiries per day or per month. Long ranges start by month; up to 60 days are shown by day.
+  function renderTrend() {
+    const a = rep.analytics;
+    const f = repFilters();
+    const today = utcDay(new Date());
+    const daily = a.dailyStats || [];
+    const end = f.dateTo || today;
+    const start = f.dateFrom || (daily[0] && daily[0].day) || dayAdd(end, -13);
+    const spanDays = Math.max(1, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1);
+    const mode = rep.trend || (spanDays > 62 ? 'month' : 'day');
+    document.querySelectorAll('[data-rep-trend]').forEach((b) => b.classList.toggle('active', b.dataset.repTrend === mode));
+    const box = $('repTrendChart');
+    let points = [];
+    let note = '';
+    if (mode === 'day') {
+      const byDay = new Map(daily.map((d) => [String(d.day), Number(d.enquiry_count || 0)]));
+      const n = Math.min(spanDays, 60);
+      if (spanDays > 60) note = 'Showing the last 60 days of this period. ';
+      for (let i = n - 1; i >= 0; i -= 1) {
+        const d = dayAdd(end, -i);
+        points.push({ key: d, value: byDay.get(d) || 0, short: fmtDay(d), long: fmtDay(d, true), from: d, to: d });
+      }
+    } else {
+      const byMonth = new Map((a.monthlyStats || []).map((m) => [String(m.month), Number(m.enquiry_count || 0)]));
+      let y = Number(start.slice(0, 4));
+      let m = Number(start.slice(5, 7));
+      const endYm = end.slice(0, 7);
+      const months = [];
+      for (let guard = 0; guard < 240; guard += 1) {
+        const ym = `${y}-${String(m).padStart(2, '0')}`;
+        months.push(ym);
+        if (ym >= endYm) break;
+        m += 1;
+        if (m > 12) { m = 1; y += 1; }
+      }
+      if (months.length > 24) note = 'Showing the last 24 months of this period. ';
+      points = months.slice(-24).map((ym) => {
+        const last = utcDay(new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)));
+        const from = f.dateFrom && f.dateFrom > `${ym}-01` ? f.dateFrom : `${ym}-01`;
+        const to = f.dateTo && f.dateTo < last ? f.dateTo : last;
+        return { key: ym, value: byMonth.get(ym) || 0, short: fmtMonth(ym), long: fmtMonth(ym, true), from, to };
+      });
+    }
+    const sum = points.reduce((n, p) => n + p.value, 0);
+    $('repTrendSub').textContent = `${note}Click a bar to see those enquiries.`;
+    if (!sum) {
+      box.innerHTML = repEmpty('No enquiries in this period.');
+      return;
+    }
+    const max = Math.max(1, ...points.map((p) => p.value));
+    const best = points.reduce((b, p) => (p.value > b.value ? p : b), points[0]);
+    const every = Math.ceil(points.length / 12);
+    const unit = mode === 'day' ? 'day' : 'month';
+    box.innerHTML = `
+      <div class="cols-summary"><strong class="tabular">${sum.toLocaleString('en-IN')}</strong> ${sum === 1 ? 'enquiry' : 'enquiries'}
+        &middot; busiest ${unit}: ${escapeHtml(best.long)} (${best.value})</div>
+      <div class="cols rep-cols" style="grid-template-columns: repeat(${points.length}, minmax(0, 1fr))" role="img" aria-label="Enquiries per ${unit}">
+        ${points.map((p, i) => `
+          <button type="button" class="col" data-i="${i}" title="${escapeHtml(p.long)}: ${p.value} ${p.value === 1 ? 'enquiry' : 'enquiries'}">
+            <span class="col-plot">
+              ${points.length <= 31 ? `<span class="col-val tabular">${p.value || ''}</span>` : ''}
+              <span class="col-bar" style="height:${p.value ? Math.max(3, (p.value / max) * 85) : 0}%"></span>
+            </span>
+            <span class="col-day">${(points.length - 1 - i) % every === 0 ? escapeHtml(p.short) : '&nbsp;'}</span>
+          </button>`).join('')}
+      </div>`;
+    box.querySelectorAll('[data-i]').forEach((el) => el.addEventListener('click', () => {
+      const p = points[Number(el.dataset.i)];
+      repDrill({ dateFrom: p.from, dateTo: p.to });
+    }));
+  }
+
+  const CAPTURE_SPLIT = [['qr', 'QR scan', 'var(--brand-600)'], ['ocr', 'Card photo', '#0E9384'], ['manual', 'Typed', '#A8A29E']];
+  function captureSplit(qr, ocr, manual) {
+    const n = qr + ocr + manual;
+    if (!n) return '<span class="cell-sub">&mdash;</span>';
+    const vals = { qr, ocr, manual };
+    const title = CAPTURE_SPLIT.map(([k, label]) => `${label} ${vals[k]}`).join(' \u00b7 ');
+    return `<span class="rep-split" title="${title}" aria-label="${title}">${CAPTURE_SPLIT.map(([k, , color]) => (vals[k] ? `<span style="width:${(vals[k] / n) * 100}%;background:${color}"></span>` : '')).join('')}</span>`;
+  }
+  const moneyCell = (n) => `<td class="num tabular" data-sort-value="${Number(n || 0)}">${Number(n || 0) ? rupees(n) : '<span class="cell-sub">&mdash;</span>'}</td>`;
+  const dueCell = (n) => `<td class="num tabular" data-sort-value="${Number(n || 0)}">${Number(n || 0) > 0 ? `<b class="sa-due">${rupees(n)}</b>` : '<span class="cell-sub">&mdash;</span>'}</td>`;
+  const countCell = (n) => `<td class="num tabular" data-sort-value="${n === null ? -1 : Number(n)}">${n === null ? '<span class="cell-sub">&mdash;</span>' : Number(n).toLocaleString('en-IN')}</td>`;
+
+  function renderSalespeopleReport() {
+    const a = rep.analytics;
+    const s = rep.sales && !rep.sales.error ? rep.sales : null;
+    const money = new Map((s ? s.bySalesperson : []).map((x) => [Number(x.id), x]));
+    const rows = (a.bySalesperson || []).map((u) => ({
+      id: Number(u.id), name: u.name, active: Number(u.is_active) === 1, enquiries: Number(u.enquiry_count || 0),
+      qr: Number(u.qr_count || 0), ocr: Number(u.ocr_count || 0), manual: Number(u.manual_count || 0), m: money.get(Number(u.id)) || null,
+    }));
+    // Quotations for visitors an admin captured: listed too, so the money adds up.
+    money.forEach((x, id) => { if (!rows.some((r) => r.id === id)) rows.push({ id, name: x.name, active: true, enquiries: null, qr: 0, ocr: 0, manual: 0, m: x, notSales: true }); });
+    rows.sort((x, y) => (y.enquiries || 0) - (x.enquiries || 0) || ((y.m && y.m.quoted) || 0) - ((x.m && x.m.quoted) || 0) || x.name.localeCompare(y.name));
+    const body = $('repSalesTableBody');
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="9">${repEmpty('No salespeople yet.')}</td></tr>`;
+      $('repSalesTableFoot').innerHTML = '';
+      return;
+    }
+    body.innerHTML = rows.map((r) => {
+      const m = r.m || { quotations: 0, quoted: 0, acceptedValue: 0, winRate: null, received: 0, outstanding: 0 };
+      const quiet = !r.enquiries && !m.quotations && !m.received && !m.outstanding;
+      return `<tr data-row-id="${r.id}" tabindex="0" class="${quiet ? 'rep-muted' : ''}" aria-label="Show the enquiries of ${escapeHtml(r.name)}">
+        <td><strong>${escapeHtml(r.name)}</strong>${r.active ? '' : ' <span class="badge badge-gray">Inactive</span>'}${r.notSales ? ' <span class="badge badge-gray">Admin</span>' : ''}</td>
+        ${countCell(r.enquiries)}
+        <td>${captureSplit(r.qr, r.ocr, r.manual)}</td>
+        ${countCell(m.quotations)}${moneyCell(m.quoted)}${moneyCell(m.acceptedValue)}
+        <td class="num tabular" data-sort-value="${m.winRate === null ? -1 : m.winRate}">${m.winRate === null ? '<span class="cell-sub">&mdash;</span>' : `${m.winRate}%`}</td>
+        ${moneyCell(m.received)}${dueCell(m.outstanding)}
+      </tr>`;
+    }).join('');
+    wireRowClicks(body, (id) => repDrill({ salespersonId: id }));
+    const t = s ? s.totals : null;
+    $('repSalesTableFoot').innerHTML = `<tr><td>Total</td><td class="num tabular">${a.kpis.totalEnquiries.toLocaleString('en-IN')}</td><td></td>
+      <td class="num tabular">${t ? t.quotations : '&mdash;'}</td><td class="num tabular">${t ? rupees(t.quoted) : '&mdash;'}</td><td class="num tabular">${t ? rupees(t.acceptedValue) : '&mdash;'}</td>
+      <td class="num tabular">${t && t.winRate !== null ? `${t.winRate}%` : '&mdash;'}</td><td class="num tabular">${t ? rupees(t.received) : '&mdash;'}</td><td class="num tabular">${t && t.outstanding > 0 ? rupees(t.outstanding) : '&mdash;'}</td></tr>`;
+  }
+
+  const EX_STATUS = { active: ['Active', 'badge-green'], upcoming: ['Upcoming', 'badge-blue'], completed: ['Completed', 'badge-gray'] };
+  function exDates(start, end) {
+    if (!start) return '';
+    const s = String(start).slice(0, 10);
+    const e = String(end || start).slice(0, 10);
+    if (s === e) return fmtDay(s, true);
+    return s.slice(0, 7) === e.slice(0, 7) ? `${Number(s.slice(8, 10))}\u2013${fmtDay(e, true)}` : `${fmtDay(s, s.slice(0, 4) !== e.slice(0, 4))} \u2013 ${fmtDay(e, true)}`;
+  }
+  function renderExhibitionReport() {
+    const a = rep.analytics;
+    const f = repFilters();
+    const s = rep.sales && !rep.sales.error ? rep.sales : null;
+    const money = new Map((s ? s.byExhibition : []).map((x) => [Number(x.id), x]));
+    const rows = (a.byExhibition || []).filter((x) => !f.exhibitionId || Number(x.id) === Number(f.exhibitionId));
+    const body = $('repExTableBody');
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="9">${repEmpty('No exhibitions yet.')}</td></tr>`;
+      $('repExTableFoot').innerHTML = '';
+      return;
+    }
+    body.innerHTML = rows.map((x) => {
+      const m = money.get(Number(x.id)) || { quotations: 0, quoted: 0, acceptedValue: 0, received: 0, outstanding: 0 };
+      const [label, cls] = EX_STATUS[x.status] || [x.status || '', 'badge-gray'];
+      const sub = [x.city, exDates(x.start_date, x.end_date)].filter(Boolean).join(' \u00b7 ');
+      const quiet = !Number(x.enquiry_count) && !m.quotations;
+      return `<tr data-row-id="${Number(x.id)}" tabindex="0" class="${quiet ? 'rep-muted' : ''}" aria-label="Show the enquiries from ${escapeHtml(x.name)}">
+        <td><strong>${escapeHtml(x.name)}</strong>${sub ? `<div class="cell-sub">${escapeHtml(sub)}</div>` : ''}</td>
+        <td><span class="badge ${cls}">${escapeHtml(label)}</span></td>
+        ${countCell(Number(x.active_reps || 0))}${countCell(Number(x.enquiry_count || 0))}${countCell(m.quotations)}
+        ${moneyCell(m.quoted)}${moneyCell(m.acceptedValue)}${moneyCell(m.received)}${dueCell(m.outstanding)}
+      </tr>`;
+    }).join('');
+    wireRowClicks(body, (id) => repDrill({ exhibitionId: id }));
+    const sum = (k) => rows.reduce((n, x) => n + Number(((money.get(Number(x.id)) || {})[k]) || 0), 0);
+    $('repExTableFoot').innerHTML = rows.length < 2 ? '' : `<tr><td>Total</td><td></td><td></td>
+      <td class="num tabular">${rows.reduce((n, x) => n + Number(x.enquiry_count || 0), 0).toLocaleString('en-IN')}</td><td class="num tabular">${sum('quotations')}</td>
+      <td class="num tabular">${rupees(sum('quoted'))}</td><td class="num tabular">${rupees(sum('acceptedValue'))}</td><td class="num tabular">${rupees(sum('received'))}</td>
+      <td class="num tabular">${sum('outstanding') > 0 ? rupees(sum('outstanding')) : '&mdash;'}</td></tr>`;
+  }
+
+  function renderProductReport() {
+    const a = rep.analytics;
+    const all = a.byProduct || [];
+    const sel = $('repProdCategory');
+    const cats = [...new Set(all.map((p) => p.category_name || 'Uncategorized'))].sort((x, y) => x.localeCompare(y));
+    const keep = sel.value;
+    sel.innerHTML = `<option value="">All categories</option>${cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}`;
+    sel.value = cats.includes(keep) ? keep : '';
+    const q = $('repProdSearch').value.trim().toLowerCase();
+    const rows = all.filter((p) => (!sel.value || (p.category_name || 'Uncategorized') === sel.value)
+      && (!q || `${p.name} ${p.sku || ''}`.toLowerCase().includes(q)));
+    const total = Number(a.kpis.totalEnquiries || 0);
+    const asked = all.filter((p) => Number(p.enquiry_count) > 0).length;
+    $('repProdSub').textContent = all.length
+      ? `${asked} of ${plural(all.length, 'product')} were asked about in this period. Click a row to see the enquiries.`
+      : 'Products visitors asked about.';
+    const body = $('repProdTableBody');
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="5">${repEmpty(all.length ? 'No product matches this search.' : 'No products yet.')}</td></tr>`;
+      return;
+    }
+    body.innerHTML = rows.map((p) => {
+      const n = Number(p.enquiry_count || 0);
+      const share = total ? Math.round((n / total) * 100) : 0;
+      return `<tr data-row-id="${Number(p.id)}" tabindex="0" class="${n ? '' : 'rep-muted'}" aria-label="Show the enquiries for ${escapeHtml(p.name)}">
+        <td><strong>${escapeHtml(p.name)}</strong>${p.sku ? `<div class="cell-sub">${escapeHtml(p.sku)}</div>` : ''}</td>
+        <td>${escapeHtml(p.category_name || 'Uncategorized')}</td>
+        ${countCell(n)}
+        <td><span class="rep-share"><span class="rep-share-track"><span class="rep-share-fill" style="width:${share}%"></span></span><span class="rep-share-pct tabular">${share}%</span></span></td>
+        ${countCell(Number(p.total_quantity || 0))}
+      </tr>`;
+    }).join('');
+    wireRowClicks(body, (id) => repDrill({ productId: id }));
+  }
+
+  // Filters: a period choice fills the dates; changing a date picks the matching period (or Custom).
+  $('repPeriod').addEventListener('change', () => {
+    const r = periodRange($('repPeriod').value);
+    if (!r) { $('repDateFrom').focus(); return; }
+    $('repDateFrom').value = r[0];
+    $('repDateTo').value = r[1];
+    loadReports();
+  });
+  ['repDateFrom', 'repDateTo'].forEach((id) => $(id).addEventListener('change', () => {
+    $('repPeriod').value = periodFor($('repDateFrom').value, $('repDateTo').value);
+    loadReports();
+  }));
+  $('repExhibitionFilter').addEventListener('change', loadReports);
+  $('repResetBtn').addEventListener('click', () => {
+    $('repExhibitionFilter').value = '';
+    $('repDateFrom').value = '';
+    $('repDateTo').value = '';
+    $('repPeriod').value = 'all';
+    loadReports();
+  });
+  document.querySelectorAll('[data-rep-trend]').forEach((b) => b.addEventListener('click', () => {
+    rep.trend = b.dataset.repTrend;
+    if (rep.analytics) renderTrend();
+  }));
+  $('repProdSearch').addEventListener('input', () => { if (rep.analytics) renderProductReport(); });
+  $('repProdCategory').addEventListener('change', () => { if (rep.analytics) renderProductReport(); });
+  // Tabs: each one has its own address (Back returns to the previous tab); arrow keys move between them.
+  document.querySelectorAll('[data-rep-tab]').forEach((b) => b.addEventListener('click', () => switchView('reports', b.dataset.repTab)));
+  document.querySelector('#view-reports .rep-tabs').addEventListener('keydown', (ev) => {
+    const tabs = Array.from(document.querySelectorAll('[data-rep-tab]'));
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[ev.key];
+    if (next === undefined) return;
+    ev.preventDefault();
+    const tab = tabs[(next + tabs.length) % tabs.length];
+    tab.focus();
+    tab.click();
+  });
+
   $('exportAnalyticsExcelBtn').addEventListener('click', () => {
     const params = new URLSearchParams();
     if ($('repExhibitionFilter').value) params.set('exhibitionId', $('repExhibitionFilter').value);

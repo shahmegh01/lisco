@@ -159,7 +159,6 @@
               </div>
               <div class="pm-links">
                 <button type="button" class="pm-link" role="menuitem" data-pm="profile"><span data-tb-icon="user"></span>My profile</button>
-                <button type="button" class="pm-link" role="menuitem" data-pm="company"><span data-tb-icon="building"></span>Company details</button>
                 <button type="button" class="pm-link" role="menuitem" data-pm="password"><span data-tb-icon="settings"></span>Change password</button>
                 <a href="/app" class="pm-link" role="menuitem"><span data-tb-icon="external"></span>Open stall app</a>
               </div>
@@ -280,6 +279,12 @@
                   <option value="contacted">Contacted</option>
                   <option value="qualified">Qualified</option>
                   <option value="closed">Closed</option>
+                </select>
+                <select id="enqFilterScan" class="form-control" aria-label="Filter enquiries by capture method">
+                  <option value="">Any capture method</option>
+                  <option value="qr">QR scan</option>
+                  <option value="ocr">Card photo (OCR)</option>
+                  <option value="manual">Typed by hand</option>
                 </select>
                 <div class="form-group">
                   <label class="form-label" for="enqFilterFrom">Start date</label>
@@ -455,6 +460,33 @@
                     </div>
                   </div>
                 </div>
+                <div class="grid-2 cp-account-grid" id="cpAccount">
+                  <form class="card" id="acctForm" novalidate>
+                    <div class="card-header"><div><h3 class="card-title">Your account</h3><div class="card-sub" id="acctSub">Your name, email and phone, as your team sees them.</div></div></div>
+                    <div class="card-body">
+                      <div class="docs-error hidden" data-el="error" role="alert"></div>
+                      <div class="form-grid-2">
+                        <div class="form-group span-2"><label class="form-label" for="acctName">Full name <span class="req">*</span></label><input type="text" class="form-control" id="acctName" maxlength="80" autocomplete="name" required /></div>
+                        <div class="form-group"><label class="form-label" for="acctEmail">Email <span class="req">*</span></label><input type="email" class="form-control" id="acctEmail" maxlength="160" autocomplete="email" required /></div>
+                        <div class="form-group"><label class="form-label" for="acctPhone">Phone</label><input type="tel" class="form-control" id="acctPhone" maxlength="20" autocomplete="tel" placeholder="Optional" /></div>
+                      </div>
+                    </div>
+                    <div class="card-foot form-actions"><span class="form-actions-status" data-save-status aria-live="polite"></span><button type="button" class="btn btn-secondary" id="acctDiscardBtn" data-save-btn>Discard</button><button type="submit" class="btn btn-primary" id="acctSaveBtn">Save changes</button></div>
+                  </form>
+                  <form class="card" id="pwForm" novalidate>
+                    <div class="card-header"><div><h3 class="card-title">Change password</h3><div class="card-sub" id="pwSub">You stay signed in on this device.</div></div></div>
+                    <div class="card-body">
+                      <div class="docs-error hidden" data-el="error" role="alert"></div>
+                      <div class="form-grid-2">
+                        <div class="form-group span-2"><label class="form-label" for="pwCurrent">Current password</label><input type="password" class="form-control" id="pwCurrent" autocomplete="current-password" required /></div>
+                        <div class="form-group"><label class="form-label" for="pwNew">New password</label><input type="password" class="form-control" id="pwNew" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+                        <div class="form-group"><label class="form-label" for="pwConfirm">Repeat new password</label><input type="password" class="form-control" id="pwConfirm" autocomplete="new-password" minlength="10" maxlength="200" required /></div>
+                      </div>
+                      <p class="field-hint">At least 10 characters, with a letter and a number.</p>
+                    </div>
+                    <div class="card-foot form-actions"><button type="submit" class="btn btn-primary" id="pwBtn">Change password</button></div>
+                  </form>
+                </div>
               </div>
             </section>
             <section id="view-billing" class="hidden">
@@ -537,62 +569,6 @@
         <!-- Sales documents: quotations, proforma invoices, tax invoices, credit notes -->
         <section id="view-documents" class="hidden"><div id="docsList"></div></section>
 
-        <!-- My profile -->
-        <section id="view-profile" class="hidden">
-          <div class="profile-grid">
-            <div class="card profile-card">
-              <div class="profile-hero">
-                <div class="profile-avatar" id="pfAvatar">A</div>
-                <div class="profile-name" id="pfName">Admin</div>
-                <span class="profile-role" id="pfRole">Admin</span>
-              </div>
-              <dl class="profile-facts">
-                <div><dt><span data-tb-icon="building"></span>Company</dt><dd id="pfCompany">-</dd></div>
-                <div><dt><span data-tb-icon="user"></span>Username</dt><dd id="pfUsername">-</dd></div>
-                <div><dt><span data-tb-icon="clock"></span>Joined</dt><dd id="pfJoined">-</dd></div>
-                <div><dt><span data-tb-icon="check"></span>Last sign-in</dt><dd id="pfLastLogin">-</dd></div>
-              </dl>
-            </div>
-            <div class="card">
-              <div class="card-header"><div><h3 class="card-title">Personal information</h3><div class="card-sub">Your name, email and phone, as your team and customers see them.</div></div></div>
-              <form class="card-body" id="pfForm" novalidate>
-                <div class="form-grid-2">
-                  <div class="form-group"><label class="form-label" for="pfNameInput">Full name</label><input class="form-control" id="pfNameInput" maxlength="80" autocomplete="name" required></div>
-                  <div class="form-group"><label class="form-label" for="pfRoleInput">Role</label><input class="form-control" id="pfRoleInput" disabled></div>
-                  <div class="form-group"><label class="form-label" for="pfEmailInput">Email address</label><input class="form-control" id="pfEmailInput" type="email" maxlength="160" autocomplete="email" required></div>
-                  <div class="form-group"><label class="form-label" for="pfPhoneInput">Phone</label><input class="form-control" id="pfPhoneInput" type="tel" maxlength="20" autocomplete="tel" placeholder="Optional"></div>
-                </div>
-                <div class="profile-form-foot"><span class="form-actions-status" data-save-status aria-live="polite"></span><span class="field-hint" id="pfFormMsg"></span><button type="button" class="btn btn-secondary btn-sm" id="pfDiscardBtn" data-save-btn>Discard</button><button type="submit" class="btn btn-primary btn-sm" id="pfSaveBtn">Save changes</button></div>
-              </form>
-            </div>
-          </div>
-
-          <div class="card" id="pfPasswordCard">
-            <div class="card-header"><div><h3 class="card-title">Change password</h3><div class="card-sub" id="pfPwSub">At least 10 characters, with a letter and a number. You stay signed in on this device.</div></div></div>
-            <form class="card-body" id="pfPwForm" novalidate>
-              <div class="form-grid-3">
-                <div class="form-group"><label class="form-label" for="pfPwCurrent">Current password</label><input class="form-control" id="pfPwCurrent" type="password" autocomplete="current-password" required></div>
-                <div class="form-group"><label class="form-label" for="pfPwNew">New password</label><input class="form-control" id="pfPwNew" type="password" autocomplete="new-password" minlength="10" required></div>
-                <div class="form-group"><label class="form-label" for="pfPwConfirm">Repeat new password</label><input class="form-control" id="pfPwConfirm" type="password" autocomplete="new-password" minlength="10" required></div>
-              </div>
-              <div class="profile-form-foot"><span class="field-hint" id="pfPwMsg"></span><button type="submit" class="btn btn-primary btn-sm" id="pfPwBtn">Change password</button></div>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-header"><div><h3 class="card-title">Company details</h3><div class="card-sub">From your main branch. Printed on quotations and invoices.</div></div>
-              <button type="button" class="btn btn-secondary btn-sm" id="pfEditCompanyBtn">Edit company details</button></div>
-            <div class="card-body">
-              <div class="pf-company-top">
-                <div class="pf-logo" id="pfLogo"><span>No logo</span></div>
-                <div><div class="pf-company-name" id="pfCompanyName">-</div><div class="field-hint" id="pfCompanyLegal"></div></div>
-              </div>
-              <dl class="pf-company-grid" id="pfCompanyGrid"></dl>
-            </div>
-          </div>
-        </section>
-
-
         <section id="view-customers" class="hidden"><div data-mount="customers"></div></section>
         <section id="view-payments" class="hidden"><div data-mount="payments"></div></section>
 
@@ -659,77 +635,110 @@
         </section>
 
         <section id="view-reports" class="hidden">
-          <div class="card">
-            <div class="card-header">
-              <h3 class="card-title">Report filters</h3>
-              <button type="button" class="btn btn-primary btn-sm" id="exportAnalyticsExcelBtn">Export analytics</button>
-            </div>
-            <div class="card-body report-filters">
+          <div class="toolbar-bar rep-toolbar">
+            <div class="toolbar-group">
               <select id="repExhibitionFilter" class="form-control" aria-label="Filter reports by exhibition"><option value="">All exhibitions</option></select>
-              <div class="form-group">
-                <label class="form-label" for="repDateFrom">Start date</label>
-                <input type="date" id="repDateFrom" class="form-control" aria-label="Report start date" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="repDateTo">End date</label>
-                <input type="date" id="repDateTo" class="form-control" aria-label="Report end date" />
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" id="applyReportFilterBtn">Update reports</button>
+              <select id="repPeriod" class="form-control rep-period" aria-label="Report period">
+                <option value="all">All time</option>
+                <option value="today">Today</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="month">This month</option>
+                <option value="lastmonth">Last month</option>
+                <option value="fy">This financial year</option>
+                <option value="custom">Custom dates</option>
+              </select>
+              <label class="inline-date"><span>From</span><input type="date" id="repDateFrom" class="form-control" aria-label="Report start date" /></label>
+              <label class="inline-date"><span>To</span><input type="date" id="repDateTo" class="form-control" aria-label="Report end date" /></label>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="repResetBtn">Clear</button>
             </div>
-          </div>
-          <div class="card" id="repSalesCard">
-            <div class="card-header"><div><h3 class="card-title">Sales</h3><div class="card-sub">Quotations, invoices and money received, in rupees, for the dates and exhibition above</div></div></div>
-            <div class="card-body">
-              <div class="sa-kpis" id="repSalesKpis"></div>
-              <div class="table-wrap"><table class="table table-compact">
-                <thead><tr><th>Salesperson</th><th class="num">Quotes</th><th class="num">Quoted</th><th class="num">Won</th><th class="num">Win rate</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
-                <tbody id="repSalesBySpBody"></tbody></table></div>
-              <div class="rep-reasons" id="repRejectReasons"></div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-sm" id="exportAnalyticsExcelBtn"><span data-tb-icon="download"></span>Export to Excel</button>
             </div>
           </div>
 
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-header"><h3 class="card-title">By salesperson</h3></div>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>Salesperson</th><th>Total</th><th>QR</th><th>OCR</th><th>Manual</th></tr></thead>
-                  <tbody id="repSalesTableBody"></tbody>
-                </table>
-              </div>
-            </div>
+          <div class="rep-tabs" role="tablist" aria-label="Report sections">
+            <button type="button" class="rep-tab" role="tab" data-rep-tab="sales" id="repTab-sales" aria-controls="repPanel-sales">Sales</button>
+            <button type="button" class="rep-tab" role="tab" data-rep-tab="enquiries" id="repTab-enquiries" aria-controls="repPanel-enquiries">Enquiries</button>
+            <button type="button" class="rep-tab" role="tab" data-rep-tab="salespeople" id="repTab-salespeople" aria-controls="repPanel-salespeople">Salespeople</button>
+            <button type="button" class="rep-tab" role="tab" data-rep-tab="exhibitions" id="repTab-exhibitions" aria-controls="repPanel-exhibitions">Exhibitions</button>
+            <button type="button" class="rep-tab" role="tab" data-rep-tab="products" id="repTab-products" aria-controls="repPanel-products">Products</button>
+          </div>
 
-            <div class="card">
-              <div class="card-header"><h3 class="card-title">By exhibition</h3></div>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>Exhibition</th><th>City</th><th>Reps</th><th>Enquiries</th></tr></thead>
-                  <tbody id="repExTableBody"></tbody>
-                </table>
+          <div class="rep-panel" role="tabpanel" id="repPanel-sales" data-rep-panel="sales" aria-labelledby="repTab-sales">
+            <div class="rep-kpis rep-kpis-5" id="repSalesKpis"></div>
+            <div class="rep-grid">
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">Quotation results</h3><div class="card-sub">Latest version of each quotation made in this period</div></div></div>
+                <div class="card-body" id="repQuoteOutcome"></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">Why quotations were lost</h3><div class="card-sub">The reason given when a quotation was rejected</div></div></div>
+                <div class="card-body" id="repRejectReasons"></div>
               </div>
             </div>
           </div>
 
-          <div class="grid-2">
+          <div class="rep-panel hidden" role="tabpanel" id="repPanel-enquiries" data-rep-panel="enquiries" aria-labelledby="repTab-enquiries">
+            <div class="rep-kpis rep-kpis-4" id="repEnqKpis"></div>
             <div class="card">
-              <div class="card-header"><h3 class="card-title">Product interest</h3></div>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>Product</th><th>Category</th><th>Enquiries</th><th>Total Qty</th></tr></thead>
-                  <tbody id="repProdTableBody"></tbody>
-                </table>
+              <div class="card-header">
+                <div><h3 class="card-title">Enquiries over time</h3><div class="card-sub" id="repTrendSub">Click a bar to see those enquiries</div></div>
+                <div class="fl-tabs" role="group" aria-label="Group enquiries by">
+                  <button type="button" class="fl-tab" data-rep-trend="day">By day</button>
+                  <button type="button" class="fl-tab" data-rep-trend="month">By month</button>
+                </div>
+              </div>
+              <div class="card-body" id="repTrendChart"></div>
+            </div>
+            <div class="rep-grid">
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">How leads were captured</h3><div class="card-sub">Click a method to see those enquiries</div></div></div>
+                <div class="card-body" id="repCaptureChart"></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><div><h3 class="card-title">Lead status</h3><div class="card-sub">Where these enquiries stand now. Click one to see them.</div></div></div>
+                <div class="card-body" id="repStatusBars"></div>
               </div>
             </div>
+          </div>
 
+          <div class="rep-panel hidden" role="tabpanel" id="repPanel-salespeople" data-rep-panel="salespeople" aria-labelledby="repTab-salespeople">
             <div class="card">
-              <div class="card-header"><h3 class="card-title">Trends and follow-ups</h3></div>
-              <div class="card-body">
-                <div id="repFollowupSummary" class="rep-summary"></div>
-                <h4 class="mini-heading">Daily trend</h4>
-                <div id="repDailyBars" class="rep-block"></div>
-                <h4 class="mini-heading">Monthly summary</h4>
-                <div id="repMonthlyBars"></div>
+              <div class="card-header"><div><h3 class="card-title">Salespeople</h3><div class="card-sub">Enquiries each one captured, and the quotations, payments and dues of their visitors. Click a row to see the enquiries.</div></div>
+        <div class="rep-legend" aria-hidden="true"><span><i style="background:var(--brand-600)"></i>QR scan</span><span><i style="background:#0E9384"></i>Card photo</span><span><i style="background:#A8A29E"></i>Typed</span></div></div>
+              <div class="table-wrap"><table class="table rep-table table-no-sticky">
+                <thead><tr><th>Salesperson</th><th class="num">Enquiries</th><th data-nosort>How captured</th><th class="num">Quotes</th><th class="num">Quoted</th><th class="num">Won</th><th class="num">Win rate</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
+                <tbody id="repSalesTableBody"></tbody>
+                <tfoot id="repSalesTableFoot"></tfoot>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="rep-panel hidden" role="tabpanel" id="repPanel-exhibitions" data-rep-panel="exhibitions" aria-labelledby="repTab-exhibitions">
+            <div class="card">
+              <div class="card-header"><div><h3 class="card-title">Exhibitions</h3><div class="card-sub">Enquiries captured at each exhibition, and the sales that came from them. Click a row to see the enquiries.</div></div></div>
+              <div class="table-wrap"><table class="table rep-table table-no-sticky">
+                <thead><tr><th>Exhibition</th><th>Status</th><th class="num">Salespeople</th><th class="num">Enquiries</th><th class="num">Quotes</th><th class="num">Quoted</th><th class="num">Won</th><th class="num">Received</th><th class="num">Due</th></tr></thead>
+                <tbody id="repExTableBody"></tbody>
+                <tfoot id="repExTableFoot"></tfoot>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="rep-panel hidden" role="tabpanel" id="repPanel-products" data-rep-panel="products" aria-labelledby="repTab-products">
+            <div class="card">
+              <div class="card-header">
+                <div><h3 class="card-title">Product interest</h3><div class="card-sub" id="repProdSub">Products visitors asked about. Click a row to see the enquiries.</div></div>
+                <div class="toolbar-group">
+                  <input type="search" id="repProdSearch" class="form-control rep-prod-search" placeholder="Search products" aria-label="Search products" />
+                  <select id="repProdCategory" class="form-control" aria-label="Filter products by category"><option value="">All categories</option></select>
+                </div>
               </div>
+              <div class="table-wrap"><table class="table rep-table table-no-sticky">
+                <thead><tr><th>Product</th><th>Category</th><th class="num">Enquiries</th><th data-nosort>Share of enquiries</th><th class="num">Quantity asked</th></tr></thead>
+                <tbody id="repProdTableBody"></tbody>
+              </table></div>
             </div>
           </div>
         </section>
