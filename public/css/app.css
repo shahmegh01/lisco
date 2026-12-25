@@ -24,10 +24,16 @@
 /* The accent is blue, so mistakes and required marks use the danger red instead of the accent. */
 .pwa-body .form-control[aria-invalid="true"], .pwa-body .form-control.is-invalid { border-color: #F04438; background: var(--status-danger-bg); }
 .pwa-body .form-label .req, .pwa-body .field-error { color: var(--status-danger-text); }
-.pwa-body .toast-container { top: calc(var(--app-head-h, 71px) + 8px); }
+/* Messages sit just above the bottom bar, so they never cover the header or the chat's back button.
+   A screen's own bar at the bottom (the form's Next, the details' Save, the quotation's buttons, the
+   chat's reply box) lifts them above it: app.js measures that bar into --toast-lift when a message
+   shows; the values here are the fallbacks. */
+.pwa-body .toast-container { top: auto; bottom: calc(var(--app-nav-h, 64px) + var(--toast-lift, 0px) + 10px); }
 .pwa-body:has(.modal-backdrop.open) .toast-container { top: auto; }
 .pwa-body .toast { border-radius: var(--radius-md); pointer-events: none; } /* a message never blocks a tap */
-.pwa-body:has(#captureScreenPane:not(.hidden)):not(:has(.modal-backdrop.open)) .toast-container { top: calc(var(--app-head-h, 71px) + 64px); } /* below the stages */
+.pwa-body:has(#captureScreenPane:not(.hidden) [id^="step"]:not(.hidden) > .action-bar) { --toast-lift: 66px; }
+.pwa-body.docs-open:has(.docs-overlay .docs-foot) { --toast-lift: 100px; }
+.pwa-body.app-chats-active:has(.lx-app.lx-has-current .lx-composer) { --toast-lift: 176px; }
 .pwa-body .toast.error { background: var(--status-danger-text); }
 .pwa-body .badge { border-radius: 999px; padding: 2px 9px; font-size: 12px; letter-spacing: 0; }
 .pwa-body .card { border-radius: var(--radius-lg); }
@@ -305,13 +311,48 @@ html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)), html:has(#
   .pwa-body #spDetailModalBackdrop .modal-header { padding: 6px 10px 6px 18px; }
   .pwa-body #spDetailModalBackdrop .modal-body { flex: 1; }
   .pwa-body .sheet-save { padding-bottom: 10px; }
-  .pwa-body:has(.modal-backdrop.open) .toast-container { bottom: calc(var(--app-nav-h, 64px) + 76px); }
+  .pwa-body:has(.modal-backdrop.open) .toast-container { bottom: calc(var(--app-nav-h, 64px) + var(--toast-lift, 66px) + 10px); }
 }
 
 /* ---------- account ---------- */
 .account-who { padding: 6px 0; font-size: 14px; color: var(--text-muted); overflow-wrap: anywhere; }
 .account-who h2 { margin: 0; font-size: 22px; color: var(--text-primary); }
 #logoutBtn { margin-top: 24px; min-height: 50px; }
+/* Folded, Change password is a button beside Sign out, so Account is no longer than before; open,
+   its form takes the whole width and Sign out goes under it. */
+.account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; margin-top: 24px; }
+.account-actions #logoutBtn { margin-top: 0; }
+.account-actions .account-pw[open], .account-actions .account-pw[open] ~ #logoutBtn { grid-column: 1 / -1; }
+/* Below about 340 px "Change password" no longer fits on one line beside Sign out: one under the other. */
+@media (max-width: 339px) { .account-actions { grid-template-columns: minmax(0, 1fr); } }
+.account-pw { margin: 0; padding: 0; overflow: hidden; border-color: var(--border-strong); box-shadow: none; }
+.account-pw[open] { border-color: var(--border-subtle); box-shadow: var(--shadow-sm); }
+.account-pw > summary { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 4px 8px; font-size: 15px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--text-secondary); cursor: pointer; list-style: none; }
+.account-pw > summary::-webkit-details-marker { display: none; }
+.account-pw[open] > summary { justify-content: space-between; padding: 0 16px; color: var(--text-primary); }
+.account-pw[open] > summary::after { content: ''; width: 8px; height: 8px; margin: 4px 4px 0 0; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(-135deg); }
+.account-pw-form { padding: 4px 16px 16px; border-top: 1px solid var(--border-subtle); }
+.account-pw-form .form-group:first-of-type { margin-top: 12px; }
+.account-pw-hint { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
+.account-pw-error { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--status-danger-bg); color: var(--status-danger-text); border: 1px solid var(--status-danger-border); font-size: 14px; }
+/* "Set a new password": a way out for the next person on a shared phone. */
+.force-pw-out { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 14px 0 0; font-size: 13px; color: var(--text-muted); }
+.force-pw-out .btn { min-height: 40px; }
+/* A rescan that read something else than what was typed or verified: listed, never swapped silently. */
+.fetch-result.scan-diff { margin: 0 0 12px; }
+
+/* Messages over the Visitor form: what blocks Next (red), or a number to check (amber). */
+.review-alert { margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--status-danger-bg); color: var(--status-danger-text); border: 1px solid var(--status-danger-border); font-size: 13px; line-height: 1.45; }
+.review-alert.is-note { background: var(--status-warning-bg); color: var(--status-warning-text); border-color: var(--status-warning-border); }
+.review-alert p { margin: 0; }
+.review-alert p + p { margin-top: 6px; }
+/* A note under a field: a number that may be right but looks unusual. */
+.field-note { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--status-warning-text); }
+/* Edit products: a quantity that can't be saved, next to its line. */
+.rep-qty-error { margin-top: 6px; font-size: 12.5px; color: var(--status-danger-text); }
+.rep-prod-qty[aria-invalid="true"] { border-color: #F04438; background: var(--status-danger-bg); }
+/* The bell is lit while Notifications is open. */
+.pwa-body .pwa-bell[aria-current="page"] { background: var(--brand-50); color: var(--brand-600); border-color: var(--brand-200); }
 
 /* ---------- bottom bar ---------- */
 .pwa-bottom-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -328,6 +369,24 @@ html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)), html:has(#
 .lx-app .lx-head-actions .lx-btn, .lx-app .lx-compose-actions button, .lx-app .lx-back { min-width: 42px; min-height: 42px; }
 .pwa-body .docs-btn { min-height: 44px; }
 .pwa-body .docs-x { min-width: 44px; min-height: 44px; }
+/* Small controls from the shared chat, follow-up and quotation styles get a 36 px or larger target
+   here; they look the same, and the admin pages keep their own sizes. */
+.pwa-body .fu-check[data-fu-toggle] { width: 36px; height: 36px; margin: -4px -5px -5px; border: 5px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.pwa-body .fu-check[data-fu-toggle]:hover:not(:disabled) { border-color: transparent; box-shadow: inset 0 0 0 1.5px var(--status-success-text); }
+.pwa-body .fu-item.is-overdue .fu-check[data-fu-toggle] { border-color: transparent; box-shadow: inset 0 0 0 1.5px var(--status-danger-text); }
+.pwa-body .fu-item.is-done .fu-check[data-fu-toggle] { border-color: transparent; background-clip: padding-box; box-shadow: none; }
+.pwa-body .fu-check[data-fu-toggle]:focus-visible { outline-offset: -2px; }
+.pwa-body .docs-chip { min-height: 36px; padding: 6px 12px; }
+.pwa-body .lx-btn-sm, .pwa-body .lx-select-sm { min-height: 36px; }
+.pwa-body .lx-check { min-height: 36px; }
+.lx-app .lx-ctab { min-height: 36px; padding: 6px 12px; }
+.lx-app .lx-icon-btn { width: 40px; height: 40px; }
+.pwa-body .docs-item-remove { min-width: 40px; min-height: 40px; padding: 0; }
+@media (max-width: 760px) {
+  .pwa-body .docs-overlay .docs-item { padding-right: 36px; }
+  .pwa-body .docs-overlay .docs-item-remove { top: 0; right: -4px; width: 40px; height: 40px; display: grid; place-items: center; }
+}
+.detail-list dd a { display: inline-block; padding: 9px 0; margin: -9px 0; }
 @media (max-width: 720px) {
   .pwa-body .docs-overlay input:not([type="checkbox"]):not([type="radio"]), .pwa-body .docs-overlay select, .pwa-body .docs-overlay textarea { font-size: 16px; min-height: 44px; }
 }
@@ -335,3 +394,18 @@ html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)), html:has(#
   .pwa-body .docs-overlay { top: var(--app-head-h, 71px); bottom: var(--app-nav-h, 64px); }
   .pwa-body .docs-overlay .docs-sheet { height: 100%; max-height: 100%; box-shadow: none; }
 }
+
+/* Fetch Info: website details that differ from what is on the form, each with a Use button. */
+.fetch-result { margin-top: 8px; padding: 10px 12px 8px; border-radius: var(--radius-md); background: var(--status-info-bg); border: 1px solid var(--status-info-border); }
+.fetch-result.hidden { display: none; }
+.fetch-result-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fetch-result-head b { font-size: 14px; overflow-wrap: anywhere; }
+.fetch-result-close { flex: none; width: 40px; height: 40px; margin: -10px -8px -10px 0; border: 0; background: transparent; border-radius: 8px; font-size: 20px; line-height: 1; color: var(--text-muted); cursor: pointer; }
+.fetch-result-note { margin: 2px 0 6px; font-size: 13px; color: var(--text-secondary); }
+.fetch-diff { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--status-info-border); }
+.fetch-diff-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fetch-diff-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.fetch-diff-new { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.fetch-diff-old { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.fetch-diff .btn { flex: none; }
+.fetch-result-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; border-top: 1px solid var(--status-info-border); }

@@ -6,6 +6,8 @@ const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
 const { InputError, text, textOr, isUniqueViolation, queryString } = require('../utils/validate');
+// A price in rupees has at most 2 decimals (paise), whatever its size.
+const { hasPaiseOnly } = require('../utils/sales');
 
 const router = express.Router();
 
@@ -91,11 +93,18 @@ router.get('/categories', requireAuth, async (req, res) => {
   }
 });
 
+// Category names are unique whatever the case ("QA Valves" and "qa valves" are the same category).
+async function checkCategoryName(name, exceptId = 0) {
+  const same = await db.get('SELECT id FROM categories WHERE LOWER(name) = LOWER(?) AND id <> ?', [name, exceptId]);
+  if (same) throw new InputError('A category with this name already exists', 409);
+}
+
 router.post('/categories', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { is_active } = req.body || {};
     const name = text(req.body?.name, 'Category name', { max: 60, required: true });
     const description = text(req.body?.description, 'Description', { max: 500 });
+    await checkCategoryName(name);
     const result = await db.run(
       'INSERT INTO categories (name, description, is_active) VALUES (?, ?, ?)',
       [name, description, is_active === false ? 0 : 1]
@@ -122,6 +131,7 @@ router.put('/categories/:id', requireAuth, requireAdmin, async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Category not found' });
     const name = textOr(req.body?.name, existing.name, 'Category name', { max: 60, required: true });
     const description = textOr(req.body?.description, existing.description, 'Description', { max: 500 });
+    await checkCategoryName(name, id);
 
     await db.run(
       'UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?',
@@ -206,13 +216,14 @@ router.get('/products/:id', requireAuth, async (req, res) => {
   }
 });
 
-// HSN is 4 to 8 digits. The GST comes from a tax rate (Settings > Taxes): either the chosen
-// tax_template_id, or the rate whose GST % matches gst_rate (made if there is none yet).
+// HSN is 4 to 8 digits; spaces and dots as people often write it ("8481 80", "8481.80") are
+// removed. The GST comes from a tax rate (Settings > Taxes): either the chosen tax_template_id,
+// or the rate whose GST % matches gst_rate (made if there is none yet).
 async function taxFields(body, existing = {}) {
   const hsnRaw = body?.hsn_code;
   const gstRaw = body?.gst_rate;
   const taxRaw = body?.tax_template_id;
-  const hsn = hsnRaw === undefined ? (existing.hsn_code || '') : text(hsnRaw, 'HSN code', { max: 20 });
+  const hsn = hsnRaw === undefined ? (existing.hsn_code || '') : text(hsnRaw, 'HSN code', { max: 20 }).replace(/[\s.]/g, '');
   if (hsn && !/^\d{4,8}$/.test(hsn)) return { error: 'HSN code must be 4 to 8 digits' };
   let gst = existing.gst_rate ?? null;
   let taxId = existing.tax_template_id ?? null;
@@ -254,6 +265,10 @@ router.post('/products', requireAuth, requireAdmin, upload.single('image'), chec
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
+    }
+    if (!hasPaiseOnly(parsedPrice)) {
+      discardUpload(req);
+      return res.status(400).json({ error: 'Unit price can have at most 2 decimal places' });
     }
     const tax = await taxFields(req.body);
     if (tax.error) {
@@ -323,6 +338,10 @@ router.put('/products/:id', requireAuth, requireAdmin, upload.single('image'), c
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       discardUpload(req);
       return res.status(400).json({ error: 'Unit price must be a non-negative number' });
+    }
+    if (unit_price !== undefined && !hasPaiseOnly(parsedPrice)) {
+      discardUpload(req);
+      return res.status(400).json({ error: 'Unit price can have at most 2 decimal places' });
     }
 
     const tax = await taxFields(req.body, existing);

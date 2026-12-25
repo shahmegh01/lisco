@@ -8,6 +8,7 @@ Uses ONLY Python built-in standard libraries:
 
 import concurrent.futures
 import html as html_lib
+import http.client
 import ipaddress
 import json
 import re
@@ -52,6 +53,31 @@ ADDRESS_KEYWORDS = [
     "maharashtra", "gujarat", "karnataka", "tamil nadu",
 ]
 
+# A domain with nothing on it yet: a parked page, a hosting company's placeholder, or a web server's
+# own test page. The same list as PLACEHOLDER_PAGE in urlCrawler.js: a word boundary closes the
+# phrases that end in a letter, and none follows those that end in "!" or "/" ("Welcome to nginx!",
+# Apache's "It works!", "Index of /"), which are followed by a line break, a space or nothing.
+# Those three count only at the start of a line (they are headings), not in "See how it works!", a
+# blog quoting "Welcome to nginx!" or "Index of /products: pumps". CentOS and Rocky/Alma say
+# "HTTP Server Test Page".
+PLACEHOLDER_PAGE = re.compile(
+    r"\b(?:Test Page for (?:the )?(?:Apache|Nginx)|Red Hat Enterprise Linux Test Page|"
+    r"Apache2 (?:Ubuntu|Debian) Default Page|This domain (?:is|may be) (?:parked|for sale)|"
+    r"domain (?:is )?for sale|Buy this domain|parked (?:free|domain)|Website (?:is )?coming soon|"
+    r"Under construction|Account Suspended|This Account has been suspended|cgi-sys/defaultwebpage)\b|"
+    r"\b(?:Apache )?HTTP Server Test Page\b|"
+    r"^[ \t]*Welcome to nginx(?: on [A-Za-z][A-Za-z .]{0,40})?!|^[ \t]*It works!|^[ \t]*Index of /\S*(?=[ \t]*$|[ \t]+Index of /)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def is_placeholder_page(text: str) -> bool:
+    """A short page that is only a parked domain's or a web server's own placeholder."""
+    t = str(text or "")
+    # Length is counted with runs of spaces and line breaks as one, as urlCrawler.js does.
+    return len(re.sub(r"\s+", " ", t).strip()) < 4000 and bool(PLACEHOLDER_PAGE.search(t))
+
+
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 PHONE_RE = re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,6}")
 WA_RE = re.compile(r"(?:wa\.me/|whatsapp\.com/send\?phone=)(\+?\d{7,15})", re.IGNORECASE)
@@ -92,48 +118,123 @@ def clean_title_text(raw: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+# Addresses never read, whatever a name resolves to: this machine, private and shared networks
+# (carrier-grade NAT, where Alibaba Cloud's metadata service 100.100.100.200 sits), link-local
+# (cloud metadata at 169.254.169.254), test and benchmark ranges, multicast, and the IPv6 forms
+# that wrap an IPv4 address (IPv4-compatible ::/96, 6to4, the local NAT64 prefix 64:ff9b:1::/48).
+# The same list as isPrivateIp in urlCrawler.js.
+BLOCKED_NETWORKS = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+    "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+    "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+    "::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32",
+    "2002::/16", "3fff::/20", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+)]
+# Every public IPv6 address is in 2000::/3; anything outside it is local or reserved.
+PUBLIC_IPV6 = ipaddress.ip_network("2000::/3")
+# The well-known NAT64 prefix. On an IPv6-only network, DNS64 gives an address under it for every
+# site that has only IPv4 (64:ff9b::808:808 is 8.8.8.8), so it is judged by its last 32 bits.
+NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
+
+
 def is_private_ip(ip_str: str) -> bool:
     try:
-        ip_obj = ipaddress.ip_address(ip_str)
-        return (
-            ip_obj.is_private
-            or ip_obj.is_loopback
-            or ip_obj.is_link_local
-            or ip_obj.is_multicast
-            or ip_obj.is_reserved
-            or ip_obj.is_unspecified
-        )
+        ip_obj = ipaddress.ip_address(str(ip_str or "").strip("[]"))
     except ValueError:
         return True
+    if ip_obj.version == 6:
+        # ::ffff:127.0.0.1 is judged by the IPv4 address inside it.
+        if ip_obj.ipv4_mapped is not None:
+            return is_private_ip(str(ip_obj.ipv4_mapped))
+        if ip_obj in NAT64_PREFIX:
+            return is_private_ip(str(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)))
+        if ip_obj not in PUBLIC_IPV6:
+            return True
+    if any(ip_obj in network for network in BLOCKED_NETWORKS):
+        return True
+    # Anything Python itself does not count as reachable from the whole internet.
+    return (
+        not ip_obj.is_global
+        or ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def public_addresses(hostname: str) -> list:
+    """The addresses to connect to for a host. Every answer must be public, not only the first."""
+    host = (hostname or "").strip("[]")
+    if not host or host.lower() == "localhost":
+        raise ValueError("Localhost URLs cannot be crawled")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if is_private_ip(host):
+            raise ValueError("Private network IP addresses cannot be crawled")
+        return [host]
+
+    infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    addresses = list(dict.fromkeys(info[4][0] for info in infos))
+    if not addresses:
+        raise ValueError("Could not resolve host")
+    if any(is_private_ip(addr) for addr in addresses):
+        raise ValueError("URL resolves to a restricted or private address")
+    return addresses
 
 
 def assert_safe_public_url(url_str: str) -> urllib.parse.ParseResult:
     parsed = urllib.parse.urlparse(url_str)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("Only HTTP/HTTPS URLs can be crawled")
-    hostname = parsed.hostname or ""
-    if not hostname or hostname.lower() == "localhost":
-        raise ValueError("Localhost URLs cannot be crawled")
-    try:
-        ipaddress.ip_address(hostname)
-        if is_private_ip(hostname):
-            raise ValueError("Private network IP addresses cannot be crawled")
-        return parsed
-    except ValueError as exc:
-        if "Private network" in str(exc):
-            raise
-
-    infos = socket.getaddrinfo(hostname, None)
-    if not infos:
-        raise ValueError("Could not resolve host")
-    for info in infos:
-        addr = info[4][0]
-        if is_private_ip(addr):
-            raise ValueError("URL resolves to a restricted or private address")
+    public_addresses(parsed.hostname or "")
     return parsed
 
 
+def connect_public(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """Opens the connection at the addresses checked just now, not by name: a name that answered
+    with a public address for the check cannot answer with a private one for the connection.
+    Like socket.create_connection, the next address is tried if one cannot be reached."""
+    host, port = address[0], address[1]
+    addresses = public_addresses(host)
+    for ip in addresses[:-1]:
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError:
+            pass
+    return socket.create_connection((addresses[-1], port), timeout, source_address)
+
+
+class PublicHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = connect_public
+
+
+class PublicHTTPSConnection(http.client.HTTPSConnection):
+    # TLS still checks the certificate against the host name, not the address.
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = connect_public
+
+
+class PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(PublicHTTPConnection, req)
+
+
+class PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(PublicHTTPSConnection, req, context=self._context)
+
+
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         abs_url = urllib.parse.urljoin(req.full_url, newurl)
         assert_safe_public_url(abs_url)
@@ -142,7 +243,13 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def fetch_url(url_str: str, allow_not_found_html: bool = True) -> dict:
     assert_safe_public_url(url_str)
-    opener = urllib.request.build_opener(SafeRedirectHandler())
+    # No proxy from the environment: the connection must go to the checked address itself.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        PublicHTTPHandler(),
+        PublicHTTPSHandler(),
+        SafeRedirectHandler(),
+    )
     req = urllib.request.Request(
         url_str,
         headers={
@@ -514,6 +621,8 @@ def extract_html_fields(html_text: str, page_url: str) -> dict:
     return {
         "fields": merged,
         "visible_len": len(visible_text),
+        # As urlCrawler.js reads a page's text: the title, then what the page shows.
+        "placeholder": is_placeholder_page("\n".join(x for x in [page_title, visible_text] if x)),
         "snippet": combined[:1200],
         "vcf_urls": list(dict.fromkeys(parser.vcf_urls)),
         "contact_links": list(dict.fromkeys(parser.contact_links)),
@@ -617,12 +726,27 @@ def crawl_url(raw_url: str) -> dict:
         except Exception:
             pass
 
+    # The site said the page is missing or broken (404, 500, ...), and neither it nor the site's other
+    # pages gave any contact details: that is not a successful read (the same rule as urlCrawler.js,
+    # which then tries its own reader and gives the visitor the reason).
+    try:
+        code = int(status or 0)
+    except (TypeError, ValueError):
+        code = 0
+    if not (fields["mobile"] or fields["email"] or fields["address"]) and not (200 <= code < 400):
+        if code in (404, 410):
+            raise RuntimeError(f"Target URL returned HTTP {code} (page not found)")
+        raise RuntimeError(f"Target URL returned HTTP {code}" if 100 <= code <= 599 else "Target URL returned no valid HTTP status")
+
     return {
         "crawled": True,
         "sourceType": "python_urllib_html",
         "finalUrl": final_url,
         "extractedText": parsed_main["snippet"],
         "visibleLength": parsed_main["visible_len"],
+        # A server's test page or a parked domain: urlCrawler.js reports "no content yet" when the
+        # headless browser finds no contact details there either.
+        "placeholder": parsed_main["placeholder"],
         "fields": fields,
     }
 

@@ -26,6 +26,7 @@ const browserExe = CHROME_PATHS.find((p) => p && fs.existsSync(p));
 let server = null;
 let db = null;
 let tmpDb = null;
+let tmpBranding = null;
 
 async function start() {
   if (process.env.QA_BASE_URL) {
@@ -36,6 +37,11 @@ async function start() {
   process.env.DB_CLIENT = 'sqlite';
   process.env.INITIAL_ADMIN_PASSWORD = ADMIN_PASSWORD;
   process.env.INITIAL_SALES_PASSWORD = SALES_PASSWORD;
+  // A logo or signature a test uploads or removes lives in its own throwaway folder, never in the
+  // live app's data/branding.
+  tmpBranding = fs.mkdtempSync(path.join(os.tmpdir(), `leadpro-qa-branding-${process.pid}-`));
+  process.env.BRANDING_DIR = tmpBranding;
+  require('../../server/config').brandingDir = tmpBranding; // also when the config was loaded earlier
   db = require('../../server/db');
   const { createApp } = require('../../server/index');
   await db.initDb({ seed: true });
@@ -48,6 +54,7 @@ async function stop() {
   if (server) await new Promise((resolve) => server.close(resolve));
   if (db) await db.closeDb().catch(() => {});
   if (tmpDb) for (const f of [tmpDb, `${tmpDb}-wal`, `${tmpDb}-shm`]) fs.rmSync(f, { force: true });
+  if (tmpBranding) fs.rmSync(tmpBranding, { recursive: true, force: true });
 }
 
 function client(base) {

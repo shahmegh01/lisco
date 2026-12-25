@@ -2,27 +2,109 @@ const express = require('express');
 const ExcelJS = require('exceljs');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { InputError, isRealDate } = require('../utils/validate');
 
 const router = express.Router();
 
-function buildDateExhibitionFilter(query) {
-  const { exhibitionId, dateFrom, dateTo } = query || {};
+// ---------------------------------------------------------------------------
+// India days
+//
+// The business runs on India time (IST, UTC+5:30 all year, no daylight saving), while every time
+// is stored in UTC as 'YYYY-MM-DD HH:MM:SS'. So a day in these reports is an India calendar day:
+// 18 March runs from 17 March 18:30:00 to 18 March 18:29:59 UTC, and a visitor captured at 01:00
+// India time on the 18th (19:30 UTC on the 17th) counts on the 18th. Day bounds are turned into
+// UTC before they are compared with stored times; nothing depends on the server's own time zone.
+// ---------------------------------------------------------------------------
+const IST_OFFSET_MS = 330 * 60000;
+const DAY_MS = 86400000;
+
+// Today's date in India, 'YYYY-MM-DD'.
+function indiaToday(ms = Date.now()) {
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+function addDays(day, n) {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+}
+// The stored (UTC) time at which India day `day` begins.
+function dayStartUtc(day) {
+  return new Date(Date.parse(`${day}T00:00:00Z`) - IST_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ');
+}
+// 1 when a stored UTC time is already the next day in India (from 18:30 UTC), else 0. Plain text
+// functions, so the same SQL runs on SQLite and PostgreSQL.
+const nextIndiaDaySql = (col) => `CASE WHEN substr(${col}, 12, 5) >= '18:30' THEN 1 ELSE 0 END`;
+
+// The period choices of the Reports page as India dates [from, to] ('' = no limit).
+function periodRange(period, today) {
+  const [y, m] = today.split('-').map(Number); // m: 1-12
+  const ymd = (yy, month0, dd) => new Date(Date.UTC(yy, month0, dd)).toISOString().slice(0, 10);
+  switch (period) {
+    case 'all': return ['', ''];
+    case 'today': return [today, today];
+    case '7d': return [addDays(today, -6), today];
+    case '30d': return [addDays(today, -29), today];
+    case 'month': return [ymd(y, m - 1, 1), today];
+    case 'lastmonth': return [ymd(y, m - 2, 1), ymd(y, m - 1, 0)];
+    case 'fy': return [ymd(m >= 4 ? y : y - 1, 3, 1), today]; // Indian financial year: 1 April to 31 March
+    default: return null;
+  }
+}
+
+// The filters every report takes: exhibitionId, and the India days dateFrom / dateTo (both
+// included; the Sales report's from / to mean the same), or a period instead of the dates. A value
+// that cannot be right is refused with a plain message instead of quietly giving wrong figures.
+function readFilters(query) {
+  const q = query || {};
+  const given = (...keys) => keys.map((k) => q[k]).find((v) => v !== undefined && v !== '');
+  const today = indiaToday();
+  let from = '';
+  let to = '';
+  const period = given('period');
+  if (period !== undefined) {
+    const range = typeof period === 'string' ? periodRange(period, today) : null;
+    if (!range) throw new InputError('Choose a period from the list');
+    [from, to] = range;
+  }
+  const day = (v, label) => {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (!isRealDate(s)) throw new InputError(`The ${label} date is not a real date`);
+    if (s < '1900-01-01' || s > '2999-12-31') throw new InputError(`Choose a ${label} date between the years 1900 and 2999`);
+    return s;
+  };
+  const rawFrom = given('dateFrom', 'from');
+  const rawTo = given('dateTo', 'to');
+  if (rawFrom !== undefined) from = day(rawFrom, 'From');
+  if (rawTo !== undefined) to = day(rawTo, 'To');
+  const id = (v, message) => {
+    if (v === undefined) return null;
+    const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n <= 0) throw new InputError(message);
+    return n;
+  };
+  return {
+    today,
+    from,
+    to,
+    exhibitionId: id(given('exhibitionId'), 'Choose an exhibition from the list'),
+    salespersonId: id(given('salespersonId'), 'Choose a salesperson from the list'),
+  };
+}
+
+// SQL conditions on enquiries (alias en) for the exhibition and the India days.
+function enquiryFilter(f) {
   const conditions = [];
   const params = [];
-
-  if (exhibitionId) {
+  if (f.exhibitionId) {
     conditions.push('en.exhibition_id = ?');
-    params.push(Number(exhibitionId));
+    params.push(f.exhibitionId);
   }
-  if (dateFrom) {
-    conditions.push('substr(en.created_at, 1, 10) >= ?');
-    params.push(dateFrom);
+  if (f.from) {
+    conditions.push('en.created_at >= ?');
+    params.push(dayStartUtc(f.from));
   }
-  if (dateTo) {
-    conditions.push('substr(en.created_at, 1, 10) <= ?');
-    params.push(dateTo);
+  if (f.to) {
+    conditions.push('en.created_at < ?');
+    params.push(dayStartUtc(addDays(f.to, 1)));
   }
-
   return {
     hasFilters: conditions.length > 0,
     conditionSql: conditions.join(' AND '),
@@ -31,14 +113,22 @@ function buildDateExhibitionFilter(query) {
   };
 }
 
-async function computeAggregates(query) {
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const f = buildDateExhibitionFilter(query);
+function fail(res, err, message) {
+  if (err instanceof InputError) return res.status(err.status).json({ error: err.message });
+  console.error('[reports]', message, err);
+  return res.status(500).json({ error: message });
+}
 
-  const totalEnqRow = await db.get(`SELECT COUNT(*) AS cnt FROM enquiries en ${f.whereSql}`, f.params);
+async function computeAggregates(f) {
+  const w = enquiryFilter(f);
+  const todayBounds = [dayStartUtc(f.today), dayStartUtc(addDays(f.today, 1))];
+
+  const totalEnqRow = await db.get(`SELECT COUNT(*) AS cnt FROM enquiries en ${w.whereSql}`, w.params);
+  // "Today" is always today in India, for the chosen exhibition, whatever From and To say.
+  const wDay = enquiryFilter({ ...f, from: '', to: '' });
   const todayEnqRow = await db.get(
-    `SELECT COUNT(*) AS cnt FROM enquiries en ${f.whereSql ? f.whereSql + ' AND' : 'WHERE'} substr(en.created_at, 1, 10) = ?`,
-    [...f.params, todayStr]
+    `SELECT COUNT(*) AS cnt FROM enquiries en ${wDay.whereSql ? `${wDay.whereSql} AND` : 'WHERE'} en.created_at >= ? AND en.created_at < ?`,
+    [...wDay.params, ...todayBounds]
   );
   const activeSalesRow = await db.get("SELECT COUNT(*) AS cnt FROM users WHERE role = 'salesperson' AND is_active = 1");
   const activeExRow = await db.get("SELECT COUNT(*) AS cnt FROM exhibitions WHERE status = 'active' AND archived_at IS NULL");
@@ -49,39 +139,58 @@ async function computeAggregates(query) {
        SUM(CASE WHEN en.wa_status IN ('sent', 'delivered', 'read') OR en.email_status IN ('sent', 'delivered', 'read') THEN 1 ELSE 0 END) AS welcomed_cnt,
        SUM(CASE WHEN en.wa_status = 'failed' OR en.email_status = 'failed' THEN 1 ELSE 0 END) AS failed_cnt
      FROM enquiries en
-     ${f.whereSql}`,
-    f.params
+     ${w.whereSql}`,
+    w.params
   );
-  const convRow = await db.get(
-    `SELECT
-       SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_cnt,
-       SUM(CASE WHEN status = 'open' AND last_message_direction = 'in' THEN 1 ELSE 0 END) AS waiting_cnt
-     FROM conversations`
+  // Open conversations per channel. With a filter, those of the visitors it picks (their
+  // exhibition, and the India day they were captured); a chat with no visitor matches no filter.
+  const convRows = await db.query(
+    `SELECT c.channel AS channel,
+            COUNT(*) AS open_cnt,
+            SUM(CASE WHEN c.last_message_direction = 'in' THEN 1 ELSE 0 END) AS waiting_cnt
+     FROM conversations c
+     ${w.hasFilters ? `JOIN enquiries en ON en.id = c.enquiry_id AND ${w.conditionSql}` : ''}
+     WHERE c.status = 'open'
+     GROUP BY c.channel`,
+    w.params
   );
+  const perChannel = (key) => {
+    const out = { whatsapp: 0, email: 0, total: 0 };
+    for (const r of convRows) {
+      const n = Number(r[key] || 0);
+      if (r.channel === 'whatsapp' || r.channel === 'email') out[r.channel] += n;
+      out.total += n;
+    }
+    return out;
+  };
+  const openByChannel = perChannel('open_cnt');
+  const waitingByChannel = perChannel('waiting_cnt');
 
   const scanRow = await db.get(
     `SELECT
        SUM(CASE WHEN en.scan_method = 'qr' THEN 1 ELSE 0 END) AS qr,
        SUM(CASE WHEN en.scan_method = 'ocr' THEN 1 ELSE 0 END) AS ocr,
        SUM(CASE WHEN en.scan_method = 'manual' THEN 1 ELSE 0 END) AS manual
-     FROM enquiries en ${f.whereSql}`,
-    f.params
+     FROM enquiries en ${w.whereSql}`,
+    w.params
   );
 
+  // Every salesperson, and anyone else (an admin) who captured enquiries in the selection, so the
+  // rows add up to the total.
   const bySalesperson = await db.query(
-    `SELECT u.id, u.name, u.email, u.username, u.is_active, u.last_login_at,
+    `SELECT u.id, u.name, u.email, u.username, u.role, u.is_active, u.last_login_at,
             COUNT(en.id) AS enquiry_count,
             COUNT(en.id) AS total_enquiries,
-            SUM(CASE WHEN substr(en.created_at, 1, 10) = ? THEN 1 ELSE 0 END) AS today_enquiries,
+            SUM(CASE WHEN en.created_at >= ? AND en.created_at < ? THEN 1 ELSE 0 END) AS today_enquiries,
             SUM(CASE WHEN en.scan_method = 'qr' THEN 1 ELSE 0 END) AS qr_count,
             SUM(CASE WHEN en.scan_method = 'ocr' THEN 1 ELSE 0 END) AS ocr_count,
             SUM(CASE WHEN en.scan_method = 'manual' THEN 1 ELSE 0 END) AS manual_count
      FROM users u
-     LEFT JOIN enquiries en ON en.salesperson_id = u.id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
-     WHERE u.role = 'salesperson'
-     GROUP BY u.id, u.name, u.email, u.username, u.is_active, u.last_login_at
+     LEFT JOIN enquiries en ON en.salesperson_id = u.id ${w.hasFilters ? `AND ${w.conditionSql}` : ''}
+     WHERE u.role = 'salesperson' OR en.id IS NOT NULL
+     GROUP BY u.id, u.name, u.email, u.username, u.role, u.is_active, u.last_login_at
      ORDER BY enquiry_count DESC, u.name ASC, u.id`,
-    [todayStr, ...f.params]
+    [...todayBounds, ...w.params]
   );
 
   // Filter joined enquiries inside ON clause so 0-enquiry products remain visible accurately
@@ -92,48 +201,57 @@ async function computeAggregates(query) {
      FROM products p
      LEFT JOIN categories c ON c.id = p.category_id
      LEFT JOIN enquiry_products ep ON ep.product_id = p.id
-     LEFT JOIN enquiries en ON en.id = ep.enquiry_id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
+     LEFT JOIN enquiries en ON en.id = ep.enquiry_id ${w.hasFilters ? `AND ${w.conditionSql}` : ''}
      GROUP BY p.id, p.name, p.sku, c.name
      ORDER BY enquiry_count DESC, total_quantity DESC, p.name ASC, p.id`,
-    f.params
+    w.params
   );
 
-  const byExhibition = await db.query(
-    `SELECT ex.id, ex.name, ex.code, ex.city, ex.status, ex.start_date, ex.end_date,
+  // Every exhibition in use, and the archived ones that have enquiries: archiving hides an
+  // exhibition from the lists and the stall app, not its enquiries from the reports.
+  const byExhibition = (await db.query(
+    `SELECT ex.id, ex.name, ex.code, ex.city, ex.status, ex.start_date, ex.end_date, ex.archived_at,
             COUNT(en.id) AS enquiry_count,
             COUNT(DISTINCT en.salesperson_id) AS active_reps
      FROM exhibitions ex
-     LEFT JOIN enquiries en ON en.exhibition_id = ex.id ${f.hasFilters ? 'AND ' + f.conditionSql : ''}
-     WHERE ex.archived_at IS NULL
-     GROUP BY ex.id, ex.name, ex.code, ex.city, ex.status, ex.start_date, ex.end_date
+     LEFT JOIN enquiries en ON en.exhibition_id = ex.id ${w.hasFilters ? `AND ${w.conditionSql}` : ''}
+     WHERE ex.archived_at IS NULL OR EXISTS (SELECT 1 FROM enquiries ea WHERE ea.exhibition_id = ex.id)
+     GROUP BY ex.id, ex.name, ex.code, ex.city, ex.status, ex.start_date, ex.end_date, ex.archived_at
      ORDER BY enquiry_count DESC, ex.start_date DESC, ex.id DESC`,
-    f.params
+    w.params
+  )).map((x) => ({ ...x, archived: Boolean(x.archived_at) }));
+
+  // Enquiries per India day: counted per UTC day and whether it was already the next day in India.
+  const dayRows = await db.query(
+    `SELECT substr(en.created_at, 1, 10) AS utc_day, ${nextIndiaDaySql('en.created_at')} AS next_day, COUNT(*) AS cnt
+     FROM enquiries en
+     ${w.whereSql}
+     GROUP BY substr(en.created_at, 1, 10), ${nextIndiaDaySql('en.created_at')}`,
+    w.params
   );
-
+  const perDay = new Map();
+  for (const r of dayRows) {
+    if (!isRealDate(r.utc_day)) continue;
+    const day = Number(r.next_day) ? addDays(r.utc_day, 1) : r.utc_day;
+    perDay.set(day, (perDay.get(day) || 0) + Number(r.cnt || 0));
+  }
+  const days = [...perDay.keys()].sort();
   // The most recent days and months (oldest first), so a long range still shows its latest activity.
-  const dailyStats = (await db.query(
-    `SELECT substr(en.created_at, 1, 10) AS day, COUNT(*) AS enquiry_count
-     FROM enquiries en
-     ${f.whereSql}
-     GROUP BY substr(en.created_at, 1, 10)
-     ORDER BY day DESC
-     LIMIT 120`,
-    f.params
-  )).reverse();
-
-  const monthlyStats = (await db.query(
-    `SELECT substr(en.created_at, 1, 7) AS month, COUNT(*) AS enquiry_count
-     FROM enquiries en
-     ${f.whereSql}
-     GROUP BY substr(en.created_at, 1, 7)
-     ORDER BY month DESC
-     LIMIT 24`,
-    f.params
-  )).reverse();
+  const dailyStats = days.slice(-120).map((day) => ({ day, enquiry_count: perDay.get(day) }));
+  const perMonth = new Map();
+  for (const day of days) perMonth.set(day.slice(0, 7), (perMonth.get(day.slice(0, 7)) || 0) + perDay.get(day));
+  const monthlyStats = [...perMonth.keys()].sort().slice(-24).map((month) => ({ month, enquiry_count: perMonth.get(month) }));
+  // The dashboard's chart: the 14 India days ending on the To date (or today), empty days included.
+  const chartEnd = f.to || f.today;
+  const last14Days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const day = addDays(chartEnd, -i);
+    last14Days.push({ day, enquiry_count: perDay.get(day) || 0 });
+  }
 
   const statusRows = await db.query(
-    `SELECT en.status AS status, COUNT(*) AS cnt FROM enquiries en ${f.whereSql} GROUP BY en.status`,
-    f.params
+    `SELECT en.status AS status, COUNT(*) AS cnt FROM enquiries en ${w.whereSql} GROUP BY en.status`,
+    w.params
   );
   const statusBreakdown = { new: 0, contacted: 0, qualified: 0, closed: 0 };
   for (const r of statusRows) statusBreakdown[r.status] = (statusBreakdown[r.status] || 0) + Number(r.cnt || 0);
@@ -145,8 +263,8 @@ async function computeAggregates(query) {
        SUM(CASE WHEN f.status = 'completed' THEN 1 ELSE 0 END) AS completed_followups
      FROM enquiry_followups f
      JOIN enquiries en ON en.id = f.enquiry_id
-     ${f.whereSql}`,
-    f.params
+     ${w.whereSql}`,
+    w.params
   );
 
   return {
@@ -157,8 +275,10 @@ async function computeAggregates(query) {
       activeExhibitions: Number(activeExRow?.cnt || 0),
       welcomed: Number(welcomeRow?.welcomed_cnt || 0),
       welcomeFailed: Number(welcomeRow?.failed_cnt || 0),
-      openConversations: Number(convRow?.open_cnt || 0),
-      awaitingReply: Number(convRow?.waiting_cnt || 0),
+      openConversations: openByChannel.total,
+      awaitingReply: waitingByChannel.total,
+      openConversationsByChannel: openByChannel,
+      awaitingReplyByChannel: waitingByChannel,
     },
     scanBreakdown: {
       qr: Number(scanRow?.qr || 0),
@@ -171,6 +291,7 @@ async function computeAggregates(query) {
     byExhibition,
     dailyStats,
     monthlyStats,
+    last14Days,
     followupSummary: {
       total: Number(followupSummary?.total_followups || 0),
       pending: Number(followupSummary?.pending_followups || 0),
@@ -179,10 +300,14 @@ async function computeAggregates(query) {
   };
 }
 
+// What the filters came to, so a page can show the India dates a period stood for.
+const filterInfo = (f) => ({ today: f.today, dateRange: { from: f.from, to: f.to } });
+
 router.get('/dashboard', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const agg = await computeAggregates(req.query);
-    const f = buildDateExhibitionFilter(req.query);
+    const f = readFilters(req.query);
+    const agg = await computeAggregates(f);
+    const w = enquiryFilter(f);
 
     const recentEnquiries = await db.query(
       `SELECT en.id, en.enquiry_code, en.company_name, en.contact_name, en.mobile, en.scan_method, en.status, en.created_at,
@@ -191,10 +316,10 @@ router.get('/dashboard', requireAuth, requireAdmin, async (req, res) => {
        FROM enquiries en
        JOIN users u ON u.id = en.salesperson_id
        JOIN exhibitions ex ON ex.id = en.exhibition_id
-       ${f.whereSql}
+       ${w.whereSql}
        ORDER BY en.created_at DESC, en.id DESC
        LIMIT 8`,
-      f.params
+      w.params
     );
 
     res.json({
@@ -205,113 +330,122 @@ router.get('/dashboard', requireAuth, requireAdmin, async (req, res) => {
       exhibitionStats: agg.byExhibition,
       dailyStats: agg.dailyStats,
       monthlyStats: agg.monthlyStats,
+      last14Days: agg.last14Days,
       recentEnquiries,
+      ...filterInfo(f),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'Could not load the dashboard figures. Please try again.');
   }
 });
 
 // Sales figures in rupees: what was quoted, won, invoiced, received and is still due. Quotation
-// figures use the newest revision only; received counts payments by their date.
+// figures use the newest revision only; documents count on the India day they were made and
+// payments on their own (India) date.
+async function computeSales(f) {
+  const sales = require('../utils/sales');
+  await sales.expireQuotations();
+  const where = [];
+  const params = [];
+  if (f.exhibitionId) { where.push('en.exhibition_id = ?'); params.push(f.exhibitionId); }
+  if (f.salespersonId) { where.push('en.salesperson_id = ?'); params.push(f.salespersonId); }
+  const base = where.length ? ` AND ${where.join(' AND ')}` : '';
+  const who = `en.exhibition_id, ex.name AS exhibition_name, ex.archived_at AS exhibition_archived_at,
+              en.salesperson_id, u.name AS salesperson_name, u.role AS salesperson_role`;
+  const docsRows = await db.query(
+    `SELECT d.id, d.doc_type, d.stage, d.stage_reason, d.grand_total, d.grand_total_inr, d.amount_paid, d.exchange_rate, d.created_at, d.source_document_id,
+            ${who}
+     FROM sales_documents d JOIN enquiries en ON en.id = d.enquiry_id
+     JOIN exhibitions ex ON ex.id = en.exhibition_id JOIN users u ON u.id = en.salesperson_id
+     WHERE 1=1${base}`,
+    params
+  );
+  const payRows = await db.query(
+    `SELECT p.amount_inr, p.paid_on, ${who}
+     FROM payments p JOIN sales_documents d ON d.id = p.document_id JOIN enquiries en ON en.id = d.enquiry_id
+     JOIN exhibitions ex ON ex.id = en.exhibition_id JOIN users u ON u.id = en.salesperson_id
+     WHERE 1=1${base}${f.from ? ' AND p.paid_on >= ?' : ''}${f.to ? ' AND p.paid_on <= ?' : ''}`,
+    [...params, ...(f.from ? [f.from] : []), ...(f.to ? [f.to] : [])]
+  );
+  const fromAt = f.from ? dayStartUtc(f.from) : '';
+  const toAt = f.to ? dayStartUtc(addDays(f.to, 1)) : '';
+  const inRange = (d) => (!fromAt || String(d.created_at) >= fromAt) && (!toAt || String(d.created_at) < toAt);
+  const blank = () => ({ quotations: 0, quoted: 0, accepted: 0, acceptedValue: 0, rejected: 0, open: 0, expired: 0, proforma: 0, invoiced: 0, received: 0, outstanding: 0 });
+  const totals = blank();
+  const byEx = new Map();
+  const bySp = new Map();
+  const reasons = new Map();
+  const bucket = (map, id, about) => {
+    if (!map.has(id)) map.set(id, { id, ...about, ...blank() });
+    return map.get(id);
+  };
+  // A row of the Exhibitions and Salespeople tables is made by the first figure it gets, a payment too.
+  const add = (d, fn) => {
+    fn(totals);
+    fn(bucket(byEx, d.exhibition_id, { name: d.exhibition_name, archived: Boolean(d.exhibition_archived_at) }));
+    fn(bucket(bySp, d.salesperson_id, { name: d.salesperson_name, role: d.salesperson_role }));
+  };
+  const credited = new Map();
+  for (const d of docsRows) {
+    if (d.doc_type === 'credit_note' && d.stage === 'issued') credited.set(d.source_document_id, (credited.get(d.source_document_id) || 0) + Number(d.grand_total));
+  }
+  for (const d of docsRows) {
+    const inr = Number(d.grand_total_inr || d.grand_total);
+    if (inRange(d)) {
+      if (d.doc_type === 'quotation' && d.stage !== 'revised') {
+        add(d, (o) => {
+          o.quotations += 1; o.quoted += inr;
+          if (d.stage === 'accepted') { o.accepted += 1; o.acceptedValue += inr; }
+          if (d.stage === 'rejected') o.rejected += 1;
+          if (d.stage === 'open') o.open += 1;
+          if (d.stage === 'expired') o.expired += 1;
+        });
+        if (d.stage === 'rejected') {
+          const r = String(d.stage_reason || 'No reason given').split('\n')[0].slice(0, 60);
+          reasons.set(r, (reasons.get(r) || 0) + 1);
+        }
+      }
+      if (d.doc_type === 'proforma' && ['open', 'invoiced'].includes(d.stage)) add(d, (o) => { o.proforma += inr; });
+      if (d.doc_type === 'invoice' && d.stage === 'issued') add(d, (o) => { o.invoiced += inr; });
+      if (d.doc_type === 'credit_note' && d.stage === 'issued') add(d, (o) => { o.invoiced -= inr; });
+    }
+    // Still due today, whenever it was made.
+    if ((d.doc_type === 'proforma' && d.stage === 'open') || (d.doc_type === 'invoice' && d.stage === 'issued')) {
+      const due = Math.max(0, Number(d.grand_total) - Number(d.amount_paid || 0) - (credited.get(d.id) || 0)) * Number(d.exchange_rate || 1);
+      if (due > 0) add(d, (o) => { o.outstanding += due; });
+    }
+  }
+  for (const p of payRows) {
+    const amount = Number(p.amount_inr);
+    add(p, (o) => { o.received += amount; });
+  }
+  const finish = (o) => {
+    for (const k of ['quoted', 'acceptedValue', 'proforma', 'invoiced', 'received', 'outstanding']) o[k] = Math.round(o[k] * 100) / 100;
+    const decided = o.accepted + o.rejected + o.expired;
+    o.winRate = decided ? Math.round((o.accepted / decided) * 1000) / 10 : null;
+    return o;
+  };
+  return {
+    totals: finish(totals),
+    byExhibition: [...byEx.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
+    bySalesperson: [...bySp.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
+    rejectionReasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
 router.get('/sales', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const sales = require('../utils/sales');
-    await sales.expireQuotations();
-    const where = [];
-    const params = [];
-    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : '';
-    const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : '';
-    if (req.query.exhibitionId) { where.push('en.exhibition_id = ?'); params.push(Number(req.query.exhibitionId)); }
-    if (req.query.salespersonId) { where.push('en.salesperson_id = ?'); params.push(Number(req.query.salespersonId)); }
-    const base = where.length ? ` AND ${where.join(' AND ')}` : '';
-    const docsRows = await db.query(
-      `SELECT d.id, d.doc_type, d.stage, d.stage_reason, d.grand_total, d.grand_total_inr, d.amount_paid, d.exchange_rate, d.created_at, d.source_document_id,
-              en.exhibition_id, ex.name AS exhibition_name, en.salesperson_id, u.name AS salesperson_name
-       FROM sales_documents d JOIN enquiries en ON en.id = d.enquiry_id
-       JOIN exhibitions ex ON ex.id = en.exhibition_id JOIN users u ON u.id = en.salesperson_id
-       WHERE 1=1${base}`,
-      params
-    );
-    const payRows = await db.query(
-      `SELECT p.amount_inr, p.paid_on, en.exhibition_id, en.salesperson_id
-       FROM payments p JOIN sales_documents d ON d.id = p.document_id JOIN enquiries en ON en.id = d.enquiry_id
-       WHERE 1=1${base}${from ? ' AND p.paid_on >= ?' : ''}${to ? ' AND p.paid_on <= ?' : ''}`,
-      [...params, ...(from ? [from] : []), ...(to ? [to] : [])]
-    );
-    const inRange = (d) => (!from || d.created_at >= `${from} 00:00:00`) && (!to || d.created_at <= `${to} 23:59:59`);
-    const blank = () => ({ quotations: 0, quoted: 0, accepted: 0, acceptedValue: 0, rejected: 0, open: 0, expired: 0, proforma: 0, invoiced: 0, received: 0, outstanding: 0 });
-    const totals = blank();
-    const byEx = new Map();
-    const bySp = new Map();
-    const reasons = new Map();
-    const bucket = (map, id, name) => {
-      if (!map.has(id)) map.set(id, { id, name, ...blank() });
-      return map.get(id);
-    };
-    const add = (d, fn) => {
-      fn(totals);
-      fn(bucket(byEx, d.exhibition_id, d.exhibition_name));
-      fn(bucket(bySp, d.salesperson_id, d.salesperson_name));
-    };
-    const credited = new Map();
-    for (const d of docsRows) {
-      if (d.doc_type === 'credit_note' && d.stage === 'issued') credited.set(d.source_document_id, (credited.get(d.source_document_id) || 0) + Number(d.grand_total));
-    }
-    for (const d of docsRows) {
-      const inr = Number(d.grand_total_inr || d.grand_total);
-      if (inRange(d)) {
-        if (d.doc_type === 'quotation' && d.stage !== 'revised') {
-          add(d, (o) => {
-            o.quotations += 1; o.quoted += inr;
-            if (d.stage === 'accepted') { o.accepted += 1; o.acceptedValue += inr; }
-            if (d.stage === 'rejected') o.rejected += 1;
-            if (d.stage === 'open') o.open += 1;
-            if (d.stage === 'expired') o.expired += 1;
-          });
-          if (d.stage === 'rejected') {
-            const r = String(d.stage_reason || 'No reason given').split('\n')[0].slice(0, 60);
-            reasons.set(r, (reasons.get(r) || 0) + 1);
-          }
-        }
-        if (d.doc_type === 'proforma' && ['open', 'invoiced'].includes(d.stage)) add(d, (o) => { o.proforma += inr; });
-        if (d.doc_type === 'invoice' && d.stage === 'issued') add(d, (o) => { o.invoiced += inr; });
-        if (d.doc_type === 'credit_note' && d.stage === 'issued') add(d, (o) => { o.invoiced -= inr; });
-      }
-      // Still due today, whenever it was made.
-      if ((d.doc_type === 'proforma' && d.stage === 'open') || (d.doc_type === 'invoice' && d.stage === 'issued')) {
-        const due = Math.max(0, Number(d.grand_total) - Number(d.amount_paid || 0) - (credited.get(d.id) || 0)) * Number(d.exchange_rate || 1);
-        if (due > 0) add(d, (o) => { o.outstanding += due; });
-      }
-    }
-    for (const p of payRows) {
-      const fake = { exhibition_id: p.exhibition_id, salesperson_id: p.salesperson_id };
-      const amount = Number(p.amount_inr);
-      totals.received += amount;
-      if (byEx.has(fake.exhibition_id)) byEx.get(fake.exhibition_id).received += amount;
-      if (bySp.has(fake.salesperson_id)) bySp.get(fake.salesperson_id).received += amount;
-    }
-    const finish = (o) => {
-      for (const k of ['quoted', 'acceptedValue', 'proforma', 'invoiced', 'received', 'outstanding']) o[k] = Math.round(o[k] * 100) / 100;
-      const decided = o.accepted + o.rejected + o.expired;
-      o.winRate = decided ? Math.round((o.accepted / decided) * 1000) / 10 : null;
-      return o;
-    };
-    res.json({
-      totals: finish(totals),
-      byExhibition: [...byEx.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
-      bySalesperson: [...bySp.values()].map(finish).sort((a, b) => b.quoted - a.quoted),
-      rejectionReasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
-    });
+    const f = readFilters(req.query);
+    res.json({ ...(await computeSales(f)), ...filterInfo(f) });
   } catch (err) {
-    console.error('[reports] sales', err);
-    res.status(500).json({ error: 'Could not load the sales figures' });
+    fail(res, err, 'Could not load the sales figures. Please try again.');
   }
 });
 
 router.get('/analytics', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const agg = await computeAggregates(req.query);
+    const f = readFilters(req.query);
+    const agg = await computeAggregates(f);
     res.json({
       kpis: agg.kpis,
       scanBreakdown: agg.scanBreakdown,
@@ -322,15 +456,45 @@ router.get('/analytics', requireAuth, requireAdmin, async (req, res) => {
       dailyStats: agg.dailyStats,
       monthlyStats: agg.monthlyStats,
       followupSummary: agg.followupSummary,
+      ...filterInfo(f),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    fail(res, err, 'Could not load the report figures. Please try again.');
   }
 });
 
+// Everyone who can have a row in the Salespeople report: every salesperson, and anyone else (an
+// admin) who captured enquiries. For the Salesperson filter lists.
+router.get('/people', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const people = await db.query(
+      `SELECT u.id, u.name, u.username, u.role, u.is_active, COUNT(en.id) AS enquiry_count
+       FROM users u LEFT JOIN enquiries en ON en.salesperson_id = u.id
+       WHERE u.role = 'salesperson' OR en.id IS NOT NULL
+       GROUP BY u.id, u.name, u.username, u.role, u.is_active
+       ORDER BY u.name, u.id`
+    );
+    res.json({ people });
+  } catch (err) {
+    fail(res, err, 'Could not load the list of salespeople. Please try again.');
+  }
+});
+
+const STATUS_LABELS = { active: 'Active', upcoming: 'Upcoming', completed: 'Completed', cancelled: 'Cancelled' };
+const ROLE_LABELS = { salesperson: 'Salesperson', admin: 'Admin' };
+const MONEY_FORMAT = '#,##0.00';
+
 router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const agg = await computeAggregates(req.query);
+    const f = readFilters(req.query);
+    const agg = await computeAggregates(f);
+    // The enquiry sheets are still worth having if the sales figures cannot be worked out.
+    let sales = null;
+    try {
+      sales = await computeSales(f);
+    } catch (err) {
+      console.error('[reports] export: sales figures', err);
+    }
     const workbook = new ExcelJS.Workbook();
 
     const styleHeader = (sheet) => {
@@ -341,7 +505,28 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
         cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       });
     };
+    // The money columns of the Exhibitions and Salespeople tabs, added after the enquiry columns.
+    const moneyColumns = () => [
+      { header: 'Quotations', key: 'quotations', width: 12 },
+      { header: 'Quoted (\u20b9)', key: 'quoted', width: 16, style: { numFmt: MONEY_FORMAT } },
+      { header: 'Won (\u20b9)', key: 'acceptedValue', width: 16, style: { numFmt: MONEY_FORMAT } },
+      { header: 'Win rate', key: 'winRateText', width: 10 },
+      { header: 'Received (\u20b9)', key: 'received', width: 16, style: { numFmt: MONEY_FORMAT } },
+      { header: 'Due (\u20b9)', key: 'outstanding', width: 16, style: { numFmt: MONEY_FORMAT } },
+    ];
+    // A row's money, as on the Exhibitions and Salespeople tabs (blank when the figures failed).
+    const moneyOf = (map, id) => {
+      if (!sales) return {};
+      const m = map.get(Number(id)) || { quotations: 0, quoted: 0, acceptedValue: 0, winRate: null, received: 0, outstanding: 0 };
+      return {
+        quotations: m.quotations, quoted: m.quoted, acceptedValue: m.acceptedValue,
+        winRateText: m.winRate === null ? '' : `${m.winRate}%`, received: m.received, outstanding: m.outstanding,
+      };
+    };
+    const spMoney = new Map((sales ? sales.bySalesperson : []).map((x) => [Number(x.id), x]));
+    const exMoney = new Map((sales ? sales.byExhibition : []).map((x) => [Number(x.id), x]));
 
+    // Everyone with enquiries or sales in the selection; the rows add up to the total.
     const spSheet = workbook.addWorksheet('Salesperson Report');
     spSheet.columns = [
       { header: 'Salesperson', key: 'name', width: 24 },
@@ -350,9 +535,25 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       { header: 'QR', key: 'qr_count', width: 10 },
       { header: 'OCR', key: 'ocr_count', width: 10 },
       { header: 'Manual', key: 'manual_count', width: 10 },
+      { header: 'Role', key: 'roleLabel', width: 14 },
+      ...moneyColumns(),
     ];
     styleHeader(spSheet);
-    agg.bySalesperson.forEach((r) => spSheet.addRow(r));
+    const spRows = agg.bySalesperson.map((r) => ({ ...r }));
+    for (const m of spMoney.values()) {
+      if (!spRows.some((r) => Number(r.id) === Number(m.id))) {
+        spRows.push({ id: m.id, name: m.name, email: '', role: m.role, enquiry_count: 0, qr_count: 0, ocr_count: 0, manual_count: 0 });
+      }
+    }
+    spRows.forEach((r) => spSheet.addRow({
+      ...moneyOf(spMoney, r.id),
+      ...r,
+      enquiry_count: Number(r.enquiry_count || 0),
+      qr_count: Number(r.qr_count || 0),
+      ocr_count: Number(r.ocr_count || 0),
+      manual_count: Number(r.manual_count || 0),
+      roleLabel: ROLE_LABELS[r.role] || r.role || '',
+    }));
 
     const prodSheet = workbook.addWorksheet('Product Interest Report');
     prodSheet.columns = [
@@ -365,6 +566,7 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
     styleHeader(prodSheet);
     agg.byProduct.forEach((r) => prodSheet.addRow(r));
 
+    // With one exhibition chosen, only that one (as on the Exhibitions tab).
     const exSheet = workbook.addWorksheet('Exhibition Report');
     exSheet.columns = [
       { header: 'Exhibition', key: 'name', width: 32 },
@@ -372,16 +574,86 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       { header: 'City', key: 'city', width: 16 },
       { header: 'Active Reps', key: 'active_reps', width: 14 },
       { header: 'Total Enquiries', key: 'enquiry_count', width: 18 },
+      { header: 'Status', key: 'statusLabel', width: 22 },
+      ...moneyColumns(),
     ];
     styleHeader(exSheet);
-    agg.byExhibition.forEach((r) => exSheet.addRow(r));
+    agg.byExhibition
+      .filter((x) => !f.exhibitionId || Number(x.id) === f.exhibitionId)
+      .forEach((x) => {
+        const status = STATUS_LABELS[x.status] || x.status || '';
+        exSheet.addRow({
+          ...moneyOf(exMoney, x.id),
+          ...x,
+          active_reps: Number(x.active_reps || 0),
+          enquiry_count: Number(x.enquiry_count || 0),
+          statusLabel: x.archived_at ? `${status} (archived)` : status,
+        });
+      });
+
+    // The Sales tab's figures, for the same exhibition and dates.
+    const salesSheet = workbook.addWorksheet('Sales Report');
+    salesSheet.columns = [
+      { header: 'Figure', key: 'figure', width: 34 },
+      { header: 'Value', key: 'value', width: 20 },
+      { header: 'Details', key: 'details', width: 60 },
+    ];
+    styleHeader(salesSheet);
+    let exName = 'All exhibitions';
+    if (f.exhibitionId) {
+      const ex = await db.get('SELECT name FROM exhibitions WHERE id = ?', [f.exhibitionId]);
+      exName = ex ? ex.name : '';
+    }
+    let period = 'All dates';
+    if (f.from && f.to) period = `${f.from} to ${f.to}`;
+    else if (f.from) period = `From ${f.from}`;
+    else if (f.to) period = `Up to ${f.to}`;
+    const line = (figure, value = '', details = '', money = false) => {
+      const row = salesSheet.addRow({ figure, value, details });
+      if (money) row.getCell('value').numFmt = MONEY_FORMAT;
+      return row;
+    };
+    const heading = (figure, value = '') => { line(figure, value).font = { bold: true }; };
+    line('Exhibition', exName);
+    line('Period', period, f.from || f.to ? 'India time' : '');
+    salesSheet.addRow({});
+    if (!sales) {
+      line('Could not work out the sales figures. Please try again.');
+    } else {
+      const t = sales.totals;
+      const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+      line('Quoted (\u20b9)', t.quoted, count(t.quotations, 'quotation'), true);
+      line('Won (\u20b9)', t.acceptedValue, `${t.accepted} accepted${t.winRate === null ? '' : `, win rate ${t.winRate}%`}`, true);
+      line('Invoiced (\u20b9)', t.invoiced, 'Tax invoices issued, less credit notes', true);
+      line('Received (\u20b9)', t.received, 'Payments recorded', true);
+      line('Due (\u20b9)', t.outstanding, 'Still to collect on open proforma and tax invoices, whenever they were made', true);
+      salesSheet.addRow({});
+      heading('Quotations by result', 'Quotations');
+      line('Quotations', t.quotations, 'The newest revision of each quotation');
+      line('Accepted', t.accepted);
+      line('Open, waiting for an answer', t.open);
+      line('Rejected', t.rejected);
+      line('Expired', t.expired);
+      line('Win rate', t.winRate === null ? '' : `${t.winRate}%`, t.winRate === null
+        ? 'No quotation has been accepted, rejected or expired yet'
+        : `${t.accepted} of the ${t.accepted + t.rejected + t.expired} quotations that got an answer or expired were accepted`);
+      salesSheet.addRow({});
+      heading('Why quotations were rejected', 'Quotations');
+      if (!sales.rejectionReasons.length) line('No quotation was rejected.');
+      sales.rejectionReasons.forEach((r) => line(r.reason, r.count));
+    }
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="exhibition-analytics-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="exhibition-analytics-${f.today}.xlsx"`);
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    if (res.headersSent) {
+      console.error('[reports] export', err);
+      res.end();
+      return;
+    }
+    fail(res, err, 'Could not make the Excel file. Please try again.');
   }
 });
 

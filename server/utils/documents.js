@@ -53,6 +53,17 @@ const STATE_ALIASES = {
 
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
+// Why a GSTIN (already in capitals) cannot be right, or '' when it can be. The shape and the
+// state code (its first two digits) are checked; the check digit is not, because many GSTINs
+// already saved (and the demo data) were typed without one.
+function gstinProblem(gstin, label = 'GSTIN') {
+  const g = String(gstin || '');
+  if (!g) return '';
+  if (!GSTIN_RE.test(g)) return `${label} is not valid (15 characters, e.g. 27ABCDE1234F1Z0)`;
+  if (!GST_STATES[g.slice(0, 2)]) return `${label} starts with ${g.slice(0, 2)}, which is not a GST state code (e.g. 27 for Maharashtra)`;
+  return '';
+}
+
 const SETTING_DEFAULTS = {
   seller_name: '',
   seller_gstin: '',
@@ -85,6 +96,8 @@ const SETTING_DEFAULTS = {
   doc_proforma_template_language: '',
   doc_invoice_template_language: '',
   doc_credit_note_template_language: '',
+  // Letter of undertaking (or bond) for exports without IGST, printed on export tax invoices.
+  doc_lut_number: '',
 };
 
 class DocumentError extends Error {
@@ -94,7 +107,13 @@ class DocumentError extends Error {
   }
 }
 
-const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+// Rounds to paise, half away from zero (4.225 -> 4.23, -0.005 -> -0.01). toPrecision(12) first
+// removes the binary noise that makes 4.225 * 100 come out as 422.49999999999994. The screens
+// (public/js/documents.js) round the same way, so they show the numbers the server saves.
+const round2 = (n) => {
+  const r = Math.sign(Number(n)) * Math.round(Number((Math.abs(Number(n)) * 100).toPrecision(12))) / 100;
+  return r === 0 ? 0 : r; // no -0
+};
 
 async function getSettings() {
   const rows = await db.query(
@@ -143,6 +162,18 @@ function resolveSupplyType(requested, sellerState, customer) {
   return seller === customerState ? 'intra' : 'inter';
 }
 
+// GST on one line. Within the state the CGST and SGST halves are each worked out at half the rate
+// and rounded, so they are always equal and the line's tax is twice one half. Another state: IGST
+// at the full rate. The totals, the PDF's GST-by-rate table and the composer all use this.
+function lineTax(taxable, gstRate, supplyType) {
+  if (supplyType === 'export' || !gstRate) return { half: 0, tax: 0 };
+  if (supplyType === 'intra') {
+    const half = round2(taxable * gstRate / 200);
+    return { half, tax: round2(half * 2) };
+  }
+  return { half: 0, tax: round2(taxable * gstRate / 100) };
+}
+
 // INR totals are rounded to the rupee (with a round-off line); other currencies keep their cents.
 function calculate(items, supplyType, { roundToUnit = true } = {}) {
   const lines = items.map((it) => {
@@ -152,22 +183,21 @@ function calculate(items, supplyType, { roundToUnit = true } = {}) {
     const gstRate = supplyType === 'export' ? 0 : Number(it.gst_rate || 0);
     const gross = round2(quantity * unitPrice);
     const taxable = round2(gross * (1 - discountPct / 100));
-    const tax = round2(taxable * gstRate / 100);
+    const { half, tax } = lineTax(taxable, gstRate, supplyType);
     return {
       ...it,
       quantity, unit_price: unitPrice, discount_pct: discountPct, gst_rate: gstRate,
-      gross, taxable_amount: taxable, tax_amount: tax, line_total: round2(taxable + tax),
+      gross, taxable_amount: taxable, tax_amount: tax, line_total: round2(taxable + tax), half_tax: half,
     };
   });
   const subtotal = round2(lines.reduce((s, l) => s + l.gross, 0));
   const taxable = round2(lines.reduce((s, l) => s + l.taxable_amount, 0));
-  const tax = round2(lines.reduce((s, l) => s + l.tax_amount, 0));
   let cgst = 0; let sgst = 0; let igst = 0;
   if (supplyType === 'intra') {
-    cgst = round2(lines.reduce((s, l) => s + round2(l.tax_amount / 2), 0));
-    sgst = round2(tax - cgst);
+    cgst = round2(lines.reduce((s, l) => s + l.half_tax, 0));
+    sgst = cgst;
   } else if (supplyType === 'inter') {
-    igst = tax;
+    igst = round2(lines.reduce((s, l) => s + l.tax_amount, 0));
   }
   const exact = round2(taxable + cgst + sgst + igst);
   const grand = roundToUnit ? Math.round(exact) : exact;
@@ -239,16 +269,24 @@ function amountInWords(amount, currency) {
 }
 
 function financialYear(date = new Date()) {
-  // Indian financial year runs April to March: 2026-27 starts on 1 April 2026.
-  const y = date.getFullYear();
-  const start = date.getMonth() >= 3 ? y : y - 1;
+  // Indian financial year runs April to March: 2026-27 starts on 1 April 2026. It follows the date
+  // in India, whatever the server's clock is set to (a UTC server is still on 31 March until 05:30).
+  const india = new Date(date.getTime() + 5.5 * 3600000);
+  const y = india.getUTCFullYear();
+  const start = india.getUTCMonth() >= 3 ? y : y - 1;
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
 // The next number in the series for this financial year: QT-2026-27-0001, INV-2026-27-0001 ...
 // Revisions (QT-2026-27-0004-R1) do not count, so the series has no gaps.
+//
+// A number is never handed out twice, even after the receipt (or document) that had it is
+// deleted: the last number given in each series is kept in app_settings. Call this inside the
+// db.transaction() that saves the row, so the number and the mark are saved together (the
+// transaction also holds the write lock, so two saves never get the same number).
 async function nextNumber(docType, date = new Date()) {
-  const prefix = `${docType === 'receipt' ? RECEIPT_PREFIX : DOC_TYPES[docType].prefix}-${financialYear(date)}-`;
+  const series = `${docType === 'receipt' ? RECEIPT_PREFIX : DOC_TYPES[docType].prefix}-${financialYear(date)}`;
+  const prefix = `${series}-`;
   const table = docType === 'receipt' ? 'payments' : 'sales_documents';
   const col = docType === 'receipt' ? 'receipt_number' : 'doc_number';
   const rows = await db.query(`SELECT ${col} AS n FROM ${table} WHERE ${col} LIKE ?`, [`${prefix}%`]);
@@ -257,7 +295,14 @@ async function nextNumber(docType, date = new Date()) {
     const tail = String(r.n).slice(prefix.length);
     if (/^\d+$/.test(tail)) last = Math.max(last, Number(tail));
   }
-  return `${prefix}${String(last + 1).padStart(4, '0')}`;
+  const key = `number_series:${series}`;
+  const mark = await db.get('SELECT setting_value FROM app_settings WHERE setting_key = ?', [key]);
+  if (mark && /^\d+$/.test(String(mark.setting_value))) last = Math.max(last, Number(mark.setting_value));
+  const next = last + 1;
+  const ts = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  if (mark) await db.run('UPDATE app_settings SET setting_value = ?, updated_at = ? WHERE setting_key = ?', [String(next), ts, key]);
+  else await db.run('INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?, ?, ?)', [key, String(next), ts]);
+  return `${prefix}${String(next).padStart(4, '0')}`;
 }
 
 // QT-2026-27-0004 -> QT-2026-27-0004-R1, then -R2 ...
@@ -281,11 +326,21 @@ function formatNumber(n, code = 'INR') {
   return Number(n || 0).toLocaleString(code === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// A negative amount starts with a minus sign (U+2212) before the currency: −₹0.49.
+const MINUS = '\u2212';
+
 function formatMoney(n, currency) {
   const code = (currency && currency.code) || 'INR';
   const symbol = (currency && currency.symbol) || (code === 'INR' ? '\u20b9' : code);
-  const sign = Number(n) < 0 ? '-' : '';
-  return `${sign}${symbol}${/^[A-Z]{2,}$/.test(symbol) ? ' ' : ''}${formatNumber(Math.abs(Number(n || 0)), code)}`;
+  const value = round2(Number(n || 0));
+  const sign = value < 0 ? MINUS : '';
+  return `${sign}${symbol}${/^[A-Z]{2,}$/.test(symbol) ? ' ' : ''}${formatNumber(Math.abs(value), code)}`;
+}
+
+// The same without the currency: −0.49, 1,23,456.00.
+function formatSigned(n, code = 'INR') {
+  const value = round2(Number(n || 0));
+  return `${value < 0 ? MINUS : ''}${formatNumber(Math.abs(value), code)}`;
 }
 
 function publicPdfUrl(docRow) {
@@ -303,7 +358,19 @@ function newToken() {
 
 let money = (n) => formatNumber(n, 'INR');
 // The built-in PDF fonts have no rupee sign, so amounts say "Rs.".
-const pdfText = (s) => String(s ?? '').replace(/\u20b9/g, 'Rs.').replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\u00ff]/g, '');
+const pdfText = (s) => String(s ?? '').replace(/\u20b9/g, 'Rs.').replace(/\u2212/g, '-').replace(/[^\x09\x0a\x0d\x20-\x7e\u00a0-\u00ff]/g, '');
+
+// The line every export tax invoice carries (GST rule 46), with the LUT or bond number when set.
+const EXPORT_LUT_TEXT = 'Supply meant for export under LUT/bond without payment of IGST';
+function isExportInvoice(doc) {
+  return doc.doc_type === 'invoice' && doc.supply_type === 'export';
+}
+// The LUT number an export invoice was made with; older invoices use the one in Settings now.
+function lutNumberOf(doc, settings = {}) {
+  let seller = {};
+  try { seller = JSON.parse(doc.seller_json || '{}') || {}; } catch { seller = {}; }
+  return String(seller.lut_number !== undefined ? seller.lut_number : (settings.doc_lut_number || '')).trim();
+}
 
 function formatDate(value) {
   const d = value ? new Date(String(value).replace(' ', 'T') + (String(value).length <= 10 ? 'T00:00:00' : 'Z')) : new Date();
@@ -483,7 +550,12 @@ function renderPdf(doc, items, extra = {}) {
   if (doc.stage === 'cancelled') {
     section('Cancelled', doc.stage_reason || 'This document has been cancelled.');
   }
-  if (doc.reason) section('Reason', doc.reason);
+  // Only a credit note prints its reason; on other documents the field is internal.
+  if (doc.reason && doc.doc_type === 'credit_note') section('Reason', doc.reason);
+  if (isExportInvoice(doc)) {
+    const lut = extra.lutNumber !== undefined ? String(extra.lutNumber || '') : lutNumberOf(doc);
+    section('Export', `${EXPORT_LUT_TEXT}${lut ? `\nLUT No. ${lut}` : ''}`);
+  }
   if (doc.doc_type === 'proforma' || doc.doc_type === 'invoice') {
     const bank = [
       seller.bank_account_name ? `Account name: ${seller.bank_account_name}` : '',
@@ -566,12 +638,15 @@ module.exports = {
   GST_STATES,
   GSTIN_RE,
   SETTING_DEFAULTS,
+  EXPORT_LUT_TEXT,
   DocumentError,
   getSettings,
   normaliseState,
   stateCode,
   stateFromGstin,
+  gstinProblem,
   resolveSupplyType,
+  lineTax,
   calculate,
   amountInWords,
   financialYear,
@@ -581,7 +656,10 @@ module.exports = {
   getCurrency,
   formatNumber,
   formatMoney,
+  formatSigned,
   formatDate,
+  isExportInvoice,
+  lutNumberOf,
   dueLabel,
   publicPdfUrl,
   newToken,

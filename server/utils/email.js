@@ -70,7 +70,7 @@ function textToHtml(text) {
 
 // Sends one email. Returns the Message-ID, which later replies point back to.
 async function send({ to, subject, text, attachments = [], inReplyTo = null, references = [], senderName = '' }) {
-  if (!canSend()) throw new EmailError('Email is not set up. Add the mailbox details (EMAIL_SMTP_HOST, EMAIL_USER, EMAIL_PASSWORD) to .env and restart LISCO.', 400);
+  if (!canSend()) throw new EmailError('Email is not set up yet, so nothing was sent. See Settings › Channels.', 400);
   const messageId = newMessageId();
   try {
     await getTransport().sendMail({

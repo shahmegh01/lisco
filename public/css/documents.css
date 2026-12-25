@@ -9,6 +9,7 @@ body.docs-open { overflow: hidden; }
   border-radius: var(--radius-lg, 12px); box-shadow: var(--shadow-lg, 0 20px 50px rgba(0,0,0,.2));
   display: flex; flex-direction: column; max-height: calc(100dvh - 48px);
 }
+.docs-sheet:focus { outline: none; }
 .docs-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle, #e5e7eb); }
 .docs-title { font-size: 17px; font-weight: 650; }
 .docs-sub { font-size: 12.5px; color: var(--text-muted, #6b7280); margin-top: 2px; }
@@ -60,6 +61,8 @@ body.docs-open { overflow: hidden; }
 .docs-btn-primary:hover:not(:disabled) { background: var(--brand-700, #1d4ed8); }
 .docs-btn-ghost:hover:not(:disabled) { background: var(--bg-hover, #f3f4f6); }
 .docs-btn-sm { font-size: 12.5px; padding: 6px 10px; }
+/* A button with a long label and a short one for a phone (the composer's footer). */
+.docs-short { display: none; }
 
 .docs-badge { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .docs-badge-gray { background: var(--bg-subtle, #f3f4f6); color: var(--text-secondary, #4b5563); }
@@ -87,6 +90,11 @@ body.docs-open { overflow: hidden; }
   .docs-item-remove { position: absolute; top: 6px; right: 0; padding: 0; }
   .docs-foot { position: sticky; bottom: 0; background: var(--bg-surface, #fff); }
   .docs-foot .docs-btn { flex: 1; }
+  /* The composer's three save buttons: one row of short labels ("Save PDF", "Email", "WhatsApp"). */
+  .docs-foot-save { flex-wrap: nowrap; gap: 6px; padding: 10px 12px; }
+  .docs-foot-save .docs-btn { flex: 1 1 0; min-width: 0; padding: 9px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .docs-foot-save .docs-long { display: none; }
+  .docs-foot-save .docs-short { display: inline; }
   .docs-total-row { min-width: 0; width: 100%; }
 }
 
@@ -149,3 +157,27 @@ body.docs-open { overflow: hidden; }
   .docs-sheet-full, .docs-sheet-editor { width: 100vw; height: 100dvh; }
   .docs-actions .docs-btn { flex: 1 1 auto; }
 }
+
+/* Placeholders are examples ("e.g. 27ABCDE1234F1Z5"): lighter than typed text, and never in capitals. */
+.docs-overlay input::placeholder, .docs-overlay textarea::placeholder { color: var(--text-muted, #9ca3af); opacity: .75; font-weight: 400; }
+.docs-overlay .upper::placeholder, .upper::placeholder { text-transform: none; }
+/* A soft note under a field (e.g. a GSTIN that looks mistyped); it does not stop the save. */
+.docs-field-note { font-size: 12px; font-weight: 450; line-height: 1.4; color: var(--status-warning-text, #92400e); }
+.docs-field-note.hidden { display: none; }
+/* Fields a credit note takes from its invoice: shown, not editable. */
+.docs-overlay select:disabled { background: var(--bg-subtle, #f8fafc); color: var(--text-secondary, #4b5563); cursor: not-allowed; opacity: 1; }
+/* An export carries no GST: each line says "0% export" instead of its usual rate. */
+.docs-tax-export { display: none; }
+.docs-items-export .docs-item [data-k="tax"] { display: none; }
+.docs-items-export .docs-tax-export {
+  display: flex; align-items: center; min-height: 38px; padding: 0 10px; box-sizing: border-box; font-size: 13.5px; font-weight: 500;
+  color: var(--text-secondary, #4b5563); background: var(--bg-subtle, #f8fafc); border: 1px dashed var(--border-strong, #d1d5db); border-radius: var(--radius-sm, 6px); white-space: nowrap;
+}
+/* Document panel: the box beside the total when nothing is due, or money is owed back. */
+.docs-summary-none b { font-size: 14px; color: var(--text-secondary, #4b5563); white-space: normal; }
+/* A document number is never split at its hyphens. */
+.docs-nowrap { white-space: nowrap; }
+.docs-summary-refund { background: var(--status-info-bg, #eff6ff); border-color: var(--status-info-border, #bfdbfe) !important; }
+.docs-summary-refund b { color: var(--status-info-text, #1d4ed8); }
+.docs-made-note { margin: 12px 0 0; padding: 9px 12px; border-radius: var(--radius-sm, 6px); background: var(--status-success-bg, #ecfdf5); border: 1px solid var(--status-success-border, #a7f3d0); color: var(--status-success-text, #047857); font-size: 13px; }
+.docs-made-note .docs-link { margin: 0; }

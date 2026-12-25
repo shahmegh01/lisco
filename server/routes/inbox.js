@@ -6,7 +6,8 @@ const multer = require('multer');
 const db = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { logActivity } = require('../utils/activity');
-const { InputError, text } = require('../utils/validate');
+const { InputError, text, queryString, safeId } = require('../utils/validate');
+const { phoneDigitsSql, phoneSearchDigits, likeContains } = require('../utils/phoneSearch');
 const inbox = require('../utils/inbox');
 const whatsapp = require('../utils/whatsapp');
 const outbox = require('../utils/outbox');
@@ -46,7 +47,7 @@ async function labelsFor(ids) {
   if (!ids.length) return new Map();
   const rows = await db.query(
     `SELECT cl.conversation_id, l.id, l.name, l.color FROM conversation_labels cl JOIN inbox_labels l ON l.id = cl.label_id
-     WHERE cl.conversation_id IN (${ids.map(() => '?').join(', ')}) ORDER BY l.name`,
+     WHERE cl.conversation_id IN (${ids.map(() => '?').join(', ')}) ORDER BY LOWER(l.name), l.id`,
     ids
   );
   const map = new Map();
@@ -57,7 +58,24 @@ async function labelsFor(ids) {
   return map;
 }
 
-function listItem(row, labels) {
+// Who wrote each conversation's latest message (private notes aside): a team member, nobody (an
+// automatic message such as a welcome) or the visitor. One query for a whole page of conversations.
+async function lastAuthorsFor(ids) {
+  if (!ids.length) return new Map();
+  const rows = await db.query(
+    `SELECT m.conversation_id, m.direction, m.sender_user_id, m.status, u.name AS sender_name
+     FROM messages m LEFT JOIN users u ON u.id = m.sender_user_id
+     WHERE m.id IN (SELECT MAX(m2.id) FROM messages m2
+                    WHERE m2.conversation_id IN (${ids.map(() => '?').join(', ')}) AND m2.is_private = 0
+                    GROUP BY m2.conversation_id)`,
+    ids
+  );
+  return new Map(rows.map((r) => [Number(r.conversation_id), r]));
+}
+
+function listItem(row, labels, authors = new Map()) {
+  const last = authors.get(Number(row.id)) || null;
+  const out = Boolean(last && last.direction === 'out');
   return {
     id: Number(row.id),
     channel: row.channel,
@@ -75,6 +93,11 @@ function listItem(row, labels) {
     lastMessageAt: inbox.toIso(row.last_message_at || row.created_at),
     preview: row.last_message_preview || '',
     lastDirection: row.last_message_direction || '',
+    // The latest message's author, so a list can say "You:" only for your own words.
+    lastAuthorId: out && last.sender_user_id ? Number(last.sender_user_id) : null,
+    lastAuthorName: out && last.sender_user_id ? (last.sender_name || null) : null,
+    lastAuto: Boolean(out && !last.sender_user_id),
+    lastFailed: Boolean(last && last.status === 'failed'),
     unread: Number(row.unread || 0),
     labels: labels.get(Number(row.id)) || [],
     window: inbox.replyWindow(row),
@@ -97,27 +120,50 @@ router.get('/conversations', requireAuth, async (req, res) => {
       where.push('c.channel = ?');
       params.push(q.channel);
     }
-    if (q.label && Number(q.label) > 0) {
-      where.push('EXISTS (SELECT 1 FROM conversation_labels cl WHERE cl.conversation_id = c.id AND cl.label_id = ?)');
-      params.push(Number(q.label));
+    // Admins can narrow the list to one team member's chats, or to chats nobody owns. A
+    // salesperson's list is always their own chats, so the filter doesn't apply to them.
+    let assignee = null;
+    if (req.user.role === 'admin' && q.assignee !== undefined && q.assignee !== '') {
+      if (q.assignee === 'none') {
+        assignee = 'none';
+        where.push('c.assignee_id IS NULL');
+      } else {
+        const aid = safeId(q.assignee);
+        const person = aid ? await db.get('SELECT id FROM users WHERE id = ?', [aid]) : null;
+        if (!person) throw new InputError('Choose a team member from the list, or "Unassigned"');
+        assignee = aid;
+        where.push('c.assignee_id = ?');
+        params.push(aid);
+      }
     }
+    const labelId = safeId(q.label);
+    if (labelId) {
+      where.push('EXISTS (SELECT 1 FROM conversation_labels cl WHERE cl.conversation_id = c.id AND cl.label_id = ?)');
+      params.push(labelId);
+    }
+    const exhibitionId = safeId(q.exhibition);
     if (q.exhibition === 'none') {
       where.push('(c.enquiry_id IS NULL OR en.exhibition_id IS NULL)');
-    } else if (Number(q.exhibition) > 0) {
+    } else if (exhibitionId) {
       where.push('en.exhibition_id = ?');
-      params.push(Number(q.exhibition));
+      params.push(exhibitionId);
     }
     if (q.unread === '1') {
       where.push(`${UNREAD_SQL} > 0`);
       params.push(req.user.id);
     }
-    if (q.q) {
-      const term = `%${String(q.q).trim().slice(0, 80).toLowerCase()}%`;
-      const digits = String(q.q).replace(/\D/g, '');
-      const phoneTerm = digits.length >= 3 ? `%${digits}%` : term;
-      where.push(`(LOWER(c.contact_name) LIKE ? OR c.contact_phone LIKE ? OR LOWER(c.contact_email) LIKE ? OR LOWER(c.subject) LIKE ?
-        OR LOWER(COALESCE(en.company_name, '')) LIKE ? OR LOWER(COALESCE(en.enquiry_code, '')) LIKE ?
-        OR EXISTS (SELECT 1 FROM messages mq WHERE mq.conversation_id = c.id AND LOWER(COALESCE(mq.body, '')) LIKE ?))`);
+    const search = queryString(q.q).trim().slice(0, 80);
+    if (search) {
+      // A search box is not a pattern box: % and _ (and the escape character !) match themselves.
+      const term = likeContains(search.toLowerCase());
+      const digits = search.replace(/\D/g, '');
+      // Chat numbers are kept as digits with the country code: "+91 98765 43210" and "098765 43210"
+      // both look for the last ten.
+      const phoneTerm = digits.length >= 3 ? `%${digits.length > 10 ? digits.slice(-10) : digits}%` : term;
+      where.push(`(LOWER(c.contact_name) LIKE ? ESCAPE '!' OR c.contact_phone LIKE ? ESCAPE '!' OR LOWER(c.contact_email) LIKE ? ESCAPE '!'
+        OR LOWER(c.subject) LIKE ? ESCAPE '!' OR LOWER(COALESCE(en.company_name, '')) LIKE ? ESCAPE '!'
+        OR LOWER(COALESCE(en.enquiry_code, '')) LIKE ? ESCAPE '!'
+        OR EXISTS (SELECT 1 FROM messages mq WHERE mq.conversation_id = c.id AND LOWER(COALESCE(mq.body, '')) LIKE ? ESCAPE '!'))`);
       params.push(term, phoneTerm, term, term, term, term, term);
     }
     const limit = Math.min(100, Math.max(1, Number(q.limit) || 40));
@@ -134,18 +180,21 @@ router.get('/conversations', requireAuth, async (req, res) => {
       [req.user.id, ...params]
     );
     const page = rows.slice(0, limit);
-    const labels = await labelsFor(page.map((r) => Number(r.id)));
-    res.json({ conversations: page.map((r) => listItem(r, labels)), hasMore: rows.length > limit, tab, status });
+    const ids = page.map((r) => Number(r.id));
+    const labels = await labelsFor(ids);
+    const authors = await lastAuthorsFor(ids);
+    res.json({ conversations: page.map((r) => listItem(r, labels, authors)), hasMore: rows.length > limit, tab, status, assignee });
   } catch (err) {
     fail(res, err);
   }
 });
 
-// Badge numbers: unread conversations per channel, open counts per tab, unread notifications.
+// Badge numbers: unread conversations per channel, open counts per tab (both channels together,
+// and per channel for the WhatsApp and Email pages), unread notifications.
 router.get('/summary', requireAuth, async (req, res) => {
   try {
     const u = req.user;
-    const mineScope = scopeFor(u, 'mine');
+    const isAdmin = u.role === 'admin';
     const allScope = scopeFor(u, 'all');
     const unread = await db.query(
       `SELECT c.channel, COUNT(*) AS n FROM conversations c WHERE ${allScope.sql} AND ${UNREAD_SQL} > 0 GROUP BY c.channel`,
@@ -153,17 +202,30 @@ router.get('/summary', requireAuth, async (req, res) => {
     );
     const byChannel = { whatsapp: 0, email: 0 };
     for (const r of unread) byChannel[r.channel] = Number(r.n);
-    const count = async (scope) => Number((await db.get(`SELECT COUNT(*) AS n FROM conversations c WHERE ${scope.sql} AND c.status = 'open'`, scope.params))?.n || 0);
-    const notif = await db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [u.id]);
+    // Open conversations this person can see, per channel: theirs, nobody's (admins only) and all.
+    const openRows = await db.query(
+      `SELECT c.channel,
+              SUM(CASE WHEN c.assignee_id = ? THEN 1 ELSE 0 END) AS mine,
+              SUM(CASE WHEN c.assignee_id IS NULL THEN 1 ELSE 0 END) AS unassigned,
+              COUNT(*) AS total
+       FROM conversations c WHERE ${allScope.sql} AND c.status = 'open' GROUP BY c.channel`,
+      [u.id, ...allScope.params]
+    );
+    const tally = (rows) => ({
+      mine: rows.reduce((n, r) => n + Number(r.mine || 0), 0),
+      unassigned: isAdmin ? rows.reduce((n, r) => n + Number(r.unassigned || 0), 0) : 0,
+      all: rows.reduce((n, r) => n + Number(r.total || 0), 0),
+    });
+    const notifications = await inbox.unreadNotificationCount(u); // the bell's number, as its list
     res.json({
       unread: byChannel.whatsapp + byChannel.email,
       unreadByChannel: byChannel,
-      open: {
-        mine: await count(mineScope),
-        unassigned: u.role === 'admin' ? await count(scopeFor(u, 'unassigned')) : 0,
-        all: await count(allScope),
+      open: tally(openRows),
+      openByChannel: {
+        whatsapp: tally(openRows.filter((r) => r.channel === 'whatsapp')),
+        email: tally(openRows.filter((r) => r.channel === 'email')),
       },
-      notifications: Number(notif?.n || 0),
+      notifications,
     });
   } catch (err) {
     fail(res, err);
@@ -178,7 +240,7 @@ router.get('/conversations/:id', requireAuth, async (req, res) => {
       [req.user.id, conv.id]
     );
     const labels = await labelsFor([conv.id]);
-    const item = listItem(row, labels);
+    const item = listItem(row, labels, await lastAuthorsFor([Number(conv.id)]));
 
     let enquiry = null;
     if (conv.enquiry_id) {
@@ -357,12 +419,13 @@ router.get('/contacts', requireAuth, requireAdmin, async (req, res) => {
     const where = [];
     const params = [];
     if (raw) {
-      const term = `%${raw.toLowerCase()}%`;
-      const digits = raw.replace(/\D/g, '');
-      const phoneTerm = digits.length >= 3 ? `%${digits}%` : term;
-      where.push(`(LOWER(COALESCE(e.contact_name, '')) LIKE ? OR LOWER(COALESCE(e.company_name, '')) LIKE ?
-        OR LOWER(COALESCE(e.email, '')) LIKE ? OR COALESCE(e.mobile, '') LIKE ? OR COALESCE(e.whatsapp_number, '') LIKE ?
-        OR LOWER(COALESCE(e.enquiry_code, '')) LIKE ?)`);
+      // % and _ typed in the search match themselves (see likeContains).
+      const term = likeContains(raw.toLowerCase());
+      const digits = phoneSearchDigits(raw, 3);
+      const phoneTerm = digits ? `%${digits}%` : term;
+      where.push(`(LOWER(COALESCE(e.contact_name, '')) LIKE ? ESCAPE '!' OR LOWER(COALESCE(e.company_name, '')) LIKE ? ESCAPE '!'
+        OR LOWER(COALESCE(e.email, '')) LIKE ? ESCAPE '!' OR ${phoneDigitsSql('e.mobile')} LIKE ? ESCAPE '!'
+        OR ${phoneDigitsSql('e.whatsapp_number')} LIKE ? ESCAPE '!' OR LOWER(COALESCE(e.enquiry_code, '')) LIKE ? ESCAPE '!')`);
       params.push(term, term, term, phoneTerm, phoneTerm, term);
     }
     const rows = await db.query(
@@ -432,8 +495,8 @@ router.post('/conversations', requireAuth, async (req, res) => {
       }
       return res.json({ id: Number(conv.id), created });
     }
-    const enquiryId = Number(b.enquiryId);
-    if (!Number.isInteger(enquiryId) || enquiryId <= 0) throw new InputError('Choose an enquiry');
+    const enquiryId = safeId(b.enquiryId);
+    if (!enquiryId) throw new InputError('Choose an enquiry');
     const en = await db.get('SELECT id, salesperson_id FROM enquiries WHERE id = ?', [enquiryId]);
     if (!en || (req.user.role !== 'admin' && Number(en.salesperson_id) !== Number(req.user.id))) throw new InputError('Enquiry not found', 404);
     let conv = await inbox.conversationForEnquiry(enquiryId, channel);
@@ -451,10 +514,11 @@ router.post('/conversations', requireAuth, async (req, res) => {
 // Files of a message, only for people who can see its conversation.
 router.get('/attachments/:id', requireAuth, async (req, res) => {
   try {
-    const att = await db.get(
+    const attId = safeId(req.params.id);
+    const att = attId ? await db.get(
       'SELECT a.*, m.conversation_id FROM message_attachments a JOIN messages m ON m.id = a.message_id WHERE a.id = ?',
-      [Number(req.params.id)]
-    );
+      [attId]
+    ) : null;
     if (!att) return res.status(404).json({ error: 'File not found' });
     await inbox.conversationFor(req.user, att.conversation_id);
     const inline = /^(image\/(jpeg|png|webp|gif)|application\/pdf|audio\/|video\/)/.test(att.mime) && req.query.download !== '1';
@@ -556,7 +620,7 @@ router.delete('/canned/:id', requireAuth, requireAdmin, async (req, res) => {
 router.get('/labels', requireAuth, async (req, res) => {
   try {
     const rows = await db.query(
-      `SELECT l.id, l.name, l.color, (SELECT COUNT(*) FROM conversation_labels cl WHERE cl.label_id = l.id) AS used FROM inbox_labels l ORDER BY l.name`
+      `SELECT l.id, l.name, l.color, (SELECT COUNT(*) FROM conversation_labels cl WHERE cl.label_id = l.id) AS used FROM inbox_labels l ORDER BY LOWER(l.name), l.id`
     );
     res.json({ labels: rows.map((r) => ({ id: Number(r.id), name: r.name, color: r.color, used: Number(r.used) })) });
   } catch (err) {
@@ -564,18 +628,45 @@ router.get('/labels', requireAuth, async (req, res) => {
   }
 });
 
+// A label keeps its name as typed ("Site Visit"). Names that differ only in capitals or in spaces
+// versus dashes are the same label: "site visit" and "site-visit" are "Site Visit" again. Accents
+// and vowel signs typed as separate marks count the same as the joined letter, and the invisible
+// joiners some Indian spellings use (ZWJ, ZWNJ) don't make a different label.
+const labelKey = (name) => String(name || '').normalize('NFC').replace(/[\u200C\u200D]/g, '').trim().toLowerCase().replace(/\s+/g, '-');
+
+// Letters may carry marks: the vowel signs and viramas of Hindi or Gujarati ("हॉट लीड"), or accents
+// typed separately. A mark must follow a letter or number, and the invisible joiners ZWJ/ZWNJ may
+// only sit inside a word (as in "र्‍या"). Other invisible characters, enclosing marks (keycaps),
+// emoji and symbols are refused, and a name still needs a letter or a number.
+const LABEL_NAME = /^(?:[\p{L}\p{N}](?:[\p{Mn}\p{Mc}]|[\u200C\u200D](?=[\p{L}\p{Mn}\p{Mc}]))*|[ _-])+$/u;
 function readLabel(b) {
-  const name = text(b.name, 'Label name', { max: 40, required: true }).toLowerCase().replace(/\s+/g, '-');
-  if (!/^[a-z0-9_-]+$/.test(name)) throw new InputError('Label name: letters, numbers, - and _ only');
+  const typed = typeof b.name === 'string' ? b.name.normalize('NFC') : b.name;
+  const name = text(typed, 'Label name', { max: 40, required: true }).replace(/\s+/g, ' ');
+  if (!LABEL_NAME.test(name) || !/[\p{L}\p{N}]/u.test(name) || /\p{Default_Ignorable_Code_Point}/u.test(name.replace(/[\u200C\u200D]/g, ''))) {
+    throw new InputError('A label name can only have letters, numbers, spaces, - and _');
+  }
   const color = text(b.color, 'Colour', { max: 16 }) || '#6B675F';
   if (!/^#[0-9a-f]{6}$/i.test(color)) throw new InputError('Colour must look like #B3261E');
   return { name, color };
 }
 
+// Saves a new label (id null) or renames/recolours one; refuses a name another label already has.
+// The check and the save happen in one transaction, so two admins can't add the same name at once.
+// Returns false when the label to change doesn't exist.
+function saveLabel(l, id = null) {
+  return db.transaction(async () => {
+    const all = await db.query('SELECT id, name FROM inbox_labels');
+    if (id && !all.some((r) => Number(r.id) === id)) return false;
+    if (all.some((r) => Number(r.id) !== id && labelKey(r.name) === labelKey(l.name))) throw new InputError('That label already exists', 409);
+    if (id) await db.run('UPDATE inbox_labels SET name = ?, color = ? WHERE id = ?', [l.name, l.color, id]);
+    else await db.run('INSERT INTO inbox_labels (name, color) VALUES (?, ?)', [l.name, l.color]);
+    return true;
+  });
+}
+
 router.post('/labels', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const l = readLabel(req.body || {});
-    await db.run('INSERT INTO inbox_labels (name, color) VALUES (?, ?)', [l.name, l.color]);
+    await saveLabel(readLabel(req.body || {}));
     res.status(201).json({ ok: true });
   } catch (err) {
     if (isUnique(err)) return res.status(409).json({ error: 'That label already exists' });
@@ -585,9 +676,9 @@ router.post('/labels', requireAuth, requireAdmin, async (req, res) => {
 
 router.put('/labels/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
+    const id = safeId(req.params.id);
     const l = readLabel(req.body || {});
-    const r = await db.run('UPDATE inbox_labels SET name = ?, color = ? WHERE id = ?', [l.name, l.color, Number(req.params.id)]);
-    if (!r.changes) return res.status(404).json({ error: 'Label not found' });
+    if (!id || !(await saveLabel(l, id))) return res.status(404).json({ error: 'Label not found' });
     res.json({ ok: true });
   } catch (err) {
     if (isUnique(err)) return res.status(409).json({ error: 'That label already exists' });
@@ -597,8 +688,11 @@ router.put('/labels/:id', requireAuth, requireAdmin, async (req, res) => {
 
 router.delete('/labels/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
-    await db.run('DELETE FROM conversation_labels WHERE label_id = ?', [Number(req.params.id)]);
-    await db.run('DELETE FROM inbox_labels WHERE id = ?', [Number(req.params.id)]);
+    const id = safeId(req.params.id);
+    if (id) {
+      await db.run('DELETE FROM conversation_labels WHERE label_id = ?', [id]);
+      await db.run('DELETE FROM inbox_labels WHERE id = ?', [id]);
+    }
     res.json({ ok: true });
   } catch (err) {
     fail(res, err);
@@ -609,23 +703,17 @@ router.delete('/labels/:id', requireAuth, requireAdmin, async (req, res) => {
 // Notifications
 // ---------------------------------------------------------------------------
 
+// Alerts about chats this person can no longer open (handed to someone else) are left out of the
+// list and the unread count (see inbox.notificationScope); alerts not about a chat always show.
 router.get('/notifications', requireAuth, async (req, res) => {
   try {
-    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
-    const where = ['n.user_id = ?'];
-    if (req.query.unread === '1') where.push('n.read_at IS NULL');
-    const rows = await db.query(
-      `SELECT n.*, c.channel FROM notifications n LEFT JOIN conversations c ON c.id = n.conversation_id
-       WHERE ${where.join(' AND ')} ORDER BY n.id DESC LIMIT ${limit}`,
-      [req.user.id]
-    );
-    const unread = await db.get('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id]);
+    const rows = await inbox.notificationsFor(req.user, { limit: req.query.limit, unreadOnly: req.query.unread === '1' });
     res.json({
       notifications: rows.map((r) => ({
         id: Number(r.id), type: r.type, body: r.body, conversationId: r.conversation_id ? Number(r.conversation_id) : null,
         channel: r.channel || null, link: r.link || '', read: Boolean(r.read_at), createdAt: inbox.toIso(r.created_at),
       })),
-      unread: Number(unread?.n || 0),
+      unread: await inbox.unreadNotificationCount(req.user),
     });
   } catch (err) {
     fail(res, err);
@@ -657,7 +745,12 @@ function visibleTo(user, event) {
   return Number(event.assigneeId) === Number(user.id) || Number(event.previousAssigneeId) === Number(user.id);
 }
 
+// The sign-in check before this waits on the database, so a page that is reloaded quickly can be
+// gone before the stream starts: its 'close' has already fired, and a ping and listener set up now
+// would never be removed. Such a request gets nothing; any other one is cleaned up once, whichever
+// of the request or the response reports the close.
 router.get('/stream', requireAuth, (req, res) => {
+  if (req.destroyed || res.destroyed || (req.socket && req.socket.destroyed)) return;
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -671,10 +764,15 @@ router.get('/stream', requireAuth, (req, res) => {
   };
   inbox.bus.on('event', onEvent);
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => {
+  let open = true;
+  const stop = () => {
+    if (!open) return;
+    open = false;
     clearInterval(ping);
     inbox.bus.off('event', onEvent);
-  });
+  };
+  req.on('close', stop);
+  res.on('close', stop);
 });
 
 module.exports = router;

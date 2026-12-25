@@ -132,11 +132,12 @@ async function checkProducts(rows) {
       if (name.length > 160) errors.push('Name is longer than 160 characters');
       const price = Number(String(data.price).replace(/[,₹\s]/g, ''));
       if (data.price === '' || !Number.isFinite(price) || price < 0) errors.push('Price must be a number, 0 or more');
+      else if (!sales.hasPaiseOnly(price)) errors.push('Price can have at most 2 decimal places');
       const sku = String(data.sku || '').toUpperCase();
       if (sku.length > 60) errors.push('SKU is longer than 60 characters');
       if (sku && seen.has(sku)) errors.push('This SKU appears twice in the file');
       if (sku) seen.add(sku);
-      const hsn = String(data.hsn_code || '').replace(/\s/g, '');
+      const hsn = String(data.hsn_code || '').replace(/[\s.]/g, ''); // "8481 80" and "8481.80" are 848180
       if (hsn && !/^\d{4,8}$/.test(hsn)) errors.push('HSN code must be 4 to 8 digits');
       let tax = null;
       if (data.gst_rate) {
@@ -224,15 +225,18 @@ const CUSTOMER_COLUMNS = [
 ];
 
 async function checkCustomers(rows) {
-  const byGstin = new Map((await db.query("SELECT id, gstin FROM customers WHERE gstin <> ''")).map((c) => [c.gstin, c.id]));
+  const byGstin = new Map((await db.query("SELECT * FROM customers WHERE gstin <> ''")).map((c) => [String(c.gstin).toUpperCase(), c]));
   const currencies = new Set((await docs.getCurrencies()).map((c) => c.code));
   const seen = new Set();
   return {
     rows: rows.map(({ line, data }) => {
       const errors = [];
       let value = null;
+      // A row for a customer already saved (same GSTIN) is checked as an edit of it: its GSTIN is
+      // not checked again.
+      const saved = byGstin.get(String(data.gstin || '').trim().toUpperCase()) || null;
       try {
-        value = sales.parseCustomerRecord(data);
+        value = sales.parseCustomerRecord(data, { existing: saved });
       } catch (err) {
         errors.push(err.message);
       }
@@ -241,7 +245,7 @@ async function checkCustomers(rows) {
         if (seen.has(value.gstin)) errors.push('This GSTIN appears twice in the file');
         seen.add(value.gstin);
       }
-      const existingId = value && value.gstin ? byGstin.get(value.gstin) : null;
+      const existingId = value && value.gstin && byGstin.get(value.gstin) ? Number(byGstin.get(value.gstin).id) : null;
       return {
         line,
         action: errors.length ? 'error' : (existingId ? 'update' : 'add'),
@@ -277,7 +281,7 @@ const ENTITIES = {
   ] },
   customers: { columns: CUSTOMER_COLUMNS, check: checkCustomers, save: saveCustomers, sample: [
     ['Company', 'Contact name', 'GSTIN', 'Phone', 'Email', 'Billing address', 'State', 'Delivery address', 'Delivery state', 'Country', 'Currency', 'Notes'],
-    ['Sabarmati Textile Mills', 'Hardik Shah', '24AAACS1234K1Z9', '+91 98250 11223', 'purchase@sabarmatitex.example', '14 GIDC Estate, Naroda, Ahmedabad 382330', 'Gujarat', '', '', 'India', 'INR', ''],
+    ['Sabarmati Textile Mills', 'Hardik Shah', '24AAACS1234K1ZN', '+91 98250 11223', 'purchase@sabarmatitex.example', '14 GIDC Estate, Naroda, Ahmedabad 382330', 'Gujarat', '', '', 'India', 'INR', ''],
     ['Gulf Agro Trading LLC', 'Omar Haddad', '', '+971 50 123 4567', 'omar@gulfagro.example', 'Office 1204, Business Bay, Dubai', '', '', '', 'United Arab Emirates', 'AED', 'Export customer'],
   ] },
 };

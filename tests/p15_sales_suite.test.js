@@ -159,7 +159,13 @@ test('P15-4: quotation outcomes: reject needs a reason, reopen, accept; an old v
   assert.equal(r.body.document.stage, 'accepted');
   assert.equal((await call('POST', `/api/documents/${q1.id}/stage`, rahul, { action: 'accept' })).status, 400);
 
-  const old = await make(rahul, { type: 'quotation', validUntil: '2020-01-01' });
+  // A past "valid until" date is refused on a new quotation; one whose date has passed since it
+  // was made (moved back here in the test database) shows as expired.
+  const past = await call('POST', '/api/documents', rahul, { enquiryId, customer: customer(), items: [item()], type: 'quotation', validUntil: '2020-01-01' });
+  assert.equal(past.status, 400);
+  assert.equal(past.body.error, 'Valid until date is in the past. Choose today or a later date.');
+  const old = await make(rahul, { type: 'quotation' });
+  await db.run('UPDATE sales_documents SET valid_until = ? WHERE id = ?', ['2020-01-01', old.id]);
   const detail = (await call('GET', `/api/documents/${old.id}`, rahul)).body;
   assert.equal(detail.document.stage, 'expired');
   assert.ok(detail.actions.includes('accept') && detail.actions.includes('revise'));

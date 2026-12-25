@@ -54,4 +54,4 @@ function columnTypes(ctx) {
     };
 }
 
-module.exports = { tableExists, columnExists, indexExists, addColumnIfMissing, columnTypes };
+module.exports = { isPostgres, tableExists, columnExists, indexExists, addColumnIfMissing, columnTypes };

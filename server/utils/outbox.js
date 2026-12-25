@@ -144,10 +144,12 @@ async function sendWhatsAppDocument(user, conv, { buffer, fileName, mime = 'appl
   }
 }
 
-// An email sent by LISCO itself (welcome email), not typed in the inbox.
+// An email sent by LISCO itself (welcome email), not typed in the inbox. It is kept as an automatic
+// message (no sender), like the WhatsApp welcome, so no one's list says "You:" for it; `userId`
+// (the visitor's salesperson) only gives the From name.
 async function sendSystemEmail(conv, { subject, text, attachments = [], userId = null }) {
   const stored = storeFiles(attachments);
-  const id = await inbox.addMessage({ conversationId: conv.id, direction: 'out', kind: 'email', body: text, subject, status: 'pending', senderUserId: userId, attachments: stored });
+  const id = await inbox.addMessage({ conversationId: conv.id, direction: 'out', kind: 'email', body: text, subject, status: 'pending', senderUserId: null, attachments: stored });
   try {
     const mid = await email.send({ to: conv.contact_email, subject, text, attachments: stored, senderName: await senderName(userId) });
     await inbox.markMessage(id, { external_id: mid, status: 'sent', error: '' });

@@ -6,7 +6,8 @@
   const D = () => window.LiscoDocs;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const mount = (name) => document.querySelector(`[data-mount="${name}"]`);
-  const today = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  // Today in India (LiscoTime once it is loaded on the page).
+  const today = () => (window.LiscoTime ? window.LiscoTime.today() : new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10));
   const PAY_MODES = { bank: 'Bank transfer', upi: 'UPI', cheque: 'Cheque', cash: 'Cash', card: 'Card', other: 'Other' };
 
   async function api(path, opts = {}) {
@@ -17,7 +18,11 @@
       body: opts.body ? (isForm ? opts.body : JSON.stringify(opts.body)) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      if (data.field) err.field = data.field; // the field the message is about
+      throw err;
+    }
     return data;
   }
 
@@ -46,25 +51,114 @@
     }
   }
 
-  const money = (n, code = 'INR') => {
-    if (code === 'INR') return D().inr(n);
-    return `${code} ${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // A negative amount reads "−₹500" / "−USD 5.00", as on the documents.
+  const money = (n, code = 'INR') => D().money(n, code || 'INR');
+  const inrShort = (n) => `${Math.round(Number(n || 0)) < 0 ? '\u2212' : ''}\u20b9${Math.abs(Number(n || 0)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+  const TRUNCATED = 'Showing the first 500. Search or filter to see the rest.';
+
+  // A list's tab, search and filters are kept in the address (?tab=due&q=apex), so a refresh or
+  // Back shows the same list. Panel keys (?doc=, ?customer=) and anything else are left alone.
+  //   spec: { path, tab (default tab, if the list has tabs), tabs (the tabs there are), otherTab (shown
+  //   for a tab the list doesn't have), filters: { filterKey: param } }
+  const onPage = (path) => window.location.pathname.replace(/\/+$/, '') === path;
+  function listFromUrl(list, root, spec) {
+    if (!onPage(spec.path)) return false;
+    const p = new URLSearchParams(window.location.search);
+    const names = ['q', ...(spec.tab ? ['tab'] : []), ...Object.values(spec.filters)];
+    if (!names.some((n) => p.has(n))) return false; // a plain address keeps the list as it was
+    const st = list.state;
+    let changed = false;
+    let tab = spec.tab ? (p.get('tab') || spec.tab) : st.tab;
+    if (spec.tabs && !spec.tabs.includes(tab)) tab = spec.otherTab || spec.tab;
+    if (tab !== st.tab) { st.tab = tab; st.sort = null; changed = true; }
+    const search = (p.get('q') || '').trim();
+    if (search !== st.search) { st.search = search; changed = true; }
+    const input = root.querySelector('.fl-search input');
+    if (input && input.value.trim() !== st.search) input.value = st.search;
+    for (const [key, param] of Object.entries(spec.filters)) {
+      const v = typeof st.filters[key] === 'boolean' ? p.get(param) === '1' : (p.get(param) || '');
+      if (v !== st.filters[key]) { st.filters[key] = v; changed = true; }
+    }
+    if (changed) st.page = 1;
+    return changed;
+  }
+  function listToUrl(st, spec) {
+    if (!onPage(spec.path)) return;
+    const p = new URLSearchParams(window.location.search);
+    if (spec.tab) { if (st.tab && st.tab !== spec.tab) p.set('tab', st.tab); else p.delete('tab'); }
+    if (st.search) p.set('q', st.search); else p.delete('q');
+    const active = st.active();
+    for (const [key, param] of Object.entries(spec.filters)) {
+      const v = active[key];
+      if (v === true) p.set(param, '1');
+      else if (v) p.set(param, String(v));
+      else p.delete(param);
+    }
+    const q = p.toString();
+    const url = `${window.location.pathname}${q ? `?${q}` : ''}${window.location.hash}`;
+    if (url !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, '', url);
+  }
+  // Shows the list as the address says, then loads it.
+  async function reloadFromUrl(list, root, spec) {
+    const fromUrl = listFromUrl(list, root, spec);
+    await list.reload();
+    if (fromUrl) list.redraw(); // tab, chips and headings for what the address asked for
+  }
+
+  // Under a GSTIN field: a soft warning when it looks mistyped, and the State filled in from it.
+  // `stateInput` is filled only while it is empty or still holds what was filled in before.
+  function gstinHelper(s, gstinSel, stateSel) {
+    const gst = s.$(gstinSel);
+    const stateIn = s.$(stateSel);
+    if (!gst || !stateIn) return;
+    const note = document.createElement('small');
+    note.className = 'docs-field-note hidden';
+    note.dataset.el = 'gstinNote';
+    note.setAttribute('aria-live', 'polite');
+    gst.insertAdjacentElement('afterend', note);
+    let filled = '';
+    const check = (done, fill) => {
+      if (fill) {
+        const from = D().gstinNote(gst.value, '', { done }).state;
+        const typed = stateIn.value.trim();
+        if (from && (!typed || typed === filled)) { filled = from; stateIn.value = from; }
+      }
+      D().showFieldNote(note, D().gstinNote(gst.value, stateIn.value, { done }).note);
+    };
+    gst.addEventListener('input', () => check(false, true));
+    gst.addEventListener('change', () => check(true, true));
+    stateIn.addEventListener('input', () => check(false, false));
+    if (gst.value) check(true, false);
+  }
+
+  // Whether the cursor is in a box (or list) inside `el`.
+  const typingIn = (el) => {
+    const a = document.activeElement;
+    return Boolean(a && a !== el && el.contains(a) && a.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
   };
-  const inrShort = (n) => `\u20b9${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
   // A centred pop-up (form) or a right-hand panel (details), both on the documents overlay.
   // `panel` ({ key, id }) gives a details panel its own address and Back step (see LiscoPanels).
   function sheet(html, { size = '', side = false, guard = true, panel = null } = {}) {
+    const opener = document.activeElement;
     const el = document.createElement('div');
     el.className = `docs-overlay${side ? ' docs-overlay-side' : ''}`;
-    el.innerHTML = `<div class="docs-sheet ${size ? `docs-sheet-${size}` : ''}" role="dialog" aria-modal="true" ${guard ? '' : 'data-no-guard'}>${html}</div>`;
+    el.innerHTML = `<div class="docs-sheet ${size ? `docs-sheet-${size}` : ''}" role="dialog" aria-modal="true" tabindex="-1" ${guard ? '' : 'data-no-guard'}>${html}</div>`;
     document.body.appendChild(el);
     document.body.classList.add('docs-open');
     // The unsaved-changes guard (unsaved.js) asks first when a [data-act="close"] click, a backdrop
-    // click or Esc would throw away typing in this pop-up.
+    // click or Esc would throw away typing in this pop-up. Esc works wherever the focus is.
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ([...document.querySelectorAll('.docs-overlay')].pop() !== el) return;
+      e.stopPropagation();
+      close();
+    };
     const remove = () => {
+      document.removeEventListener('keydown', onKey);
       el.remove();
       if (!document.querySelector('.docs-overlay')) document.body.classList.remove('docs-open');
+      if (opener && opener.isConnected && typeof opener.focus === 'function' && !document.querySelector('.docs-overlay')) opener.focus({ preventScroll: true });
     };
     const close = () => {
       remove();
@@ -72,13 +166,18 @@
       return true;
     };
     if (panel && window.LiscoPanels) window.LiscoPanels.opened(panel.key, panel.id, remove, el);
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    document.addEventListener('keydown', onKey);
     el.addEventListener('mousedown', (e) => { if (e.target === el) el.dataset.downOnBackdrop = '1'; else delete el.dataset.downOnBackdrop; });
     el.addEventListener('click', (e) => {
       if (e.target === el && el.dataset.downOnBackdrop) close();
       if (e.target.closest('[data-act="close"]')) close();
     });
-    setTimeout(() => (el.querySelector('[autofocus]') || el.querySelector('input, select, textarea, button'))?.focus(), 30);
+    // The first box gets the cursor, unless the person is already in a box of this pop-up: typing
+    // that has started must not jump to another box.
+    setTimeout(() => {
+      if (typingIn(el)) return;
+      (el.querySelector('[autofocus]') || el.querySelector('input, select, textarea, button'))?.focus();
+    }, 30);
     return { el, close, $: (sel) => el.querySelector(sel) };
   }
 
@@ -92,16 +191,38 @@
     box.classList.toggle('hidden', !msg);
   }
 
+  // A message about one field (the server names it) goes under that field, which gets the focus.
+  // Returns false when the pop-up has no such field.
+  function fieldError(s, field, msg) {
+    s.el.querySelectorAll('[data-el="fieldError"]').forEach((n) => n.remove());
+    s.el.querySelectorAll('[data-k][aria-invalid]').forEach((f) => { f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby'); });
+    const input = field && msg ? s.el.querySelector(`[data-k="${CSS.escape(field)}"]`) : null;
+    if (!input) return false;
+    const note = document.createElement('small');
+    note.className = 'docs-field-note sa-field-error';
+    note.dataset.el = 'fieldError';
+    note.id = `saFieldError-${field}`;
+    note.setAttribute('role', 'alert');
+    note.textContent = msg;
+    (input.closest('label') || input.parentElement).appendChild(note);
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', note.id);
+    input.focus();
+    input.addEventListener('input', () => fieldError(s, null, ''), { once: true });
+    return true;
+  }
+
   // Runs a save from a pop-up: disables its button, shows the error inside the pop-up.
   async function saving(s, btn, fn) {
     formError(s, '');
+    fieldError(s, null, '');
     btn.disabled = true;
     const label = btn.textContent;
     btn.textContent = 'Saving\u2026';
     try {
       await fn();
     } catch (err) {
-      formError(s, err.message);
+      if (!fieldError(s, err.field, err.message)) formError(s, err.message);
       btn.disabled = false;
       btn.textContent = label;
     }
@@ -127,7 +248,8 @@
   // ===========================================================================
   // CUSTOMERS
   // ===========================================================================
-  const cust = { list: null, owners: null };
+  const cust = { list: null, owners: null, ownersReady: null };
+  const CUST_URL = { path: '/admin/customers', filters: { due: 'due', owner: 'owner' } };
 
   async function customers() {
     if (!cust.list) {
@@ -155,17 +277,25 @@
           { label: 'Quoted', cls: 'num tabular', html: (c) => `${inrShort(c.stats.quoted)}<div class="cell-sub">${c.stats.quotations} quote${c.stats.quotations === 1 ? '' : 's'}</div>`, text: (c) => c.stats.quoted, sort: (c) => Number(c.stats.quoted) },
           { label: 'Invoiced', cls: 'num tabular', html: (c) => inrShort(c.stats.invoiced), text: (c) => c.stats.invoiced, sort: (c) => Number(c.stats.invoiced) },
           { label: 'Received', cls: 'num tabular', html: (c) => inrShort(c.stats.received), text: (c) => c.stats.received, sort: (c) => Number(c.stats.received) },
-          { label: 'Due', cls: 'num tabular', html: (c) => (c.stats.due > 0 ? `<b class="sa-due">${inrShort(c.stats.due)}</b>` : '<span class="cell-sub">&mdash;</span>'), text: (c) => c.stats.due, sort: (c) => Number(c.stats.due) },
+          { label: 'Due', cls: 'num tabular', html: (c) => {
+            const due = c.stats.due > 0 ? `<b class="sa-due">${inrShort(c.stats.due)}</b>` : '';
+            const refund = c.stats.refundDue > 0 ? `<div class="cell-sub sa-refund">refund due ${inrShort(c.stats.refundDue)}</div>` : '';
+            return due || refund ? due + refund : '<span class="cell-sub">&mdash;</span>';
+          }, text: (c) => c.stats.due, sort: (c) => Number(c.stats.due) },
         ],
         rowAttrs: (c) => `class="row-click" data-id="${c.id}" tabindex="0"`,
         load: async (st) => {
+          listToUrl(st, CUST_URL);
           const f = st.active();
           const params = new URLSearchParams();
           if (st.search) params.set('search', st.search);
           if (f.due) params.set('due', '1');
           if (f.owner) params.set('ownerId', f.owner);
-          return (await api(`/api/customers?${params}`)).customers;
+          const data = await api(`/api/customers?${params}`);
+          cust.truncated = Boolean(data.truncated);
+          return data.customers;
         },
+        summary: () => (cust.truncated ? `&middot; ${TRUNCATED}` : ''),
         empty: (st) => (st.search || st.filters.due || st.filters.owner ? 'No customers match.'
           : 'No customers yet. A customer is made automatically with the first quotation for a visitor, or add or import them.'),
       });
@@ -173,9 +303,11 @@
       const open = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && !e.target.closest('button, a')) openCustomer(Number(tr.dataset.id)); };
       tbody.addEventListener('click', open);
       tbody.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-id]')) { e.preventDefault(); open(e); } });
-      api('/api/salespeople').then((d) => { cust.owners = d.salespeople || []; }).catch(() => { cust.owners = []; });
+      // The salesperson filter's names; a filter chip from the address shows the name once they arrive.
+      cust.ownersReady = api('/api/salespeople').then((d) => { cust.owners = d.salespeople || []; }).catch(() => { cust.owners = []; })
+        .then(() => { if (cust.list.state.filters.owner) cust.list.redraw(); });
     }
-    return cust.list.reload();
+    return reloadFromUrl(cust.list, mount('customers'), CUST_URL);
   }
 
   function customerForm(c = {}) {
@@ -184,11 +316,11 @@
       <div class="docs-grid">
         <label class="docs-span2">Company<input data-k="company_name" maxlength="200" value="${v('companyName')}" autofocus></label>
         <label>Contact name<input data-k="contact_name" maxlength="160" value="${v('contactName')}"></label>
-        <label><span class="docs-lbl">GSTIN <span class="docs-hint">optional</span></span><input data-k="gstin" maxlength="15" class="upper" value="${v('gstin')}"></label>
+        <label><span class="docs-lbl">GSTIN <span class="docs-hint">optional</span></span><input data-k="gstin" maxlength="15" class="upper" value="${v('gstin')}" placeholder="e.g. ${D().GSTIN_EXAMPLE}" autocomplete="off"></label>
         <label>Phone<input data-k="phone" maxlength="40" value="${v('phone')}"></label>
         <label>Email<input data-k="email" type="email" maxlength="160" value="${v('email')}"></label>
         <label class="docs-span2">Billing address<textarea data-k="billing_address" rows="2" maxlength="400">${v('billingAddress')}</textarea></label>
-        <label>Billing state<input data-k="billing_state" list="saStates" maxlength="60" value="${v('billingState')}"></label>
+        <label><span class="docs-lbl">Billing state <span class="docs-hint">filled from the GSTIN</span></span><input data-k="billing_state" list="saStates" maxlength="60" value="${v('billingState')}"></label>
         <label>Country<input data-k="country" maxlength="80" value="${esc(c.country || 'India')}"></label>
         <label class="docs-span2"><span class="docs-lbl">Delivery address <span class="docs-hint">only if different</span></span><textarea data-k="shipping_address" rows="2" maxlength="400">${v('shippingAddress')}</textarea></label>
         <label>Delivery state<input data-k="shipping_state" list="saStates" maxlength="60" value="${v('shippingState')}"></label>
@@ -220,6 +352,7 @@
       <div class="docs-foot"><button type="button" class="docs-btn docs-btn-ghost" data-act="close">Cancel</button>
       <button type="button" class="docs-btn docs-btn-primary" data-act="save">${c ? 'Save changes' : 'Add customer'}</button></div>`, { size: 'md' });
     fillFormLists(s, c || {});
+    gstinHelper(s, '[data-k="gstin"]', '[data-k="billing_state"]');
     s.$('[data-act="save"]').addEventListener('click', (e) => saving(s, e.target, async () => {
       const body = readForm(s);
       const data = c ? await api(`/api/customers/${c.id}`, { method: 'PUT', body }) : await api('/api/customers', { method: 'POST', body });
@@ -229,16 +362,30 @@
     }));
   }
 
+  // What the customer owes, and what is owed back to them (paid or credited beyond a total).
+  function dueStat(st) {
+    const refund = Number(st.refundDue || 0);
+    if (st.due > 0) return `<div class="sa-stat-due"><span>Due</span><b>${inrShort(st.due)}</b>${refund > 0 ? `<small>Refund due ${inrShort(refund)}</small>` : ''}</div>`;
+    if (refund > 0) return `<div class="sa-stat-refund"><span>Refund due</span><b>${inrShort(refund)}</b></div>`;
+    return `<div><span>Due</span><b>${inrShort(st.due)}</b></div>`;
+  }
+
+  // A newer openCustomer(), or Back/Forward to another address while this one was loading, wins.
+  let custSeq = 0;
   async function openCustomer(id) {
+    const my = ++custSeq;
     if (window.LiscoPanels) window.LiscoPanels.opening('customer', id);
     let data;
     try {
       data = await api(`/api/customers/${id}`);
     } catch (err) {
+      if (my !== custSeq) return;
       if (window.LiscoPanels) window.LiscoPanels.closed('customer');
       cfg.toast(err.message, true);
       return;
     }
+    if (my !== custSeq) return;
+    if (window.LiscoPanels && new URLSearchParams(window.location.search).get('customer') !== String(id)) return;
     const c = data.customer;
     const st = c.stats;
     const s = sheet(`
@@ -248,7 +395,7 @@
           <div><span>Quoted</span><b>${inrShort(st.quoted)}</b></div>
           <div><span>Invoiced</span><b>${inrShort(st.invoiced)}</b></div>
           <div><span>Received</span><b>${inrShort(st.received)}</b></div>
-          <div class="${st.due > 0 ? 'sa-stat-due' : ''}"><span>Due</span><b>${inrShort(st.due)}</b></div>
+          ${dueStat(st)}
         </div>
         <div class="sa-tabs" role="tablist">
           <button type="button" class="active" data-tab="docs">Documents (${data.documents.length})</button>
@@ -322,15 +469,51 @@
   // ===========================================================================
   // PAYMENTS
   // ===========================================================================
-  const pay = { list: null, totalInr: 0, dueInr: 0, dueCount: 0, foreign: 0 };
+  const pay = { list: null, totalInr: 0, dueInr: 0, dueCount: 0, foreign: 0, truncated: false, rates: null, exhibitions: null };
+  // An address with a tab the page doesn't have (an old or mistyped link) shows the Due tab.
+  // ?exhibition=<id> keeps one exhibition's payments or dues (both tabs), as on the document lists.
+  const PAY_URL = { path: '/admin/payments', tab: 'received', tabs: ['received', 'due'], otherTab: 'due', filters: { mode: 'mode', from: 'from', to: 'to', exhibition: 'exhibition' } };
+  // The Exhibition filter's choices: the exhibitions, then the archived ones marked "(archived)",
+  // as the document lists have them. Asked again each time the page is shown (one may have been
+  // added); a chosen one that no longer exists is let go.
+  async function loadPayExhibitions() {
+    try {
+      const all = (await api('/api/exhibitions?includeArchived=1')).exhibitions || [];
+      pay.exhibitions = [...all.filter((x) => !x.archived), ...all.filter((x) => x.archived)];
+    } catch { return; } // offline: the filter keeps its last choices
+    const st = pay.list.state;
+    if (st.filters.exhibition && !pay.exhibitions.some((x) => String(x.id) === String(st.filters.exhibition))) {
+      st.filters.exhibition = '';
+      st.page = 1;
+      pay.list.redrawBar();
+      pay.list.reload();
+      return;
+    }
+    pay.list.redrawBar();
+  }
+  const payExhibitionName = (id) => {
+    const x = (pay.exhibitions || []).find((e) => String(e.id) === String(id));
+    return x ? `${x.name}${x.archived ? ' (archived)' : ''}` : '';
+  };
+  // A due amount in rupees, so sorting never compares dollars with rupees: the document's own rate
+  // when the server gives it, else today's rate from Settings > Currencies.
+  const dueInr = (d, n) => {
+    if (!d.currency || d.currency === 'INR') return Number(n || 0);
+    return Number(n || 0) * (Number(d.exchangeRate) || (pay.rates && pay.rates[d.currency]) || 1);
+  };
+  // From 1439 px down (sales.css), Against folds into a line under the customer and Mode under the
+  // date (Received), and Paid under the total (Due), so Amount and Due stay in view beside the
+  // pinned buttons instead of sliding under them. The columns are still there for sorting and export.
+  const againstLink = (p) => `<button type="button" class="link-btn nowrap" data-pact="doc" data-id="${p.documentId}">${esc(p.documentNumber)}</button>`;
+  const modeText = (p) => `${p.modeLabel}${p.reference ? ` \u00b7 ${p.reference}` : ''}`;
   const RECEIVED_COLS = [
     { label: 'Receipt', cls: 'nowrap', html: (p) => `<b>${esc(p.receiptNumber)}</b><div class="cell-sub">by ${esc(p.recordedBy)}</div>`, text: (p) => p.receiptNumber, sort: (p) => p.receiptNumber },
-    { label: 'Against', html: (p) => `<button type="button" class="link-btn nowrap" data-pact="doc" data-id="${p.documentId}">${esc(p.documentNumber)}</button><div class="cell-sub">${esc(p.documentTypeLabel)}</div>`,
+    { label: 'Against', cls: 'sa-col-fold', html: (p) => `${againstLink(p)}<div class="cell-sub">${esc(p.documentTypeLabel)}</div>`,
       text: (p) => p.documentNumber, sort: (p) => p.documentNumber },
-    { label: 'Customer', cls: 'fl-wide', html: (p) => esc(p.customer), text: (p) => p.customer || '', sort: (p) => p.customer || '' },
-    { label: 'Mode', html: (p) => `${esc(p.modeLabel)}${p.reference ? `<div class="cell-sub">${esc(p.reference)}</div>` : ''}`, text: (p) => p.modeLabel, sort: (p) => p.modeLabel },
+    { label: 'Customer', cls: 'fl-wide', html: (p) => `${esc(p.customer)}<div class="cell-sub sa-fold">${againstLink(p)} &middot; ${esc(p.documentTypeLabel)}</div>`, text: (p) => p.customer || '', sort: (p) => p.customer || '' },
+    { label: 'Mode', cls: 'sa-col-fold', html: (p) => `${esc(p.modeLabel)}${p.reference ? `<div class="cell-sub">${esc(p.reference)}</div>` : ''}`, text: (p) => p.modeLabel, sort: (p) => p.modeLabel },
     { label: 'Reference', exportOnly: true, text: (p) => p.reference || '' },
-    { label: 'Paid on', cls: 'nowrap', html: (p) => esc(D().fmtDate(p.paidOn)), text: (p) => p.paidOn, sort: (p) => p.paidOn },
+    { label: 'Paid on', cls: 'nowrap', html: (p) => `${esc(D().fmtDate(p.paidOn))}<div class="cell-sub sa-fold" title="${esc(modeText(p))}">${esc(modeText(p))}</div>`, text: (p) => p.paidOn, sort: (p) => p.paidOn },
     { label: 'Amount', cls: 'num tabular nowrap', html: (p) => `<b>${money(p.amount, p.currency)}</b>${p.currency !== 'INR' ? `<div class="cell-sub">${inrShort(p.amountInr)}</div>` : ''}`,
       text: (p) => p.amount, sort: (p) => Number(p.amountInr ?? p.amount) },
     { label: 'Currency', exportOnly: true, text: (p) => p.currency },
@@ -342,9 +525,12 @@
     { label: 'Document', html: (d) => `<button type="button" class="link-btn nowrap" data-pact="doc" data-id="${d.id}">${esc(d.number)}</button><div class="cell-sub">${esc(d.typeLabel)}</div>`, text: (d) => d.number, sort: (d) => d.number },
     { label: 'Type', exportOnly: true, text: (d) => d.typeLabel },
     { label: 'Customer', cls: 'fl-wide', html: (d) => esc(d.customer), text: (d) => d.customer || '', sort: (d) => d.customer || '' },
-    { label: 'Total', cls: 'num tabular', html: (d) => money(d.total, d.currency), text: (d) => d.total, sort: (d) => Number(d.total) },
-    { label: 'Paid', cls: 'num tabular', html: (d) => money(d.paid, d.currency), text: (d) => d.paid, sort: (d) => Number(d.paid) },
-    { label: 'Due', cls: 'num tabular', html: (d) => `<b class="sa-due">${money(d.balance, d.currency)}</b>`, text: (d) => d.balance, sort: (d) => Number(d.balance) },
+    { label: 'Total', cls: 'num tabular nowrap', html: (d) => `${money(d.total, d.currency)}${d.currency && d.currency !== 'INR' ? `<div class="cell-sub">${inrShort(d.totalInr ?? dueInr(d, d.total))}</div>` : ''}`
+        + `<div class="cell-sub sa-fold">paid ${money(d.paid, d.currency)}</div>${Number(d.credited) > 0 ? `<div class="cell-sub sa-fold">credited ${money(d.credited, d.currency)}</div>` : ''}`,
+      text: (d) => d.total, sort: (d) => Number(d.totalInr ?? dueInr(d, d.total)) },
+    { label: 'Paid', cls: 'num tabular nowrap sa-col-fold', html: (d) => `${money(d.paid, d.currency)}${Number(d.credited) > 0 ? `<div class="cell-sub">credited ${money(d.credited, d.currency)}</div>` : ''}`,
+      text: (d) => d.paid, sort: (d) => dueInr(d, d.paid) },
+    { label: 'Due', cls: 'num tabular nowrap', html: (d) => `<b class="sa-due">${money(d.balance, d.currency)}</b>`, text: (d) => d.balance, sort: (d) => dueInr(d, d.balance) },
     { label: 'Currency', exportOnly: true, text: (d) => d.currency },
     { label: '', cls: 'num', html: (d) => `<button type="button" class="btn btn-sm btn-secondary" data-pact="pay" data-id="${d.id}">Record payment</button>` },
   ];
@@ -360,14 +546,36 @@
           { key: 'mode', label: 'Mode', type: 'select', visible: received, options: [['', 'Any mode'], ...Object.entries(PAY_MODES)] },
           { key: 'from', label: 'Paid on or after', type: 'date', visible: received },
           { key: 'to', label: 'Paid on or before', type: 'date', visible: received },
+          // Both tabs: the payments for, or the money due on, that exhibition's enquiries.
+          { key: 'exhibition', label: 'Exhibition', type: 'select',
+            options: () => {
+              const list = pay.exhibitions || [];
+              const chosen = pay.list && pay.list.state.filters.exhibition;
+              // Until the choices have come, the one in the address is still shown as chosen.
+              const waiting = chosen && !list.some((x) => String(x.id) === String(chosen)) ? [[chosen, 'Loading…']] : [];
+              return [['', 'All exhibitions'], ...list.map((x) => [String(x.id), `${x.name}${x.archived ? ' (archived)' : ''}`]), ...waiting];
+            },
+            chip: (v) => `Exhibition: ${payExhibitionName(v) || '…'}` },
         ],
         exportName: (st) => (received(st) ? 'payments' : 'money-due'),
         actions: [{ label: '+ Record payment', primary: true, onClick: () => recordPayment(null, reload) }],
         columns: (st) => (received(st) ? RECEIVED_COLS : DUE_COLS),
         load: async (st) => {
+          listToUrl(st, PAY_URL);
           if (!received(st)) {
-            const list = (await api(`/api/payments/due${st.search ? `?search=${encodeURIComponent(st.search)}` : ''}`)).documents;
-            pay.dueInr = list.reduce((sum, d) => sum + (d.currency === 'INR' ? d.balance : 0), 0);
+            if (!pay.rates) {
+              pay.rates = await api('/api/sales-setup/currencies')
+                .then((d) => Object.fromEntries((d.currencies || []).map((c) => [c.code, Number(c.rate)])))
+                .catch(() => ({}));
+            }
+            const dueParams = new URLSearchParams();
+            if (st.search) dueParams.set('search', st.search);
+            if (st.active().exhibition) dueParams.set('exhibitionId', st.active().exhibition);
+            const data = await api(`/api/payments/due${dueParams.toString() ? `?${dueParams}` : ''}`);
+            const list = data.documents;
+            pay.truncated = Boolean(data.truncated);
+            // One rupee figure: a document in another currency counts at its own rate (balanceInr).
+            pay.dueInr = list.reduce((sum, d) => sum + (d.currency === 'INR' ? Number(d.balance || 0) : Number(d.balanceInr ?? dueInr(d, d.balance))), 0);
             pay.foreign = list.filter((d) => d.currency !== 'INR').length;
             return list;
           }
@@ -375,16 +583,23 @@
           const params = new URLSearchParams();
           if (st.search) params.set('search', st.search);
           for (const k of ['mode', 'from', 'to']) if (f[k]) params.set(k, f[k]);
+          if (f.exhibition) params.set('exhibitionId', f.exhibition);
           const data = await api(`/api/payments?${params}`);
           pay.totalInr = data.totalInr;
+          pay.truncated = Boolean(data.truncated);
           return data.payments;
         },
-        summary: (st) => (received(st)
-          ? (st.rows.length ? `&middot; <b>${inrShort(pay.totalInr)}</b> received` : '')
-          : (st.rows.length ? `&middot; <b class="sa-due">${inrShort(pay.dueInr)}</b> still due${pay.foreign ? ` (${pay.foreign} in other currencies not added)` : ''}` : '')),
+        summary: (st) => {
+          const more = pay.truncated ? ` &middot; ${TRUNCATED}` : '';
+          if (!st.rows.length) return '';
+          if (received(st)) return `&middot; <b>${inrShort(pay.totalInr)}</b> received${more}`;
+          const foreign = pay.foreign === 1 ? ' (incl. 1 in another currency, at its rate)'
+            : pay.foreign ? ` (incl. ${pay.foreign} in other currencies, at their rates)` : '';
+          return `&middot; <b class="sa-due">${inrShort(pay.dueInr)}</b> still due${foreign}${more}`;
+        },
         empty: (st) => (received(st)
           ? (st.search || Object.values(st.active()).some(Boolean) ? 'No payments match.' : 'No payments recorded yet. Use <b>+ Record payment</b> when money arrives against a proforma or tax invoice.')
-          : (st.search ? 'Nothing due matches.' : 'Nothing is due. Every proforma and tax invoice is paid.')),
+          : (st.search || st.active().exhibition ? 'Nothing due matches.' : 'Nothing is due. Every proforma and tax invoice is paid.')),
       });
       pay.list.tbody.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-pact]');
@@ -402,15 +617,33 @@
         }
       });
     }
-    return pay.list.reload();
+    loadPayExhibitions();
+    return reloadFromUrl(pay.list, mount('payments'), PAY_URL);
   }
 
-  // Record a payment: against a given document, or pick one of the documents with money due.
+  // Record a payment: against a given document (its own balance decides what is due, wherever it
+  // stands in the due list), or pick one of the documents with money due.
   async function recordPayment(documentId, after) {
     let due = [];
-    try { due = (await api('/api/payments/due')).documents; } catch (err) { cfg.toast(err.message, true); return; }
-    if (documentId && !due.some((d) => d.id === documentId)) { cfg.toast('Nothing is due on this document', true); return; }
-    if (!due.length) { cfg.toast('Nothing is due. Every proforma and tax invoice is paid.'); return; }
+    if (documentId) {
+      let data;
+      try { data = await api(`/api/documents/${documentId}`); } catch (err) { cfg.toast(err.message, true); return; }
+      const d = data.document;
+      const b = data.balance;
+      if (!b || !(b.balance > 0) || !(data.actions || []).includes('recordPayment')) {
+        const inv = (data.derived || []).find((x) => x.type === 'invoice' && x.stage !== 'cancelled');
+        let msg = `Nothing is due on ${d.number}.`;
+        if (d.stage === 'cancelled') msg = `${d.number} is cancelled, so nothing is due on it.`;
+        else if (d.stage === 'revised') msg = `${d.number} was revised. Record the payment against its latest revision.`;
+        else if (d.stage === 'invoiced' || inv) msg = `Record the payment against the tax invoice${inv ? ` ${inv.number}` : ''} made from ${d.number}.`;
+        cfg.toast(msg, true);
+        return;
+      }
+      due = [{ id: d.id, number: d.number, customer: d.customer.company || d.customer.name, currency: d.currency, total: b.total, paid: b.paid, credited: b.credited, balance: b.balance }];
+    } else {
+      try { due = (await api('/api/payments/due')).documents; } catch (err) { cfg.toast(err.message, true); return; }
+      if (!due.length) { cfg.toast('Nothing is due. Every proforma and tax invoice is paid.'); return; }
+    }
     const s = sheet(`${head('Record payment', 'Money received against a proforma or tax invoice')}
       <div class="docs-body">
         <div class="docs-error hidden" data-el="error" role="alert"></div>
@@ -434,7 +667,7 @@
       s.$('[data-el="cur"]').textContent = d.currency;
       s.$('[data-k="amount"]').value = d.balance;
       s.$('[data-k="amount"]').max = d.balance;
-      s.$('[data-el="balanceNote"]').textContent = `Total ${money(d.total, d.currency)}, paid so far ${money(d.paid, d.currency)}, due ${money(d.balance, d.currency)}.`;
+      s.$('[data-el="balanceNote"]').textContent = `Total ${money(d.total, d.currency)}, paid so far ${money(d.paid, d.currency)}${Number(d.credited) > 0 ? `, credited ${money(d.credited, d.currency)}` : ''}, due ${money(d.balance, d.currency)}.`;
     };
     const syncMode = () => {
       const m = s.$('[data-k="mode"]').value;
@@ -504,7 +737,7 @@
     const s = sheet(`${head(t ? `Edit ${esc(t.name)}` : 'Add GST rate')}
       <div class="docs-body"><div class="docs-error hidden" data-el="error" role="alert"></div>
         <div class="docs-grid">
-          <label>Name<input data-k="name" maxlength="80" value="${esc(t ? t.name : '')}" placeholder="GST 18%" autofocus></label>
+          <label>Name<input data-k="name" maxlength="80" value="${esc(t ? t.name : '')}" placeholder="e.g. GST 18%" autofocus></label>
           <label>Rate (%)<input data-k="rate" type="number" min="0" max="40" step="0.01" value="${t ? t.rate : ''}"></label>
           <label class="docs-span2"><span class="docs-lbl">Description <span class="docs-hint">optional</span></span><input data-k="description" maxlength="200" value="${esc(t ? t.description : '')}"></label>
         </div>
@@ -619,7 +852,7 @@
         <div class="docs-grid">
           <label><span class="docs-lbl">Branch name <span class="docs-hint">for you, e.g. Head office, Pune</span></span><input data-k="name" maxlength="80" value="${v('name') || (cb.branches.length ? '' : 'Head office')}" autofocus></label>
           <label><span class="docs-lbl">Legal name <span class="docs-hint">printed on documents</span></span><input data-k="legalName" maxlength="160" value="${v('legalName')}"></label>
-          <label>GSTIN<input data-k="gstin" maxlength="15" class="upper" value="${v('gstin')}" placeholder="24ABCDE1234F1Z5"></label>
+          <label>GSTIN<input data-k="gstin" maxlength="15" class="upper" value="${v('gstin')}" placeholder="e.g. ${D().GSTIN_EXAMPLE_GJ}" autocomplete="off"></label>
           <label><span class="docs-lbl">State <span class="docs-hint">filled from the GSTIN</span></span><input data-k="state" list="saBranchStates" maxlength="60" value="${v('state')}"></label>
           <label class="docs-span2">Address<textarea data-k="address" rows="3" maxlength="400">${v('address')}</textarea></label>
           <label>Phone<input data-k="phone" maxlength="40" value="${v('phone')}"></label>
@@ -629,6 +862,7 @@
         <datalist id="saBranchStates">${cb.states.map((st) => `<option value="${esc(st)}">`).join('')}</datalist>
       </div>
       <div class="docs-foot"><button type="button" class="docs-btn docs-btn-ghost" data-act="close">Cancel</button><button type="button" class="docs-btn docs-btn-primary" data-act="save">${b ? 'Save' : 'Add branch'}</button></div>`, { size: 'md' });
+    gstinHelper(s, '[data-k="gstin"]', '[data-k="state"]');
     s.$('[data-act="save"]').addEventListener('click', (e) => saving(s, e.target, async () => {
       const body = readForm(s);
       if (b) await api(`/api/sales-setup/branches/${b.id}`, { method: 'PUT', body });
@@ -644,13 +878,13 @@
     const s = sheet(`${head(k ? `Edit ${esc(k.label)}` : 'Add bank account')}
       <div class="docs-body"><div class="docs-error hidden" data-el="error" role="alert"></div>
         <div class="docs-grid">
-          <label>Bank<input data-k="bankName" maxlength="120" value="${v('bankName')}" placeholder="HDFC Bank" autofocus></label>
+          <label>Bank<input data-k="bankName" maxlength="120" value="${v('bankName')}" placeholder="e.g. HDFC Bank" autofocus></label>
           <label>Bank branch<input data-k="bankBranch" maxlength="120" value="${v('bankBranch')}"></label>
           <label class="docs-span2">Account name<input data-k="accountName" maxlength="160" value="${v('accountName')}"></label>
           <label>Account number<input data-k="accountNumber" maxlength="34" inputmode="numeric" value="${v('accountNumber')}"></label>
-          <label>IFSC<input data-k="ifsc" maxlength="11" class="upper" value="${v('ifsc')}" placeholder="HDFC0001234"></label>
+          <label>IFSC<input data-k="ifsc" maxlength="11" class="upper" value="${v('ifsc')}" placeholder="e.g. HDFC0001234"></label>
           <label><span class="docs-lbl">UPI ID <span class="docs-hint">optional</span></span><input data-k="upiId" maxlength="80" value="${v('upiId')}"></label>
-          <label><span class="docs-lbl">Short name <span class="docs-hint">shown when choosing</span></span><input data-k="label" maxlength="80" value="${v('label')}" placeholder="HDFC current a/c"></label>
+          <label><span class="docs-lbl">Short name <span class="docs-hint">shown when choosing</span></span><input data-k="label" maxlength="80" value="${v('label')}" placeholder="e.g. HDFC current a/c"></label>
           <label class="docs-span2">Use for branch<select data-k="branchId"><option value="">Any branch (choose on the document)</option>${cb.branches.map((b) => `<option value="${b.id}" ${k && k.branchId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
         </div>
       </div>
@@ -719,9 +953,9 @@
     const s = sheet(`${head(c ? `Edit ${esc(c.code)}` : 'Add currency')}
       <div class="docs-body"><div class="docs-error hidden" data-el="error" role="alert"></div>
         <div class="docs-grid">
-          <label>Code<input data-k="code" maxlength="3" class="upper" value="${esc(c ? c.code : '')}" ${c ? 'disabled' : 'autofocus'} placeholder="SGD"></label>
-          <label>Name<input data-k="name" maxlength="60" value="${esc(c ? c.name : '')}" placeholder="Singapore dollar"></label>
-          <label>Symbol<input data-k="symbol" maxlength="6" value="${esc(c ? c.symbol : '')}" placeholder="S$"></label>
+          <label>Code<input data-k="code" maxlength="3" class="upper" value="${esc(c ? c.code : '')}" ${c ? 'disabled' : 'autofocus'} placeholder="e.g. SGD"></label>
+          <label>Name<input data-k="name" maxlength="60" value="${esc(c ? c.name : '')}" placeholder="e.g. Singapore dollar"></label>
+          <label>Symbol<input data-k="symbol" maxlength="6" value="${esc(c ? c.symbol : '')}" placeholder="e.g. S$"></label>
           <label>1 unit = &#8377;<input data-k="rate" type="number" min="0.0001" step="0.0001" value="${c ? c.rate : ''}" ${c ? 'autofocus' : ''}></label>
           <label><span class="docs-lbl">In words <span class="docs-hint">e.g. Singapore Dollars</span></span><input data-k="unitName" maxlength="40" value="${esc(c ? c.unitName : '')}"></label>
           <label><span class="docs-lbl">Cents called <span class="docs-hint">e.g. Cents</span></span><input data-k="fractionName" maxlength="40" value="${esc(c ? c.fractionName : '')}"></label>
@@ -750,7 +984,11 @@
   const DOC_DEFAULTS = {
     quotation: { days: ['quotation_validity_days', 'Valid for (days)', 'Sets the "valid until" date of a new quotation.'], terms: 'quotation_terms' },
     proforma: { days: ['proforma_validity_days', 'Pay within (days)', 'Sets the "pay by" date of a new proforma invoice.'], terms: 'proforma_terms' },
-    invoice: { days: ['invoice_due_days', 'Due in (days)', 'Sets the due date of a new tax invoice.'], terms: 'invoice_terms' },
+    invoice: {
+      days: ['invoice_due_days', 'Due in (days)', 'Sets the due date of a new tax invoice.'], terms: 'invoice_terms',
+      // Exports without IGST need a letter of undertaking (LUT) or bond; its number prints on the invoice.
+      lut: ['doc_lut_number', 'LUT / bond number (for export invoices)', 'Printed on export tax invoices with "Supply meant for export under LUT/bond without payment of IGST". Leave empty if you do not export.'],
+    },
     credit_note: {},
   };
 
@@ -876,12 +1114,15 @@
         const [Label, one] = DOC_WORDS[type];
         const d = DOC_DEFAULTS[type];
         const fid = (k) => `dd_${type}_${k}`;
-        const body = d.days || d.terms ? `
+        const body = d.days || d.terms || d.lut ? `
           <div class="dd-card-body">
             ${d.days ? `<div class="form-group dd-days-group"><label class="form-label" for="${fid('days')}">${d.days[1].replace(' (days)', '')}</label>
               <div class="dd-days"><input id="${fid('days')}" type="number" min="0" max="365" step="1" inputmode="numeric" class="form-control" data-k="${d.days[0]}"><span>days</span></div>
               <p class="field-hint">${d.days[2]}</p></div>` : ''}
             ${d.terms ? `<div class="form-group dd-terms-group"><label class="form-label" for="${fid('terms')}">Terms and conditions <span class="dd-label-hint">Printed at the bottom of the PDF. Can be changed on each ${one}.</span></label><textarea id="${fid('terms')}" class="form-control" rows="4" maxlength="4000" data-k="${d.terms}"></textarea></div>` : ''}
+            ${d.lut ? `<div class="form-group dd-lut-group"><label class="form-label" for="${fid('lut')}">${d.lut[1]}</label>
+              <input id="${fid('lut')}" class="form-control" maxlength="50" autocomplete="off" placeholder="e.g. AD240326012345A" data-k="${d.lut[0]}">
+              <p class="field-hint">${esc(d.lut[2])}</p></div>` : ''}
           </div>` : '';
         return `<section class="card dd-card">
           <div class="dd-card-head">
@@ -950,7 +1191,7 @@
           const res = await api('/api/documents/settings', { method: 'PUT', body });
           dd.settings = res.settings || { ...dd.settings, ...body };
           window.LiscoSaveState?.reset(form);
-          window.LiscoUnsaved?.clear?.();
+          window.LiscoUnsaved?.clear?.(form);
           cfg.toast('Document settings saved');
         } catch (ex) {
           showErr(ex.message);
@@ -958,6 +1199,10 @@
       });
     }
     const form = root.querySelector('[data-el="form"]');
+    // Typing still being edited stays when the page is drawn again. Typing the person chose to leave
+    // is gone: the saved values come back at once, then the server's.
+    const editing = () => Boolean(window.LiscoUnsaved?.isDirty?.(form));
+    if (dd.loaded && !editing()) fillDocDefaults(form);
     try {
       const [st, tpl, ch] = await Promise.all([
         api('/api/documents/settings'),
@@ -973,9 +1218,9 @@
       const sync = root.querySelector('[data-act="sync"]');
       const canSync = Boolean(ch.whatsapp && ch.whatsapp.templatesEnabled);
       sync.classList.toggle('hidden', !canSync);
-      // Unsaved typing is kept when the page is opened again.
-      if (window.LiscoSaveState?.changed(form) !== true) {
+      if (!editing()) {
         dd.settings = st.settings || {};
+        dd.loaded = true;
         fillDocDefaults(form);
       }
     } catch (err) {
@@ -1037,6 +1282,7 @@
             <p class="sa-vars-intro">Click a field to put it in the HTML where the cursor is. Text is made safe automatically. <code>{{#if x}}...{{/if}}</code> shows a part only when x is set; <code>{{#each items}}...{{/each}}</code> repeats for every line.</p>
             ${guideCache.map((g) => `<div class="sa-var-group"><h5>${esc(g.group)}</h5>${g.vars.map(([k, d]) => `<button type="button" class="sa-var" data-var="${esc(k)}"><code>${esc(k)}</code><span>${esc(d)}</span></button>`).join('')}</div>`).join('')}
           </div>
+          <div class="sa-ed-warn hidden" data-el="warnings" role="status" aria-live="polite"></div>
         </div>
         <div class="sa-ed-right">
           <div class="sa-ed-bar">
@@ -1100,13 +1346,22 @@
     fitFrame();
     let timer = null;
     let seq = 0;
+    // Fields the design uses that LISCO does not know print as blanks: said under the editor,
+    // without stopping the save.
+    const showWarnings = (list) => {
+      const box = s.$('[data-el="warnings"]');
+      const items = (Array.isArray(list) ? list : []).filter(Boolean);
+      box.innerHTML = items.length ? `<b>Check ${items.length === 1 ? 'this' : 'these'}:</b><ul>${items.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '';
+      box.classList.toggle('hidden', !items.length);
+    };
     const preview = async () => {
       const my = ++seq;
       s.$('[data-el="status"]').textContent = 'Updating\u2026';
       try {
-        const { html } = await api('/api/sales-setup/print-templates/preview', { method: 'POST', body: { docType: t.docType, html: codeOf('html'), css: codeOf('css') } });
+        const { html, warnings } = await api('/api/sales-setup/print-templates/preview', { method: 'POST', body: { docType: t.docType, html: codeOf('html'), css: codeOf('css') } });
         if (my !== seq) return;
         formError(s, '');
+        showWarnings(warnings);
         s.$('[data-el="frame"]').srcdoc = html;
         s.$('[data-el="status"]').textContent = '';
       } catch (err) {
@@ -1178,17 +1433,19 @@
       if (act === 'save') {
         saving(s, e.target.closest('[data-act]'), async () => {
           const body = { name: s.$('[data-el="name"]').value.trim(), html: codeOf('html'), css: codeOf('css') };
-          if (t.id) await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body });
+          let res;
+          if (t.id) res = await api(`/api/sales-setup/print-templates/${t.id}`, { method: 'PUT', body });
           else {
-            const { template } = await api('/api/sales-setup/print-templates', { method: 'POST', body: { ...body, docType: t.docType } });
-            t = { ...t, ...template };
+            res = await api('/api/sales-setup/print-templates', { method: 'POST', body: { ...body, docType: t.docType } });
+            t = { ...t, ...res.template };
             s.$('[data-el="sub"]').innerHTML = subLabel();
           }
+          if (res && Array.isArray(res.warnings)) showWarnings(res.warnings);
           const btn = s.$('[data-act="save"]');
           btn.textContent = 'Save design';
           sheetEl.removeAttribute('data-save-ready');
           window.LiscoSaveState?.reset(sheetEl);
-          window.LiscoUnsaved?.clear?.();
+          window.LiscoUnsaved?.clear?.(sheetEl);
           cfg.toast('Design saved');
           if (opts.after) opts.after();
         });

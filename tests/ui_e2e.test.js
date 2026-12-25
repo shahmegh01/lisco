@@ -137,6 +137,8 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   await page.click('.scan-mode-btn[data-mode="ocr"]');
   await page.setInputFiles('#cardFileInput', path.join(SCANS, 'ocr', 'ocr-classic-scan-p0.png'));
   await page.waitForSelector('#stepReviewPane:not(.hidden)', { timeout: 25000 });
+  // A rescan keeps what is on the form and lists this card's details: take them all.
+  await page.click('#scanDiffResult [data-scan-use-all]');
 
   const ocrContact = await page.inputValue('#vContactName');
   const ocrCompany = await page.inputValue('#vCompanyName');
@@ -260,12 +262,18 @@ test('UI L100: Admin Dashboard full workflow, user-friendly features, modals, XS
   assert.equal(await page.evaluate(() => window.__xss), undefined);
   // Add a follow-up inside CRM tab of drawer
   await page.click('.drawer-tab[data-dtab="crm"]');
-  await page.fill('#fuNotes', 'E2E automated follow-up');
-  await page.click('#addFollowupForm button[type="submit"]');
+  await page.click('#drawerFollowups [data-fu-add]');
+  await page.waitForSelector('.fu-sheet');
+  await page.fill('.fu-sheet [data-k="title"]', 'E2E automated follow-up');
+  await page.click('.fu-sheet [data-act="save"]');
+  await page.waitForSelector('.fu-sheet', { state: 'detached' });
   await page.waitForFunction(() => /E2E automated follow-up/.test(document.querySelector('#drawerBody')?.textContent || ''));
   await page.click('.drawer-tab[data-dtab="overview"]');
   await page.selectOption('#detailStatusSelect', 'qualified');
   await page.click('#saveEnqStatusBtn');
+  // The drawer stays open after a status save (with a toast), so it is closed by hand.
+  await page.waitForFunction(() => /status updated/i.test(document.getElementById('toastContainer')?.textContent || ''));
+  await page.click('#drawerCloseBtn');
   await page.waitForSelector('#drawerBackdrop', { state: 'hidden' });
 
   // Test Quick Filter Chip "Qualified"

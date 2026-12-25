@@ -19,6 +19,69 @@
 .sa-danger-text { color: var(--status-danger-text, #b91c1c) !important; }
 .sa-row-actions { white-space: nowrap; }
 .sa-row-actions .btn + .btn { margin-left: 2px; }
+/* Payments, 1439 px and narrower: Against folds into a line under the customer, Mode under the date
+   and Paid under the total (sales-admin.js renders both), so Amount and Due keep their place beside
+   the pinned buttons instead of sliding under them. */
+[data-mount="payments"] .sa-fold { display: none; }
+@media (max-width: 1439px) {
+  [data-mount="payments"] .fl-table th, [data-mount="payments"] .fl-table td { padding-left: 8px; padding-right: 8px; }
+  [data-mount="payments"] .fl-table th:first-child, [data-mount="payments"] .fl-table td:first-child { padding-left: 12px; }
+  [data-mount="payments"] .fl-table th:last-child, [data-mount="payments"] .fl-table td:last-child { padding-right: 12px; }
+  [data-mount="payments"] .fl-table th.sa-col-fold, [data-mount="payments"] .fl-table td.sa-col-fold { display: none; }
+  [data-mount="payments"] .fl-table td .sa-fold { display: block; }
+  [data-mount="payments"] .fl-table td.fl-wide { min-width: 150px; }
+  [data-mount="payments"] .fl-table td.fl-wide .sa-fold { white-space: normal; max-width: none; }
+  [data-mount="payments"] .fl-table td.fl-wide .sa-fold .link-btn { font-size: inherit; font-weight: 600; }
+  [data-mount="payments"] .fl-table td.nowrap:not(.num) .sa-fold { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+}
+/* 1180 px and narrower (as on the document lists): a narrower customer column and row number, so at
+   961-1023 px, where the sidebar shows, Amount and Due still don't slide under the buttons. */
+@media (max-width: 1180px) {
+  [data-mount="payments"] .fl-table td.fl-wide { min-width: 110px; }
+  [data-mount="payments"] .fl-table th.fl-num, [data-mount="payments"] .fl-table td.fl-num { width: 34px; }
+}
+/* 1100 px and narrower: a long bank reference under the date wraps instead of widening the column,
+   and the row number goes, so a lakh-size Amount still clears the pinned Receipt / Delete buttons. */
+@media (max-width: 1100px) {
+  [data-mount="payments"] .fl-table td.nowrap:not(.num) .sa-fold { white-space: normal; max-width: 104px; }
+  [data-mount="payments"] .fl-table td.fl-wide { min-width: 96px; }
+  [data-mount="payments"] .fl-table th.fl-num, [data-mount="payments"] .fl-table td.fl-num { display: none; }
+  [data-mount="payments"] .fl-table .sa-row-actions .btn { padding-left: 6px; padding-right: 6px; }
+}
+/* Payments on a phone (600 px and narrower): each row is a small card, as on the document lists, so
+   nothing scrolls sideways under the pinned buttons. The column headings stay as a row of sort
+   buttons. Received (its rows have the Receipt / Delete buttons, td.sa-row-actions): the receipt and
+   the amount on top, the customer (with what it was against) under them, then the date (with the
+   mode) and the buttons. Due: the document and what is due on top, the customer and the total (with
+   what was paid) under them, then Record payment. */
+@media (max-width: 600px) {
+  [data-mount="payments"] .table-wrap { overflow: visible; }
+  [data-mount="payments"] .fl-table, [data-mount="payments"] .fl-table thead, [data-mount="payments"] .fl-table tbody { display: block; width: 100%; min-width: 0; }
+  [data-mount="payments"] .fl-table thead tr { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle); }
+  [data-mount="payments"] .fl-table.fl-table thead th { display: block; position: static; width: auto; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+  [data-mount="payments"] .fl-table.fl-table thead th.fl-num, [data-mount="payments"] .fl-table.fl-table thead th:last-child, [data-mount="payments"] .fl-table.fl-table thead th.sa-col-fold { display: none; }
+  [data-mount="payments"] .fl-table thead .sort-btn { margin: 0; padding: 2px 9px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface, #fff); font-size: 12px; }
+  [data-mount="payments"] .fl-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; padding: 12px; border-bottom: 1px solid var(--border-subtle); }
+  [data-mount="payments"] .fl-table.fl-table tbody td { display: block; position: static; width: auto; min-width: 0; max-width: none; padding: 0; border: 0; background: none; box-shadow: none; text-align: left; font-size: 13px; }
+  [data-mount="payments"] .fl-table.fl-table tbody td.fl-num, [data-mount="payments"] .fl-table.fl-table tbody td.sa-col-fold { display: none; }
+  [data-mount="payments"] .fl-table.fl-table tbody td.empty-state { grid-column: 1 / -1; text-align: center; padding: 20px 0; }
+  [data-mount="payments"] .fl-table.fl-table tbody td .sa-fold { display: block; white-space: normal; max-width: none; }
+  [data-mount="payments"] .fl-table.fl-table tbody td.fl-wide .cell-sub { white-space: normal; max-width: none; }
+  /* Received */
+  [data-mount="payments"] .fl-table.fl-table tbody tr:has(> td.sa-row-actions) > td:nth-child(2) { grid-area: 1 / 1; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:has(> td.sa-row-actions) > td:nth-child(7) { grid-area: 1 / 2; text-align: right; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:has(> td.sa-row-actions) > td:nth-child(4) { grid-area: 2 / 1 / 3 / 3; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:has(> td.sa-row-actions) > td:nth-child(6) { grid-area: 3 / 1; align-self: center; font-size: 12px; color: var(--text-muted); }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:has(> td.sa-row-actions) > td.sa-row-actions { grid-area: 3 / 2; justify-self: end; }
+  /* Due */
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(2) { grid-area: 1 / 1; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(6) { grid-area: 1 / 2; text-align: right; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(6)::before { content: 'Due '; font-size: 12px; color: var(--text-muted); }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(3) { grid-area: 2 / 1; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(4) { grid-area: 2 / 2; text-align: right; }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(4)::before { content: 'Total '; font-size: 12px; color: var(--text-muted); }
+  [data-mount="payments"] .fl-table.fl-table tbody tr:not(:has(> td.sa-row-actions)) > td:nth-child(7) { grid-area: 3 / 1 / 4 / 3; justify-self: end; }
+}
 .sa-err { color: var(--status-danger-text, #b91c1c); font-size: 12.5px; }
 .sa-row-error td { background: var(--status-danger-bg, #fef2f2); }
 
@@ -28,6 +91,9 @@
 .sa-stats span { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #6b7280); }
 .sa-stats b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .sa-stat-due { background: var(--status-warning-bg, #fffbeb); }
+.sa-stats small { margin-top: 2px; font-size: 11.5px; color: var(--status-info-text, #1d4ed8); }
+.sa-stat-refund { background: var(--status-info-bg, #eff6ff); }
+.sa-stat-refund b, .sa-refund { color: var(--status-info-text, #1d4ed8); }
 .sa-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-subtle, #e5e7eb); margin-bottom: 10px; overflow-x: auto; }
 .sa-tabs button { font: inherit; font-size: 13px; font-weight: 600; border: 0; background: none; padding: 8px 10px; color: var(--text-muted, #6b7280); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 .sa-tabs button.active { color: var(--brand-600, #2563eb); border-bottom-color: var(--brand-600, #2563eb); }
@@ -88,6 +154,10 @@
 .sa-preview { position: absolute; top: 0; left: 0; width: 794px; height: 1123px; border: 0; background: #fff; transform-origin: 0 0; }
 .sa-ed-foot { align-items: center; padding: 10px 20px; }
 @media (max-width: 1400px) { .sa-ed-tip { display: none; } }
+/* Under the code: fields the design uses that LISCO does not know (they print blank). Not an error. */
+.sa-ed-warn { flex: none; max-height: 30%; overflow-y: auto; padding: 8px 16px 10px; font-size: 12.5px; line-height: 1.45; background: var(--status-warning-bg, #fffbeb); border-top: 1px solid var(--status-warning-border, #fde68a); color: var(--status-warning-text, #92400e); }
+.sa-ed-warn.hidden { display: none; }
+.sa-ed-warn ul { margin: 4px 0 0; padding-left: 18px; }
 
 .sa-steps { margin: 14px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
 .sa-steps li > div { margin-top: 6px; }
@@ -123,3 +193,7 @@
   .sa-dl { grid-template-columns: 1fr; }
 }
 .nowrap { white-space: nowrap; }
+
+/* A message the server gave about one field of a pop-up (a branch's email, state ...), under it. */
+.docs-field-note.sa-field-error { color: var(--status-danger-text, #b91c1c); }
+.docs-overlay [data-k][aria-invalid="true"] { border-color: var(--status-danger-text, #b91c1c); background: var(--status-danger-bg, #fef3f2); }

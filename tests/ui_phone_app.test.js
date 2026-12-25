@@ -419,6 +419,12 @@ test('PHONE-SELECT the Working at list opens as its own card just under the box 
   await page.touchscreen.tap(under.x + under.width / 2, under.y + under.height / 2);
   await page.waitForSelector('.lx-dd', { state: 'detached' });
   assert.ok(await page.isVisible('#homeScreenPane'));
+  // A list opened by a tap has no focus anywhere: Esc (a keyboard on a tablet) still closes it.
+  await page.tap(box);
+  await page.waitForSelector('.lx-dd');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.lx-dd', { state: 'detached' });
+  assert.equal(await chosen(), before, 'Esc changes nothing');
   await page.tap(box);
   await page.locator('.lx-dd-opt:not(.is-selected)').first().tap();
   await page.waitForSelector('.lx-dd', { state: 'detached' });

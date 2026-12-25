@@ -9,6 +9,7 @@ const exhibitionRoutes = require('./routes/exhibitions');
 const salespersonRoutes = require('./routes/salespeople');
 const catalogRoutes = require('./routes/catalog');
 const enquiryRoutes = require('./routes/enquiries');
+const followupRoutes = require('./routes/followups');
 const inboxRoutes = require('./routes/inbox');
 const channelRoutes = require('./routes/channels');
 const welcomeTemplateRoutes = require('./routes/welcomeTemplates');
@@ -39,6 +40,29 @@ function createApp() {
     },
   }));
   app.use(express.urlencoded({ extended: true }));
+  // A NUL character is never meant and PostgreSQL can't store it: it is dropped from every text the
+  // browser sends, before any check reads it, so a required field of only NULs counts as empty.
+  // (Objects are cleaned in place; only text values are replaced. A list of what is left to clean,
+  // not a function calling itself, so a deeply nested body can't overflow the stack.)
+  const dropNul = (root) => {
+    const todo = root && typeof root === 'object' ? [root] : [];
+    while (todo.length) {
+      const v = todo.pop();
+      for (const k of Object.keys(v)) {
+        const x = v[k];
+        if (typeof x === 'string') {
+          if (x.includes('\u0000')) v[k] = x.replace(/\u0000/g, '');
+        } else if (x && typeof x === 'object') {
+          todo.push(x);
+        }
+      }
+    }
+  };
+  app.use((req, res, next) => {
+    dropNul(req.body);
+    dropNul(req.query);
+    next();
+  });
 
   // Serve vendor libraries locally so QR & OCR work reliably without external CDN blocks
   app.use('/vendor/jsqr', express.static(path.join(__dirname, '..', 'node_modules', 'jsqr', 'dist')));
@@ -77,6 +101,7 @@ function createApp() {
   app.use('/api/salespeople', salespersonRoutes);
   app.use('/api', catalogRoutes);
   app.use('/api/enquiries', enquiryRoutes);
+  app.use('/api/followups', followupRoutes);
   app.use('/api/inbox', inboxRoutes);
   app.use('/api/channels', channelRoutes);
   app.use('/api/whatsapp/webhook', channelRoutes.webhook);

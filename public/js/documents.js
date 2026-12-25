@@ -1,9 +1,9 @@
 // Quotations, proforma invoices, tax invoices and credit notes: the form (live GST totals, currency,
 // GST rate per line, customer record), the document panel (status, next steps, payments, history)
 // and the documents list for one visitor. Shared by the admin and the salesperson app.
-// Call LiscoDocs.init({ token, toast, isAdmin, openSettings, openEnquiry, openCustomer }) first.
+// Call LiscoDocs.init({ token, toast, isAdmin, openSettings, openEnquiry, openCustomer, onSessionEnded }) first.
 (() => {
-  const cfg = { token: () => '', toast: () => {}, isAdmin: false, openSettings: null, openEnquiry: null, openCustomer: null };
+  const cfg = { token: () => '', toast: () => {}, isAdmin: false, openSettings: null, openEnquiry: null, openCustomer: null, onSessionEnded: null };
   // "GST 18%" reads as "18%" in the narrow GST column; other names keep their text after the rate.
   const taxShort = (t) => (/^\s*(i?gst\s*)?[\d.]+\s*%?\s*$/i.test(t.name) ? `${t.rate}%` : `${t.rate}% · ${t.name}`);
   const TYPE_LABEL = { quotation: 'Quotation', proforma: 'Proforma invoice', invoice: 'Tax invoice', credit_note: 'Credit note' };
@@ -24,29 +24,55 @@
     issued: ['Issued', 'docs-badge-blue'],
     cancelled: ['Cancelled', 'docs-badge-gray'],
   };
-  const PAYMENT = { unpaid: ['Unpaid', 'docs-badge-amber'], partial: ['Part paid', 'docs-badge-amber'], paid: ['Paid', 'docs-badge-green'] };
+  const PAYMENT = {
+    unpaid: ['Unpaid', 'docs-badge-amber'], partial: ['Part paid', 'docs-badge-amber'], paid: ['Paid', 'docs-badge-green'],
+    credited: ['Credited', 'docs-badge-gray'],
+  };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-  const inr = (n) => `\u20b9${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  // Half a paisa rounds away from zero (₹4.225 -> ₹4.23, -₹4.225 -> -₹4.23), exactly as the server does.
+  const round2 = (n) => Math.sign(Number(n)) * Math.round(Number((Math.abs(Number(n)) * 100).toPrecision(12))) / 100;
+  // A negative amount reads "−₹0.49": the minus sign goes before the currency.
+  const minus = (n) => (round2(n || 0) < 0 ? '\u2212' : '');
+  const inr = (n) => `${minus(n)}\u20b9${Math.abs(Number(n || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const money = (n, code = 'INR', symbol) => {
     if (!code || code === 'INR') return inr(n);
-    const v = Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return symbol ? `${symbol}${v}` : `${code} ${v}`;
+    const v = Math.abs(Number(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${minus(n)}${symbol ? symbol : `${code} `}${v}`;
   };
+  // '05 Dec 2026'. A stored time (UTC) shows its India day; a plain day is never moved.
   const fmtDate = (s) => {
     if (!s) return '';
-    const d = new Date(String(s).replace(' ', 'T') + (String(s).length > 10 ? 'Z' : 'T00:00:00'));
-    return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const T = window.LiscoTime;
+    if (T) {
+      const day = T.isDay(String(s)) ? String(s) : T.dayOf(s);
+      return day ? T.day(day, { day: '2-digit' }) : String(s);
+    }
+    const stamp = String(s).length > 10;
+    const d = new Date(String(s).replace(' ', 'T') + (stamp ? 'Z' : 'T00:00:00'));
+    return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', ...(stamp ? { timeZone: 'Asia/Kolkata' } : {}) });
   };
 
+  // A 401 means this sign-in has ended (account turned off, or signed out elsewhere): the page is
+  // told once, with the server's words, so it can sign out and say why; not for a sign-in made
+  // since the request was sent.
+  let endedToken = '';
+  function sessionEnded(sent, message) {
+    if (!sent || sent !== cfg.token() || sent === endedToken) return;
+    endedToken = sent;
+    if (typeof cfg.onSessionEnded !== 'function') return;
+    try { cfg.onSessionEnded(typeof message === 'string' ? message : ''); } catch { /* the page's own handler */ }
+  }
+
   async function api(path, opts = {}) {
+    const sent = cfg.token();
     const res = await fetch(path, {
       method: opts.method || 'GET',
-      headers: { Authorization: `Bearer ${cfg.token()}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${sent}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) sessionEnded(sent, data.error);
     if (!res.ok && !opts.allowError) {
       const err = new Error(data.error || `Request failed (${res.status})`);
       err.status = res.status;
@@ -60,8 +86,13 @@
     // Opened via fetch because the PDF needs the sign-in token, which a plain link cannot carry.
     const win = download ? null : window.open('', '_blank');
     try {
-      const res = await fetch(`/api/documents/${id}/pdf${download ? '?download=1' : ''}`, { headers: { Authorization: `Bearer ${cfg.token()}` } });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not open the PDF');
+      const sent = cfg.token();
+      const res = await fetch(`/api/documents/${id}/pdf${download ? '?download=1' : ''}`, { headers: { Authorization: `Bearer ${sent}` } });
+      if (!res.ok) {
+        const message = (await res.json().catch(() => ({}))).error || '';
+        if (res.status === 401) sessionEnded(sent, message);
+        throw new Error(message || 'Could not open the PDF');
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'document.pdf';
@@ -106,18 +137,34 @@
 
   // `panel` ({ key, id }) gives a details panel its own address and Back step in the admin.
   function overlay(html, { side = false, size = '', panel = null } = {}) {
+    const opener = document.activeElement;
     const el = document.createElement('div');
     el.className = `docs-overlay${side ? ' docs-overlay-side' : ''}`;
-    el.innerHTML = `<div class="docs-sheet ${size ? `docs-sheet-${size}` : ''}" role="dialog" aria-modal="true">${html}</div>`;
+    el.innerHTML = `<div class="docs-sheet ${size ? `docs-sheet-${size}` : ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
     document.body.appendChild(el);
     document.body.classList.add('docs-open');
-    const close = () => {
+    // Esc closes the top pop-up wherever the focus is (the unsaved-changes guard asks first when
+    // something was typed in it, and stops the key itself).
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ([...document.querySelectorAll('.docs-overlay')].pop() !== el) return;
+      e.stopPropagation();
+      close();
+    };
+    const detach = () => {
+      document.removeEventListener('keydown', onKey);
       el.remove();
       if (!document.querySelector('.docs-overlay')) document.body.classList.remove('docs-open');
+      if (opener && opener.isConnected && typeof opener.focus === 'function' && !document.querySelector('.docs-overlay')) opener.focus({ preventScroll: true });
+    };
+    const close = () => {
+      detach();
       if (panel && window.LiscoPanels) window.LiscoPanels.closed(panel.key);
     };
-    if (panel && window.LiscoPanels) window.LiscoPanels.opened(panel.key, panel.id, () => { el.remove(); if (!document.querySelector('.docs-overlay')) document.body.classList.remove('docs-open'); }, el);
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    if (panel && window.LiscoPanels) window.LiscoPanels.opened(panel.key, panel.id, detach, el);
+    document.addEventListener('keydown', onKey);
+    // Keyboard and screen-reader users start inside the pop-up, unless the caller focused a field.
+    setTimeout(() => { if (el.isConnected && !el.contains(document.activeElement)) el.querySelector('.docs-sheet').focus({ preventScroll: true }); }, 40);
     el.addEventListener('mousedown', (e) => { el.dataset.downOnBackdrop = e.target === el ? '1' : ''; });
     el.addEventListener('click', (e) => { if (e.target === el && el.dataset.downOnBackdrop) close(); });
     return { el, close };
@@ -163,34 +210,43 @@
     if (chosen !== 'auto') return chosen;
     const country = String(draft.enquiry.country || '').trim().toLowerCase();
     if (country && !['india', 'in', 'bharat'].includes(country)) return 'export';
+    // As the server decides: the GSTIN's state first, else the state typed (other spellings allowed).
     const gst = String(state.customer.gstin || '').trim().toUpperCase();
-    let custState = state.customer.state;
-    if (/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gst)) {
-      custState = STATE_CODES[gst.slice(0, 2)] || custState;
-    }
+    const custState = (GSTIN_SHAPE.test(gst) && STATE_CODES[gst.slice(0, 2)]) || normState(state.customer.state);
     const branch = (draft.branches || []).find((b) => b.id === state.branchId);
-    const sellerState = (branch && branch.state) || draft.sellerState;
+    const sellerState = normState((branch && branch.state) || draft.sellerState);
     if (!sellerState || !custState) return 'intra';
     return sellerState.toLowerCase() === String(custState).toLowerCase() ? 'intra' : 'inter';
   }
 
+  // The same sums as the server, to the paisa: per line, IGST is rate% of the taxable value; within
+  // the state, CGST and SGST are each half the rate of it, rounded once, so CGST always equals SGST.
   function totals(state, supply) {
-    let subtotal = 0; let taxable = 0; let tax = 0; let cgst = 0;
+    let subtotal = 0; let taxable = 0; let igst = 0; let half = 0;
     for (const it of state.items) {
       const gross = round2(Number(it.quantity || 0) * Number(it.unit_price || 0));
       const t = round2(gross * (1 - Number(it.discount_pct || 0) / 100));
       const rate = supply === 'export' ? 0 : Number(it.gst_rate || 0);
-      const lineTax = round2(t * rate / 100);
-      subtotal += gross; taxable += t; tax += lineTax; cgst += round2(lineTax / 2);
+      let lineTax = 0;
+      if (supply === 'intra') {
+        const h = round2(t * rate / 200);
+        half += h;
+        lineTax = round2(2 * h);
+      } else if (supply === 'inter') {
+        lineTax = round2(t * rate / 100);
+        igst += lineTax;
+      }
+      subtotal += gross; taxable += t;
       it._amount = round2(t + lineTax);
     }
-    subtotal = round2(subtotal); taxable = round2(taxable); tax = round2(tax); cgst = round2(cgst);
-    const exact = round2(taxable + tax);
+    subtotal = round2(subtotal); taxable = round2(taxable); half = round2(half); igst = round2(igst);
+    const cgst = supply === 'intra' ? half : 0;
+    const exact = round2(taxable + cgst + cgst + igst);
     // Rupee totals are rounded to the rupee; other currencies keep their cents.
     const grand = state.currency === 'INR' ? Math.round(exact) : exact;
     return {
       subtotal, discount: round2(subtotal - taxable), taxable,
-      cgst: supply === 'intra' ? cgst : 0, sgst: supply === 'intra' ? round2(tax - cgst) : 0, igst: supply === 'inter' ? tax : 0,
+      cgst, sgst: cgst, igst: supply === 'inter' ? igst : 0,
       roundOff: round2(grand - exact), grand,
     };
   }
@@ -213,11 +269,16 @@
       cfg.toast(err.message, true);
       return;
     }
+    const isRevise = draft.mode === 'revise';
+    const isCredit = type === 'credit_note';
     const taxes = draft.taxes || [];
     const defaultTax = taxes.find((t) => t.id === draft.defaultTaxId) || taxes.find((t) => t.isDefault) || null;
     const currencies = draft.currencies && draft.currencies.length ? draft.currencies : [{ code: 'INR', name: 'Indian rupee', symbol: '\u20b9', rate: 1 }];
     const curOf = (code) => currencies.find((c) => c.code === code) || currencies[0];
-    const blankLine = () => ({ product_id: null, name: '', hsn_code: '', quantity: 1, unit_label: 'Unit', unit_price: 0, discount_pct: 0, gst_rate: defaultTax ? defaultTax.rate : 18, tax_template_id: defaultTax ? defaultTax.id : null });
+    const rateOf = (code) => Number(curOf(code).rate) || 1;
+    // Each line keeps its price in rupees (_inr), so switching the currency away and back gives
+    // the same prices again instead of drifting through the rounded foreign amounts.
+    const blankLine = () => ({ product_id: null, name: '', hsn_code: '', quantity: 1, unit_label: 'Unit', unit_price: 0, discount_pct: 0, gst_rate: defaultTax ? defaultTax.rate : 18, tax_template_id: defaultTax ? defaultTax.id : null, _inr: 0 });
     const state = {
       customer: { shippingAddress: '', shippingState: '', ...draft.customer },
       items: draft.items.map((i) => ({ ...i })),
@@ -228,22 +289,37 @@
       notes: draft.notes || '',
       terms: draft.terms || '',
       reason: '',
+      revisionNote: '',
       saveCustomer: true,
       branchId: draft.branchId || null,
       bankAccountId: draft.bankAccountId || null,
       shipDifferent: Boolean(draft.customer.shippingAddress),
     };
-    // Lines that came without a tax rate get the matching (or default) rate.
     for (const it of state.items) {
+      it._inr = Number(it.unit_price || 0) * rateOf(state.currency);
+      // A credit note keeps each line's GST from its invoice, whatever the rate is called now.
+      if (isCredit) continue;
       if (!it.tax_template_id) {
+        // Lines that came without a tax rate get the matching rate.
         const match = taxes.find((t) => t.rate === Number(it.gst_rate));
         it.tax_template_id = match ? match.id : null;
+      } else {
+        // A rate changed in Settings since: the document is saved with the rate as it is now.
+        const t = taxes.find((x) => x.id === Number(it.tax_template_id));
+        if (t) it.gst_rate = t.rate;
       }
     }
+    // The invoice's own lines, which a credit note can add back after removing one.
+    const invoiceLines = isCredit ? state.items.map((i) => ({ ...i })) : [];
+    // On an invoice with one GST rate, a credit note can also have a line of its own (a rate
+    // difference, a discount after billing), at that rate.
+    const invoiceRates = [...new Set(invoiceLines.map((l) => Number(l.gst_rate)))];
+    const creditCustom = isCredit && invoiceRates.length === 1;
+    const customLine = () => (creditCustom
+      ? { ...blankLine(), gst_rate: invoiceRates[0], tax_template_id: invoiceLines[0].tax_template_id || null }
+      : blankLine());
     if (!state.items.length) state.items.push(blankLine());
 
-    const isRevise = draft.mode === 'revise';
-    const isCredit = type === 'credit_note';
     const title = isRevise ? `Revise ${draft.source.number}` : `New ${TYPE_LABEL[type].toLowerCase()}`;
     const sub = [
       esc(draft.enquiry.code),
@@ -251,11 +327,24 @@
       draft.customerId ? 'customer record linked' : '',
     ].filter(Boolean).join(' &middot; ');
     const taxOptions = (it) => {
+      if (isCredit) return `<option value="${esc(it.tax_template_id || '')}" data-rate="${Number(it.gst_rate)}" selected>${Number(it.gst_rate)}%</option>`;
       const list = taxes.slice();
       if (it.tax_template_id && !list.some((t) => t.id === it.tax_template_id)) list.push({ id: it.tax_template_id, name: `GST ${it.gst_rate}%`, rate: Number(it.gst_rate) });
       if (!list.length || (!it.tax_template_id && !list.some((t) => t.rate === Number(it.gst_rate)))) list.push({ id: '', name: `${it.gst_rate}%`, rate: Number(it.gst_rate) });
       return list.sort((a, b) => a.rate - b.rate).map((t) => `<option value="${t.id}" data-rate="${t.rate}" title="${esc(t.name)}" ${String(it.tax_template_id || '') === String(t.id) ? 'selected' : ''}>${esc(taxShort(t))}</option>`).join('');
     };
+    const lockedTitle = `title="A credit note keeps the tax of ${esc(draft.source ? draft.source.number : 'its invoice')}"`;
+    // Missing company details: an admin can fill them in. A salesperson can't, so only a tax
+    // invoice that can't be issued without them is worth a word.
+    const missing = draft.settingsMissing || [];
+    const gstinMissing = type === 'invoice' && missing.includes('company GSTIN');
+    let missingWarn = '';
+    if (missing.length && cfg.isAdmin) {
+      missingWarn = `<div class="docs-warn">Company details missing: ${esc(missing.join(', '))}.${gstinMissing ? ' A tax invoice needs your GSTIN.' : ' The PDF will show blanks there.'}
+          ${cfg.openSettings ? '<button type="button" class="docs-link" data-act="settings">Open company settings</button>' : 'Fill them in under Settings.'}</div>`;
+    } else if (gstinMissing) {
+      missingWarn = '<div class="docs-warn">A tax invoice needs the company GSTIN. Ask an admin to add it in Settings.</div>';
+    }
 
     const { el, close } = overlay(`
       <div class="docs-head">
@@ -267,21 +356,21 @@
       </div>
       <div class="docs-body">
         <p class="docs-help">${esc(DOC_HELP[type])}</p>
-        ${draft.settingsMissing.length ? `<div class="docs-warn">Company details missing: ${esc(draft.settingsMissing.join(', '))}.${type === 'invoice' && draft.settingsMissing.includes('company GSTIN') ? ' A tax invoice needs your GSTIN.' : ' The PDF will show blanks there.'}
-          ${cfg.isAdmin && cfg.openSettings ? '<button type="button" class="docs-link" data-act="settings">Open company settings</button>' : 'Ask an admin to fill them in under Settings.'}</div>` : ''}
+        ${missingWarn}
         <div class="docs-error hidden" data-el="error" role="alert"></div>
 
         ${isCredit ? `<section class="docs-section">
           <h4>Why is this credit note issued?</h4>
           <textarea data-f="reason" rows="2" maxlength="500" placeholder="e.g. 2 pumps returned, damaged in transit"></textarea>
-          <div class="docs-supply-note">Up to ${money(draft.creditable, draft.currency)} can still be credited on ${esc(draft.source.number)}. Change the lines below to what is being credited.</div>
+          <div class="docs-supply-note">Up to ${money(draft.creditable, draft.currency)} can still be credited on ${esc(draft.source.number)}. Change the lines below to what is being credited.
+            The branch, customer state, tax and GST rates stay as on the invoice.</div>
         </section>` : ''}
         ${isRevise ? `<section class="docs-section"><h4>What changed? <span class="docs-hint">optional, kept in the history</span></h4>
-          <input data-f="reason" maxlength="500" placeholder="e.g. 5% extra discount on pumps"></section>` : ''}
+          <input data-f="revisionNote" maxlength="500" placeholder="e.g. 5% extra discount on pumps"></section>` : ''}
 
         ${(draft.branches || []).length > 1 || ((draft.banks || []).length > 1 && (type === 'proforma' || type === 'invoice')) ? `<section class="docs-section">
           <div class="docs-grid">
-            ${(draft.branches || []).length > 1 ? `<label>From branch<select data-el="branch" ${isCredit ? 'disabled' : ''}>${draft.branches.map((b) => `<option value="${b.id}" ${b.id === state.branchId ? 'selected' : ''}>${esc(b.name)}${b.gstin ? ` &middot; ${esc(b.gstin)}` : ''}</option>`).join('')}</select></label>` : ''}
+            ${(draft.branches || []).length > 1 ? `<label>From branch<select data-el="branch" ${isCredit ? `disabled ${lockedTitle}` : ''}>${draft.branches.map((b) => `<option value="${b.id}" ${b.id === state.branchId ? 'selected' : ''}>${esc(b.name)}${b.gstin ? ` &middot; ${esc(b.gstin)}` : ''}</option>`).join('')}</select></label>` : ''}
             ${(draft.banks || []).length > 1 && (type === 'proforma' || type === 'invoice') ? `<label>Bank account on the PDF<select data-el="bank">${draft.banks.map((k) => `<option value="${k.id}" ${k.id === state.bankAccountId ? 'selected' : ''}>${esc(k.label)} &middot; &bull;&bull;${esc(k.last4)}</option>`).join('')}</select></label>` : ''}
           </div>
         </section>` : ''}
@@ -292,9 +381,10 @@
           <div class="docs-grid">
             <label>Company<input data-c="company" maxlength="200" value="${esc(state.customer.company)}" ${isCredit ? 'readonly' : ''}></label>
             <label>Contact name<input data-c="name" maxlength="160" value="${esc(state.customer.name)}"></label>
-            <label><span class="docs-lbl">GSTIN <span class="docs-hint">optional</span></span><input data-c="gstin" maxlength="15" placeholder="27ABCDE1234F1Z5" value="${esc(state.customer.gstin)}" class="upper" ${isCredit ? 'readonly' : ''}></label>
-            <label>State
-              <input data-c="state" list="docsStates" maxlength="60" value="${esc(state.customer.state)}">
+            <label><span class="docs-lbl">GSTIN <span class="docs-hint">optional</span></span><input data-c="gstin" maxlength="15" placeholder="e.g. ${GSTIN_EXAMPLE}" value="${esc(state.customer.gstin)}" class="upper" autocomplete="off" ${isCredit ? 'readonly' : ''}>
+              <small class="docs-field-note hidden" data-el="gstinNote" aria-live="polite"></small></label>
+            <label><span class="docs-lbl">State${isCredit ? ' <span class="docs-hint">place of supply, as on the invoice</span>' : ''}</span>
+              <input data-c="state" list="docsStates" maxlength="60" value="${esc(state.customer.state)}" ${isCredit ? `readonly ${lockedTitle}` : ''}>
               <datalist id="docsStates">${draft.states.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
             </label>
             <label class="docs-span2">Billing address<textarea data-c="address" rows="2" maxlength="400">${esc(state.customer.address)}</textarea></label>
@@ -303,7 +393,7 @@
             <label class="docs-check docs-span2"><input type="checkbox" data-el="shipDifferent" ${state.shipDifferent ? 'checked' : ''}> Deliver to a different address</label>
             <div class="docs-span2 docs-grid ${state.shipDifferent ? '' : 'hidden'}" data-el="shipBox">
               <label class="docs-span2">Delivery address<textarea data-c="shippingAddress" rows="2" maxlength="400">${esc(state.customer.shippingAddress)}</textarea></label>
-              <label>Delivery state<input data-c="shippingState" list="docsStates" maxlength="60" value="${esc(state.customer.shippingState)}"></label>
+              <label>Delivery state<input data-c="shippingState" list="docsStates" maxlength="60" value="${esc(state.customer.shippingState)}" ${isCredit ? `readonly ${lockedTitle}` : ''}></label>
             </div>
           </div>
         </section>
@@ -313,10 +403,10 @@
             <h4>Items</h4>
             <div class="docs-inline-group">
               <label class="docs-inline">Currency
-                <select data-el="currency" ${isCredit ? 'disabled' : ''}>${currencies.map((c) => `<option value="${c.code}">${esc(c.code)}</option>`).join('')}</select>
+                <select data-el="currency" ${isCredit ? `disabled ${lockedTitle}` : ''}>${currencies.map((c) => `<option value="${c.code}">${esc(c.code)}</option>`).join('')}</select>
               </label>
               <label class="docs-inline">Tax
-                <select data-el="supply">
+                <select data-el="supply" ${isCredit ? `disabled ${lockedTitle}` : ''}>
                   <option value="auto">Automatic</option>
                   <option value="intra">Within state (CGST + SGST)</option>
                   <option value="inter">Other state (IGST)</option>
@@ -329,8 +419,11 @@
           <div class="docs-supply-note hidden" data-el="currencyNote"></div>
           <div data-el="items"></div>
           <div class="docs-add">
-            <select data-el="addProduct"><option value="">+ Add a product&hellip;</option>${draft.products.map((p) => `<option value="${p.id}">${esc(p.name)} (${inr(p.unit_price)})</option>`).join('')}</select>
-            <button type="button" class="docs-btn docs-btn-ghost" data-act="addCustom">+ Custom line</button>
+            ${isCredit
+    ? `<select data-el="addLine"><option value="">+ Add a line from ${esc(draft.source.number)}&hellip;</option>${invoiceLines.map((l, i) => `<option value="${i}">${esc(l.name)} (${esc(l.quantity)} &times; ${money(l.unit_price, state.currency)})</option>`).join('')}</select>
+            ${creditCustom ? `<button type="button" class="docs-btn docs-btn-ghost" data-act="addCustom" title="At ${invoiceRates[0]}% GST, as on ${esc(draft.source.number)}">+ Custom line</button>` : ''}`
+    : `<select data-el="addProduct"><option value="">+ Add a product&hellip;</option>${draft.products.map((p) => `<option value="${p.id}">${esc(p.name)} (${inr(p.unit_price)})</option>`).join('')}</select>
+            <button type="button" class="docs-btn docs-btn-ghost" data-act="addCustom">+ Custom line</button>`}
           </div>
         </section>
 
@@ -346,10 +439,10 @@
         </section>
         ${type === 'invoice' ? '<div class="docs-warn docs-warn-soft">Check everything before saving: a tax invoice cannot be edited once issued.</div>' : ''}
       </div>
-      <div class="docs-foot">
-        <button type="button" class="docs-btn docs-btn-ghost" data-act="save" data-save-free>Save &amp; download PDF</button>
-        <button type="button" class="docs-btn docs-btn-ghost" data-act="sendEmail" ${draft.canSendEmail || state.customer.email ? '' : 'disabled title="Add the customer\'s email address to send it by email"'}>Save &amp; email</button>
-        <button type="button" class="docs-btn docs-btn-primary" data-act="send" ${draft.canSendWhatsApp ? '' : 'disabled title="This visitor has no WhatsApp number or did not agree to WhatsApp messages"'}>Save &amp; send on WhatsApp</button>
+      <div class="docs-foot docs-foot-save">
+        <button type="button" class="docs-btn docs-btn-ghost" data-act="save" data-save-free><span class="docs-long">Save &amp; download PDF</span><span class="docs-short">Save PDF</span></button>
+        <button type="button" class="docs-btn docs-btn-ghost" data-act="sendEmail" ${draft.canSendEmail || state.customer.email ? '' : 'disabled title="Add the customer\'s email address to send it by email"'}><span class="docs-long">Save &amp; email</span><span class="docs-short">Email</span></button>
+        <button type="button" class="docs-btn docs-btn-primary" data-act="send" ${draft.canSendWhatsApp ? '' : 'disabled title="This visitor has no WhatsApp number or did not agree to WhatsApp messages"'}><span class="docs-long">Save &amp; send on WhatsApp</span><span class="docs-short">WhatsApp</span></button>
       </div>
     `, { size: 'xl' });
 
@@ -368,7 +461,7 @@
           <label>Unit<input data-k="unit_label" maxlength="40" value="${esc(it.unit_label)}"></label>
           <label>Rate (${esc(sym)})<input data-k="unit_price" type="number" min="0" step="any" inputmode="decimal" value="${esc(it.unit_price)}"></label>
           <label>Disc %<input data-k="discount_pct" type="number" min="0" max="100" step="any" inputmode="decimal" value="${esc(it.discount_pct)}"></label>
-          <label>GST<select data-k="tax">${taxOptions(it)}</select></label>
+          <label>GST<select data-k="tax" ${isCredit ? `disabled ${lockedTitle}` : ''}>${taxOptions(it)}</select><span class="docs-tax-export" title="No GST is charged on an export">0% export</span></label>
           <div class="docs-item-amount"><span>Amount</span><b data-el="amt${i}"></b></div>
           <button type="button" class="docs-item-remove" data-remove="${i}" aria-label="Remove item" ${state.items.length === 1 ? 'disabled' : ''}>&times;</button>
         </div>`).join('');
@@ -379,6 +472,8 @@
       const supply = supplyFor(state, draft);
       const t = totals(state, supply);
       const m = (n) => money(n, cur().code, cur().code === 'INR' ? null : cur().symbol);
+      // An export has no GST: each line says so instead of showing its usual rate.
+      $('[data-el="items"]').classList.toggle('docs-items-export', supply === 'export');
       state.items.forEach((it, i) => { const b = $(`[data-el="amt${i}"]`); if (b) b.textContent = m(it._amount); });
       const note = {
         intra: 'CGST + SGST: the customer is in your state',
@@ -391,7 +486,9 @@
         : (unknownState ? 'Automatic: the customer\'s state is not filled in, so CGST + SGST is assumed. Enter the state or GSTIN to be sure.' : `Automatic: ${note}`);
       const cn = $('[data-el="currencyNote"]');
       cn.classList.toggle('hidden', cur().code === 'INR');
-      if (cur().code !== 'INR') cn.textContent = `1 ${cur().code} = \u20b9${cur().rate} (Settings \u203a Currencies). The total is about ${inr(t.grand * cur().rate)}.`;
+      // A credit note uses its invoice's rate; other documents today's rate from Settings.
+      const rateFrom = isCredit ? `the rate on ${draft.source.number}` : 'Settings \u203a Currencies';
+      if (cur().code !== 'INR') cn.textContent = `1 ${cur().code} = \u20b9${cur().rate} (${rateFrom}). The total is about ${inr(t.grand * cur().rate)}.`;
       const row = (k, v, cls = '') => `<div class="docs-total-row ${cls}"><span>${k}</span><b>${v}</b></div>`;
       $('[data-el="totals"]').innerHTML = [
         row('Subtotal', m(t.subtotal)),
@@ -404,17 +501,41 @@
       ].join('');
     };
 
+    // A typed GSTIN fills in an empty State (or the one it filled in before), and the note under it
+    // says when the GSTIN looks mistyped or is registered in another state than the one typed (the
+    // tax follows the GSTIN). `fill`: the GSTIN itself changed.
+    let filledState = '';
+    const checkGstinField = (done, fill) => {
+      if (isCredit) return;
+      if (fill) {
+        const typed = String(state.customer.state || '').trim();
+        const { state: fromGstin } = gstinNote(state.customer.gstin, '', { done });
+        if (fromGstin && (!typed || typed === filledState)) {
+          filledState = fromGstin;
+          state.customer.state = fromGstin;
+          $('[data-c="state"]').value = fromGstin;
+        }
+      }
+      const g = gstinNote(state.customer.gstin, state.customer.state, { done });
+      showFieldNote($('[data-el="gstinNote"]'), g.mismatch ? `${g.note} The tax follows the GSTIN.` : g.note);
+    };
+
     el.addEventListener('input', (e) => {
       const t = e.target;
       if (t.dataset.c) state.customer[t.dataset.c] = t.value;
       else if (t.dataset.f) state[t.dataset.f] = t.value;
-      else if (t.dataset.k && t.dataset.k !== 'tax') state.items[Number(t.closest('.docs-item').dataset.i)][t.dataset.k] = t.value;
-      else return;
+      else if (t.dataset.k && t.dataset.k !== 'tax') {
+        const it = state.items[Number(t.closest('.docs-item').dataset.i)];
+        it[t.dataset.k] = t.value;
+        if (t.dataset.k === 'unit_price') it._inr = Number(t.value || 0) * rateOf(state.currency);
+      } else return;
       if (t.dataset.c === 'email' && t.value.trim()) $('[data-act="sendEmail"]').disabled = false;
+      if (t.dataset.c === 'gstin' || t.dataset.c === 'state') checkGstinField(false, t.dataset.c === 'gstin');
       renderTotals();
     });
     el.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.dataset.c === 'gstin') { checkGstinField(true, true); renderTotals(); }
       if (t.dataset.el === 'supply') { state.supplyType = t.value; renderTotals(); }
       if (t.dataset.el === 'template') state.templateId = Number(t.value) || null;
       if (t.dataset.el === 'bank') state.bankAccountId = Number(t.value) || null;
@@ -432,30 +553,37 @@
         if (!t.checked) { state.customer.shippingAddress = ''; state.customer.shippingState = ''; }
       }
       if (t.dataset.el === 'currency') {
-        // Prices follow the currency: converted through the rupee at today's rates.
-        const from = cur();
+        // Prices follow the currency at today's rate, always worked out from the rupee price.
         state.currency = t.value;
-        const to = cur();
-        for (const it of state.items) it.unit_price = round2(Number(it.unit_price || 0) * from.rate / to.rate);
+        for (const it of state.items) it.unit_price = round2(Number(it._inr || 0) / rateOf(state.currency));
         renderItems();
       }
-      if (t.dataset.k === 'tax') {
+      if (t.dataset.k === 'tax' && !isCredit) {
         const it = state.items[Number(t.closest('.docs-item').dataset.i)];
         const opt = t.selectedOptions[0];
         it.tax_template_id = t.value ? Number(t.value) : null;
         it.gst_rate = Number(opt.dataset.rate);
         renderTotals();
       }
+      const blank = state.items.length === 1 && !state.items[0].name;
       if (t.dataset.el === 'addProduct' && t.value) {
         const p = draft.products.find((x) => String(x.id) === t.value);
         if (p) {
-          const blank = state.items.length === 1 && !state.items[0].name;
           const line = {
             product_id: p.id, name: p.name, hsn_code: p.hsn_code || '', quantity: 1, unit_label: p.unit_label || 'Unit',
-            unit_price: round2(Number(p.unit_price) / cur().rate), discount_pct: 0, gst_rate: Number(p.gst_rate),
+            unit_price: round2(Number(p.unit_price) / rateOf(state.currency)), discount_pct: 0, gst_rate: Number(p.gst_rate),
             tax_template_id: p.tax_template_id || (taxes.find((x) => x.rate === Number(p.gst_rate)) || {}).id || null,
+            _inr: Number(p.unit_price),
           };
           if (blank) state.items[0] = line; else state.items.push(line);
+          renderItems();
+        }
+        t.value = '';
+      }
+      if (t.dataset.el === 'addLine' && t.value) {
+        const l = invoiceLines[Number(t.value)];
+        if (l) {
+          if (blank) state.items[0] = { ...l }; else state.items.push({ ...l });
           renderItems();
         }
         t.value = '';
@@ -475,7 +603,7 @@
       const buttons = el.querySelectorAll('.docs-foot button');
       buttons.forEach((b) => { b.disabled = true; });
       const clicked = $(`[data-act="${send ? (channel === 'email' ? 'sendEmail' : 'send') : 'save'}"]`);
-      const label = clicked.textContent;
+      const label = clicked.innerHTML; // the long and the short label
       clicked.textContent = send ? 'Sending\u2026' : 'Saving\u2026';
       try {
         const customer = { ...state.customer };
@@ -487,7 +615,7 @@
           customerId: draft.customerId || null,
           saveCustomer: state.saveCustomer,
           customer,
-          items: state.items.map(({ _amount, ...rest }) => rest),
+          items: state.items.map(({ _amount, _inr, ...rest }) => rest),
           supplyType: state.supplyType,
           currency: state.currency,
           templateId: state.templateId,
@@ -496,7 +624,9 @@
           validUntil: state.validUntil,
           notes: state.notes,
           terms: state.terms,
-          reason: state.reason,
+          // The reason prints on a credit note; a revision's note is only for the history.
+          reason: isCredit ? state.reason : '',
+          ...(isRevise ? { revisionNote: String(state.revisionNote || '').trim() } : {}),
           send,
           channel,
         };
@@ -517,7 +647,7 @@
         buttons.forEach((b) => { b.disabled = false; });
         if (!draft.canSendWhatsApp) $('[data-act="send"]').disabled = true;
         if (!draft.canSendEmail && !state.customer.email) $('[data-act="sendEmail"]').disabled = true;
-        clicked.textContent = label;
+        clicked.innerHTML = label;
       }
     };
 
@@ -532,7 +662,7 @@
       if (act === 'close') close();
       if (act === 'settings') { close(); cfg.openSettings(); }
       if (act === 'addCustom') {
-        state.items.push(blankLine());
+        state.items.push(customLine());
         renderItems();
         el.querySelector(`.docs-item[data-i="${state.items.length - 1}"] [data-k="name"]`)?.focus();
       }
@@ -545,7 +675,10 @@
     });
 
     renderItems();
-    (isCredit ? $('[data-f="reason"]') : $('[data-c="company"]')).focus();
+    if (state.customer.gstin) checkGstinField(true, false);
+    // The pop-up itself takes the focus (overlay()), so a phone's keyboard doesn't open over it. On a
+    // computer a credit note starts at its reason, the one thing always typed.
+    if (isCredit && !window.matchMedia('(pointer: coarse)').matches) $('[data-f="reason"]').focus();
   }
 
   // ---------------------------------------------------------------------------
@@ -563,7 +696,8 @@
     creditNote: 'Issue credit note',
     cancel: 'Cancel document',
   };
-  const PRIMARY_ORDER = ['recordPayment', 'makeInvoice', 'makeProforma', 'accept'];
+  // The usual next step comes first: a quotation becomes a proforma invoice before a tax invoice.
+  const PRIMARY_ORDER = ['recordPayment', 'makeProforma', 'makeInvoice', 'accept'];
   const HISTORY_LABEL = {
     document_created: 'Made', document_sent: 'Sent', document_send_failed: 'Sending failed', document_accepted: 'Marked accepted',
     document_rejected: 'Marked rejected', document_reopened: 'Reopened', document_cancelled: 'Cancelled', document_expired: 'Expired',
@@ -572,20 +706,56 @@
 
   function historyDetail(h) {
     const x = h.details || {};
-    const bits = [x.reason, x.channel ? `by ${x.channel === 'email' ? 'email' : 'WhatsApp'}` : '', x.receipt, x.error].filter(Boolean);
+    const bits = [x.reason, x.revisionNote || x.note, x.channel ? `by ${x.channel === 'email' ? 'email' : 'WhatsApp'}` : '', x.receipt, x.error].filter(Boolean);
     return bits.length ? ` &middot; ${esc(bits.join(', '))}` : '';
   }
 
+  // "a", "a and b", "a, b and c"
+  const andList = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
+  // The box beside the total on a proforma or tax invoice: what is still due, or why nothing is.
+  function balanceBox(d, bal, derived, m) {
+    const box = (label, value, small, cls = '') => `<div class="${cls}"><span>${label}</span><b>${value}</b><small>${small}</small></div>`;
+    const paidLine = `Paid ${m(bal.paid)}${bal.credited ? `, credited ${m(bal.credited)}` : ''}`;
+    if (d.stage === 'cancelled' || d.stage === 'revised') {
+      const word = d.stage === 'cancelled' ? 'Cancelled' : 'Revised';
+      return box('Balance', `${word}, nothing due`, bal.paid || bal.credited ? paidLine : '', 'docs-summary-none');
+    }
+    if (d.type === 'proforma' && d.stage === 'invoiced') {
+      const inv = derived.find((x) => x.type === 'invoice');
+      const on = inv ? `<span class="docs-nowrap">${esc(inv.number)}</span>` : 'the tax invoice';
+      if (!(Number(bal.paid) > 0)) return box('Balance', 'Nothing paid on this proforma', `The amount is due on ${on}`, 'docs-summary-none');
+      if (Number(bal.paid) >= Number(bal.total)) return box('Paid', m(bal.paid), `Paid in full, counted on ${on}`);
+      return box('Paid', m(bal.paid), `The rest is due on ${on}`);
+    }
+    // Money received plus credit notes beyond the total is owed back to the customer.
+    const refund = Number(bal.refundDue ?? Math.max(round2(Number(bal.paid || 0) + Number(bal.credited || 0) - Number(bal.total || 0)), 0)) || 0;
+    if (refund > 0) return box('Refund due', m(refund), `Total ${m(bal.total)}: paid ${m(bal.paid)}, credited ${m(bal.credited)}`, 'docs-summary-refund');
+    if (bal.balance > 0) return box('Due', m(bal.balance), paidLine, 'docs-summary-due');
+    const credited = bal.status === 'credited' || (!bal.paid && bal.credited > 0 && bal.credited >= bal.total);
+    if (credited) return box('Credited', m(bal.credited), 'Nothing paid, nothing due');
+    return box('Paid', m(bal.paid), paidLine);
+  }
+
+  // The document open in the panel: a newer openDocument() call, or Back/Forward to another
+  // address while this one was loading, means this one gives up.
+  let openSeq = 0;
+
   async function openDocument(id, { onChange } = {}) {
+    const my = ++openSeq;
     if (window.LiscoPanels) window.LiscoPanels.opening('doc', id);
     let data;
     try {
       data = (await api(`/api/documents/${id}`)).data;
     } catch (err) {
+      if (my !== openSeq) return;
       if (window.LiscoPanels) window.LiscoPanels.closed('doc');
       cfg.toast(err.message, true);
       return;
     }
+    if (my !== openSeq) return;
+    // In the admin, the address names the open document (?doc=12); after Back it no longer does.
+    if (window.LiscoPanels && new URLSearchParams(location.search).get('doc') !== String(id)) return;
     const d = data.document;
     const actions = data.actions || [];
     const m = (n) => money(n, d.currency);
@@ -595,6 +765,20 @@
     const secondary = ['makeProforma', 'makeInvoice', 'accept', 'reject', 'reopen', 'revise', 'creditNote', 'recordPayment'].filter((a) => actions.includes(a) && a !== primary);
     const link = (doc) => `<button type="button" class="docs-chip" data-open-doc="${doc.id}"><b>${esc(doc.number)}</b> ${esc(doc.typeLabel || TYPE_LABEL[doc.type] || '')}${doc.stage ? ` &middot; ${esc((STAGE[doc.stage] || [doc.stage])[0])}` : ''}</button>`;
     const bal = data.balance;
+    const derived = data.derived || [];
+    const revisions = data.revisions || [];
+    // A quotation or proforma that already has a proforma or tax invoice made from it says so,
+    // with a link, since it cannot be made again (the server leaves those actions out).
+    const liveDerived = derived.filter((x) => !['cancelled', 'revised'].includes(x.stage) && ['proforma', 'invoice'].includes(x.type));
+    // A quotation can't be revised once a proforma or tax invoice stands on it, so on a version
+    // replaced by a revision, that document was made from a later one.
+    const madeFrom = d.type === 'proforma' ? 'this proforma invoice'
+      : (d.stage === 'revised' ? 'a later revision of this quotation' : 'this quotation');
+    const madeNote = ['quotation', 'proforma'].includes(d.type) && liveDerived.length
+      ? `<div class="docs-made-note" data-el="madeFrom">${andList(liveDerived.map((x) => `<button type="button" class="docs-link" data-open-doc="${x.id}">${esc(x.number)}</button>`))}
+          ${liveDerived.length > 1 ? 'were' : 'was'} made from ${madeFrom}.</div>`
+      : '';
+    const exportDoc = d.supplyType === 'export';
 
     const { el, close } = overlay(`
       <div class="docs-head">
@@ -611,7 +795,7 @@
           <div><span>Customer</span><b>${esc(d.customer.company || d.customer.name)}</b><small>${esc(d.customer.company ? d.customer.name : '')}${d.customer.gstin ? ` &middot; ${esc(d.customer.gstin)}` : ''}</small>
             ${d.customerId && cfg.openCustomer ? `<button type="button" class="docs-link" data-act="customer">Open customer</button>` : ''}</div>
           <div><span>Total</span><b>${m(d.totals.grand)}</b><small>${d.currency !== 'INR' ? `${inr(d.totals.grandInr)} at ${d.exchangeRate}` : `Taxable ${inr(d.totals.taxable)}`}</small></div>
-          ${bal ? `<div class="${bal.balance > 0 ? 'docs-summary-due' : ''}"><span>${bal.balance > 0 ? 'Due' : 'Paid'}</span><b>${m(bal.balance > 0 ? bal.balance : bal.paid)}</b><small>Paid ${m(bal.paid)}${bal.credited ? `, credited ${m(bal.credited)}` : ''}</small></div>` : ''}
+          ${bal ? balanceBox(d, bal, derived, m) : ''}
           ${d.validUntil && d.type !== 'credit_note' ? `<div><span>${d.type === 'quotation' ? 'Valid until' : d.type === 'proforma' ? 'Pay by' : 'Due date'}</span><b>${esc(fmtDate(d.validUntil))}</b><small>${d.type === 'quotation' && d.stage === 'expired' ? 'Past this date' : ''}</small></div>` : ''}
         </div>
         <div class="docs-meta-line">
@@ -620,6 +804,7 @@
           <span>Delivery: ${statusBadge(d)}${d.sentAt ? ` ${esc(fmtDate(d.sentAt))}` : ''}</span>
         </div>
         ${d.error ? `<div class="docs-card-error">${esc(d.error)}</div>` : ''}
+        ${madeNote}
 
         <div class="docs-actions">
           ${primary ? `<button type="button" class="docs-btn docs-btn-primary" data-do="${primary}">${ACTION_LABEL[primary]}</button>` : ''}
@@ -633,13 +818,13 @@
         <section class="docs-section">
           <h4>Items</h4>
           <div class="docs-lines">${data.items.map((it) => `
-            <div class="docs-line"><span><b>${esc(it.name)}</b><small>${it.quantity} ${esc(it.unit_label || '')} &times; ${m(it.unit_price)}${it.discount_pct ? ` &minus;${it.discount_pct}%` : ''} &middot; GST ${it.gst_rate}%${it.hsn_code ? ` &middot; HSN ${esc(it.hsn_code)}` : ''}</small></span><b>${m(it.line_total)}</b></div>`).join('')}</div>
+            <div class="docs-line"><span><b>${esc(it.name)}</b><small>${it.quantity} ${esc(it.unit_label || '')} &times; ${m(it.unit_price)}${it.discount_pct ? ` &minus;${it.discount_pct}%` : ''} &middot; ${exportDoc ? 'No GST (export)' : `GST ${it.gst_rate}%`}${it.hsn_code ? ` &middot; HSN ${esc(it.hsn_code)}` : ''}</small></span><b>${m(it.line_total)}</b></div>`).join('')}</div>
         </section>
 
-        ${data.source || data.revisions.length || data.derived.length ? `<section class="docs-section"><h4>Linked documents</h4><div class="docs-chips">
+        ${data.source || revisions.length || derived.length ? `<section class="docs-section"><h4>Linked documents</h4><div class="docs-chips">
           ${data.source ? `<span class="docs-chip-label">Made from</span>${link(data.source)}` : ''}
-          ${data.revisions.length ? `<span class="docs-chip-label">Revisions</span>${data.revisions.filter((r) => r.id !== d.id).map(link).join('')}` : ''}
-          ${data.derived.length ? `<span class="docs-chip-label">Made from this</span>${data.derived.map(link).join('')}` : ''}
+          ${revisions.length ? `<span class="docs-chip-label">Revisions</span>${revisions.filter((r) => r.id !== d.id).map(link).join('')}` : ''}
+          ${derived.length ? `<span class="docs-chip-label">Made from this</span>${derived.map(link).join('')}` : ''}
         </div></section>` : ''}
 
         ${bal ? `<section class="docs-section"><h4>Payments</h4>${data.payments.length ? `<div class="docs-lines">${data.payments.map((p) => `
@@ -721,6 +906,15 @@
   }
 
   function bindActions(container, docsById, refresh) {
+    // A list too wide for the screen scrolls sideways under its pinned columns (Date, Open / PDF):
+    // the wrapper is marked then, so those columns show a shadow where the rest slides under them.
+    const wrap = container.closest && container.closest('.table-wrap');
+    if (wrap && window.ResizeObserver) {
+      const check = () => wrap.classList.toggle('is-overflowing', wrap.scrollWidth > wrap.clientWidth + 1);
+      const ro = new ResizeObserver(check);
+      ro.observe(wrap);
+      if (wrap.firstElementChild) ro.observe(wrap.firstElementChild);
+    }
     container.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-doc-act]');
       if (btn) {
@@ -783,6 +977,63 @@
     '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry',
     '35': 'Andaman and Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other Territory',
   };
+  // Other spellings of a state, as the server reads them (server/utils/documents.js).
+  const STATE_ALIASES = {
+    'new delhi': 'Delhi', 'nct of delhi': 'Delhi', orissa: 'Odisha', pondicherry: 'Puducherry',
+    'j&k': 'Jammu and Kashmir', 'jammu & kashmir': 'Jammu and Kashmir', uttaranchal: 'Uttarakhand',
+    'daman and diu': 'Dadra and Nagar Haveli and Daman and Diu', 'dadra and nagar haveli': 'Dadra and Nagar Haveli and Daman and Diu',
+    'andaman & nicobar islands': 'Andaman and Nicobar Islands', tn: 'Tamil Nadu', up: 'Uttar Pradesh', mp: 'Madhya Pradesh',
+  };
+  function normState(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    if (/^\d{2}$/.test(raw) && STATE_CODES[raw]) return STATE_CODES[raw];
+    const lower = raw.toLowerCase();
+    if (STATE_ALIASES[lower]) return STATE_ALIASES[lower];
+    return Object.values(STATE_CODES).find((s) => s.toLowerCase() === lower) || raw;
+  }
+
+  const GSTIN_SHAPE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+  // Example GSTINs shown in placeholders and notes. Their check digits are right, so typing one in
+  // gives no warning.
+  const GSTIN_EXAMPLE = '27ABCDE1234F1Z0'; // Maharashtra
+  const GSTIN_EXAMPLE_GJ = '24ABCDE1234F1Z6'; // Gujarat
+  // The 15th character of a GSTIN is a check digit worked out from the first 14 (mod 36).
+  function gstinCheckChar(g) {
+    const CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    let sum = 0;
+    for (let i = 0; i < 14; i += 1) {
+      const p = CH.indexOf(g[i]) * (i % 2 ? 2 : 1);
+      sum += Math.floor(p / 36) + (p % 36);
+    }
+    return CH[(36 - (sum % 36)) % 36];
+  }
+
+  // What to say under a GSTIN field. `state` is the state the GSTIN is registered in ('' when it
+  // cannot tell). The server refuses a wrong shape, an unknown state code and a state that does not
+  // match; a check digit that does not match is only a warning (older GSTINs were typed without one).
+  // `done`: the person has left the field, so a short GSTIN is worth a word too.
+  function gstinNote(gstin, typedState, { done = true } = {}) {
+    const g = String(gstin || '').trim().toUpperCase();
+    if (!g) return { state: '', note: '', mismatch: false };
+    if (!GSTIN_SHAPE.test(g)) {
+      if (g.length !== 15) return { state: '', note: done || g.length > 15 ? `A GSTIN has 15 characters, e.g. ${GSTIN_EXAMPLE}.` : '', mismatch: false };
+      return { state: '', note: `This doesn't look like a GSTIN. A GSTIN is 2 digits, the 10-character PAN, then 3 more characters, e.g. ${GSTIN_EXAMPLE}.`, mismatch: false };
+    }
+    const state = STATE_CODES[g.slice(0, 2)] || '';
+    if (!state) return { state: '', note: `This GSTIN starts with ${g.slice(0, 2)}, which is not a GST state code (e.g. 27 for Maharashtra).`, mismatch: false };
+    const typed = normState(typedState);
+    if (typed && typed !== state) return { state, note: `This GSTIN is registered in ${state}, not ${typed}.`, mismatch: true };
+    if (gstinCheckChar(g) !== g[14]) return { state, note: 'Check this GSTIN for a typo: its last character does not match the rest.', mismatch: false };
+    return { state, note: '', mismatch: false };
+  }
+
+  // Shows (or hides) a short note under a field.
+  function showFieldNote(el, text) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
+  }
 
   window.LiscoDocs = {
     init(options) { Object.assign(cfg, options || {}); },
@@ -797,8 +1048,14 @@
     bindActions,
     inr,
     money,
+    round2,
     fmtDate,
     esc,
+    gstinNote,
+    showFieldNote,
+    normState,
     TYPE_LABEL,
+    GSTIN_EXAMPLE,
+    GSTIN_EXAMPLE_GJ,
   };
 })();
