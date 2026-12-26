@@ -367,6 +367,9 @@ body.admin-body {
 #view-reports.rep-loading .rep-panel { opacity: 0.55; transition: opacity 0.15s; }
 .rep-kpis { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .rep-kpis.rep-kpis-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rep-kpis.rep-kpis-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1600px) { .rep-kpis.rep-kpis-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .rep-kpis.rep-kpis-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1360px) { .rep-kpis.rep-kpis-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1080px) { .rep-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px) { .rep-kpis.rep-kpis-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -1052,6 +1055,8 @@ body.admin-body.view-inbox-active #pageSubtitle { display: none; }
 .dd-card-body textarea { min-height: 88px; }
 /* Tax invoice card: the LUT / bond number on its own row under the days and terms */
 .dd-card-body .dd-lut-group { grid-column: 1 / -1; }
+/* A card with no default-days field (sales order): terms use the full width. */
+.dd-card-body > .dd-terms-group:first-child { grid-column: 1 / -1; }
 .dd-lut-group .form-control { max-width: 340px; }
 .dd-wa-status { margin: 5px 0 0; padding-left: 14px; position: relative; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
 .dd-wa-status::before { content: ""; position: absolute; left: 1px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--gray-300); }

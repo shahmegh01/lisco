@@ -22,6 +22,7 @@
         <tr><td>Date</td><td>{{doc.date}}</td></tr>
         {{#if doc.dueDate}}<tr><td>{{doc.dueLabel}}</td><td>{{doc.dueDate}}</td></tr>{{/if}}
         {{#if doc.sourceNumber}}<tr><td>{{doc.sourceLabel}}</td><td>{{doc.sourceNumber}}</td></tr>{{/if}}
+        {{#if doc.poNumber}}<tr><td>Customer PO</td><td>{{doc.poNumber}}</td></tr>{{#if doc.poDate}}<tr><td>PO date</td><td>{{doc.poDate}}</td></tr>{{/if}}{{/if}}
         {{#if doc.enquiryCode}}<tr><td>Enquiry</td><td>{{doc.enquiryCode}}</td></tr>{{/if}}
       </table>
     </div>

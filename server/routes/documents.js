@@ -1,8 +1,9 @@
-// Sales documents: quotations, proforma invoices, tax invoices and credit notes.
+// Sales documents: quotations, sales orders, proforma invoices, tax invoices and credit notes.
 //
-// The flow: quotation -> (accepted) -> proforma invoice -> tax invoice -> credit note. A quotation
-// or proforma is never edited once made: it is revised (QT-...-R1) instead, and a tax invoice is
-// locked (GST) and can only be cancelled or reduced with a credit note.
+// The flow: quotation -> (accepted) -> sales order (optional) -> proforma invoice -> tax invoice ->
+// credit note. A quotation, sales order or proforma is never edited once made: it is revised
+// (QT-...-R1) instead, and a tax invoice is locked (GST) and can only be cancelled or reduced with a
+// credit note. A sales order becomes one proforma or one tax invoice.
 //
 // A salesperson works only on their own visitors' documents; an admin on everyone's. Only an
 // admin records payments, issues credit notes and cancels tax invoices.
@@ -112,6 +113,8 @@ function view(docRow, extra = {}) {
     notes: docRow.notes || '',
     terms: docRow.terms || '',
     reason: docRow.reason || '',
+    poNumber: docRow.customer_po_number || '',
+    poDate: docRow.customer_po_date || '',
     createdAt: docRow.created_at,
     sentAt: docRow.sent_at,
     conversationId: docRow.conversation_id || null,
@@ -137,9 +140,9 @@ const SETTING_LIMITS = {
   seller_name: 160, seller_gstin: 15, seller_address: 400, seller_state: 60, seller_phone: 40, seller_email: 160,
   seller_website: 200, bank_name: 120, bank_account_name: 160, bank_account_number: 34, bank_ifsc: 11, bank_branch: 120,
   upi_id: 80, quotation_validity_days: 3, proforma_validity_days: 3, invoice_due_days: 3,
-  quotation_terms: 4000, proforma_terms: 4000, invoice_terms: 4000,
-  doc_quotation_template: 120, doc_proforma_template: 120, doc_invoice_template: 120, doc_credit_note_template: 120, doc_template_language: 10,
-  doc_quotation_template_language: 10, doc_proforma_template_language: 10, doc_invoice_template_language: 10, doc_credit_note_template_language: 10,
+  quotation_terms: 4000, sales_order_terms: 4000, proforma_terms: 4000, invoice_terms: 4000,
+  doc_quotation_template: 120, doc_sales_order_template: 120, doc_proforma_template: 120, doc_invoice_template: 120, doc_credit_note_template: 120, doc_template_language: 10,
+  doc_quotation_template_language: 10, doc_sales_order_template_language: 10, doc_proforma_template_language: 10, doc_invoice_template_language: 10, doc_credit_note_template_language: 10,
   doc_lut_number: 50,
 };
 // How a setting is named in a message (the others by their key).
@@ -182,7 +185,7 @@ router.put('/settings', requireAuth, requireAdmin, async (req, res) => {
     for (const k of ['quotation_validity_days', 'proforma_validity_days', 'invoice_due_days']) {
       if (updates[k] !== undefined && (!/^\d{1,3}$/.test(updates[k]) || Number(updates[k]) > 365)) throw new InputError('Days must be 0 to 365');
     }
-    for (const k of ['doc_quotation_template', 'doc_proforma_template', 'doc_invoice_template', 'doc_credit_note_template']) {
+    for (const k of ['doc_quotation_template', 'doc_sales_order_template', 'doc_proforma_template', 'doc_invoice_template', 'doc_credit_note_template']) {
       if (updates[k] && !/^[a-z0-9_]+$/.test(updates[k])) throw new InputError('Template names use lowercase letters, numbers and _ only');
     }
     for (const k of Object.keys(updates).filter((x) => x.endsWith('_language'))) {
@@ -304,10 +307,13 @@ function itemsFromDocument(rows) {
 
 // What may be made from a document: type -> allowed source types.
 const CONVERSIONS = {
-  proforma: ['quotation'],
-  invoice: ['quotation', 'proforma'],
+  sales_order: ['quotation'],
+  proforma: ['quotation', 'sales_order'],
+  invoice: ['quotation', 'sales_order', 'proforma'],
   credit_note: ['invoice'],
 };
+// Documents that carry the customer's purchase order (PO) number and date.
+const PO_TYPES = ['sales_order', 'proforma', 'invoice'];
 
 // Checks that `type` can be made from `source` (a conversion) or that it is a revision. It runs
 // again inside the transaction that saves the new document, so two quick clicks cannot both pass.
@@ -315,10 +321,10 @@ async function checkSource(type, source, mode, user) {
   const label = docs.DOC_TYPES[source.doc_type].label.toLowerCase();
   if (mode === 'revise') {
     if (source.doc_type !== type) throw new InputError('A revision has the same type as the original');
-    if (!['quotation', 'proforma'].includes(type)) throw new InputError('Tax invoices and credit notes cannot be revised. Cancel it or issue a credit note.');
+    if (!['quotation', 'sales_order', 'proforma'].includes(type)) throw new InputError('Tax invoices and credit notes cannot be revised. Cancel it or issue a credit note.');
     if (source.stage === 'revised') throw new InputError(`This ${label} was already revised. Revise the newest version.`);
-    if (type === 'proforma' && source.stage !== 'open') throw new InputError(`This proforma invoice is ${docs.STAGE_LABELS[source.stage].toLowerCase()} and cannot be revised`);
-    if (type === 'quotation') {
+    if (['proforma', 'sales_order'].includes(type) && source.stage !== 'open') throw new InputError(`This ${label} is ${docs.STAGE_LABELS[source.stage].toLowerCase()} and cannot be revised`);
+    if (['quotation', 'sales_order'].includes(type)) {
       const made = sales.conversionMessage(source, await sales.liveConversions(source), 'revise');
       if (made) throw new InputError(made);
     }
@@ -331,8 +337,12 @@ async function checkSource(type, source, mode, user) {
   if (source.doc_type === 'quotation' && ['rejected', 'revised'].includes(source.stage)) {
     throw new InputError(source.stage === 'rejected' ? 'This quotation was rejected. Reopen it first.' : 'This quotation was revised. Use the newest version.');
   }
-  // A quotation becomes one proforma or one tax invoice; another only after that one is cancelled.
-  if (source.doc_type === 'quotation') {
+  // A quotation becomes one sales order, proforma or tax invoice, and a sales order one proforma or
+  // tax invoice; another only after that one is cancelled.
+  if (['quotation', 'sales_order'].includes(source.doc_type)) {
+    if (source.doc_type === 'sales_order' && source.stage !== 'open') {
+      throw new InputError(source.stage === 'revised' ? 'This sales order was revised. Use the newest version.' : `This sales order is ${docs.STAGE_LABELS[source.stage].toLowerCase()}`);
+    }
     const made = sales.conversionMessage(source, await sales.liveConversions(source), 'make', type);
     if (made) throw new InputError(made);
   }
@@ -369,6 +379,8 @@ router.get('/draft', requireAuth, async (req, res) => {
     let templateId = null;
     let branchId = null;
     let bankAccountId = null;
+    let poNumber = '';
+    let poDate = '';
     const fromId = Number(req.query.fromId || 0);
     if (fromId) {
       const { docRow, enquiry: en } = await documentFor(fromId, req.user);
@@ -382,6 +394,11 @@ router.get('/draft', requireAuth, async (req, res) => {
       currency = docRow.currency_code || 'INR';
       branchId = docRow.company_branch_id || null;
       bankAccountId = docRow.bank_account_id || null;
+      // The customer's PO goes on with the order: to its proforma and tax invoice.
+      if (PO_TYPES.includes(type)) {
+        poNumber = docRow.customer_po_number || '';
+        poDate = docRow.customer_po_date || '';
+      }
       if (mode === 'revise') {
         notes = docRow.notes || '';
         terms = docRow.terms || '';
@@ -427,7 +444,7 @@ router.get('/draft', requireAuth, async (req, res) => {
         };
       }
     }
-    const termsKey = { quotation: 'quotation_terms', proforma: 'proforma_terms', invoice: 'invoice_terms' }[type];
+    const termsKey = { quotation: 'quotation_terms', sales_order: 'sales_order_terms', proforma: 'proforma_terms', invoice: 'invoice_terms' }[type];
     if (validUntil === null) validUntil = defaultValidity(type, settings);
     if (terms === null) terms = termsKey ? settings[termsKey] : '';
     const products = await db.query(
@@ -474,6 +491,9 @@ router.get('/draft', requireAuth, async (req, res) => {
       dueLabel: docs.dueLabel(type),
       notes,
       terms,
+      hasPo: PO_TYPES.includes(type),
+      poNumber,
+      poDate,
       creditable,
       templateId: templateId || (templates.find((t) => t.isDefault) || templates[0] || {}).id || null,
       templates,
@@ -596,7 +616,8 @@ function parseCustomer(raw = {}, { knownGstins = [] } = {}) {
 }
 
 // Saves a new document (or a revision) and what it means for the one it was made from, all in one
-// transaction. Returns { id, movedPaid }: movedPaid is the advance carried over to a revised proforma.
+// transaction. Returns { id, movedPaid, number, orderInvoiced }: movedPaid is the advance carried over
+// to a revised proforma; orderInvoiced the sales order this tax invoice made Invoiced.
 async function createDocument({ type, enquiry, body, user, source, mode }) {
   const settings = await docs.getSettings();
   const credit = type === 'credit_note';
@@ -660,13 +681,23 @@ async function createDocument({ type, enquiry, body, user, source, mode }) {
   const dueLabel = docs.dueLabel(type);
   let validUntil = text(body.validUntil, dueLabel, { max: 10 });
   if (validUntil && !isRealDate(validUntil)) throw new InputError(`${dueLabel} must be a date`);
-  if (validUntil && ['quotation', 'proforma'].includes(type) && validUntil < sales.today()) {
+  if (validUntil && ['quotation', 'sales_order', 'proforma'].includes(type) && validUntil < sales.today()) {
     // A revision that keeps the old, past date gets the usual validity; a past date typed in is refused.
     if (mode === 'revise' && validUntil === String(source.valid_until || '')) validUntil = defaultValidity(type, settings);
     else throw new InputError(`${dueLabel} date is in the past. Choose today or a later date.`);
   }
   const notes = text(body.notes, 'Notes', { max: 4000 });
   const terms = text(body.terms, 'Terms', { max: 4000 });
+  // The customer's purchase order: on a sales order, and on the proforma and tax invoice made from it.
+  let poNumber = '';
+  let poDate = '';
+  if (PO_TYPES.includes(type)) {
+    poNumber = text(body.poNumber, 'Customer PO number', { max: 60 });
+    poDate = text(body.poDate, 'PO date', { max: 10 });
+    if (poDate && !isRealDate(poDate)) throw new InputError('PO date must be a date');
+    if (poDate && poDate > sales.today()) throw new InputError('PO date is in the future. The customer\'s order must be dated today or earlier.');
+    if (poDate && !poNumber) throw new InputError('Enter the customer PO number, or leave the PO date empty');
+  }
   let templateId = Number(body.templateId) || null;
   if (templateId) {
     const t = await db.get('SELECT id FROM print_templates WHERE id = ? AND doc_type = ? AND is_active = 1', [templateId, type]);
@@ -694,6 +725,7 @@ async function createDocument({ type, enquiry, body, user, source, mode }) {
         }
         // A revised proforma takes over the payments already received against it.
         let movedPaid = 0;
+        let orderInvoiced = null;
         if (mode === 'revise' && type === 'proforma') {
           const p = await db.get('SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE document_id = ?', [src.id]);
           movedPaid = docs.round2(Number(p.paid || 0));
@@ -729,14 +761,16 @@ async function createDocument({ type, enquiry, body, user, source, mode }) {
           `INSERT INTO sales_documents (doc_type, doc_number, enquiry_id, customer_id, source_document_id, revision_of_id, revision_no, created_by, status, stage,
              customer_name, customer_company, customer_gstin, customer_address, customer_state, customer_phone, customer_email, shipping_address, shipping_state,
              supply_type, currency_code, exchange_rate, subtotal, discount_total, taxable_total, cgst_total, sgst_total, igst_total, grand_total, grand_total_inr,
-             payment_status, print_template_id, valid_until, notes, terms, reason, seller_json, public_token, created_at, company_branch_id, bank_account_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             payment_status, print_template_id, valid_until, notes, terms, reason, seller_json, public_token, created_at, company_branch_id, bank_account_id,
+             customer_po_number, customer_po_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [type, number, enquiry.id, customerId, src && mode !== 'revise' ? src.id : (src ? src.source_document_id || null : null), revisionOfId, revisionNo, user.id, stage,
             customer.name, customer.company, customer.gstin, customer.address, customer.state, customer.phone, customer.email, customer.shippingAddress, customer.shippingState,
             supplyType, currency.code, exchangeRate, totals.subtotal, totals.discount_total, totals.taxable_total, totals.cgst_total, totals.sgst_total, totals.igst_total,
             totals.grand_total, docs.round2(totals.grand_total * exchangeRate),
             paymentStatus, templateId, validUntil, notes, terms, reason, JSON.stringify(seller), docs.newToken(), nowStr(),
-            chosen.branch ? chosen.branch.id : null, chosen.bank && ['proforma', 'invoice'].includes(type) ? chosen.bank.id : null]
+            chosen.branch ? chosen.branch.id : null, chosen.bank && ['proforma', 'invoice'].includes(type) ? chosen.bank.id : null,
+            poNumber, poDate]
         );
         const id = Number(result.insertId ?? result.lastInsertRowid ?? result.lastID);
         for (const l of lines) {
@@ -755,6 +789,12 @@ async function createDocument({ type, enquiry, body, user, source, mode }) {
           if (next && next !== src.stage) {
             await db.run('UPDATE sales_documents SET stage = ?, stage_at = ?, stage_by = ?, updated_at = ? WHERE id = ?', [next, nowStr(), user.id, nowStr(), src.id]);
           }
+          // A tax invoice made from a sales order (or from its proforma) makes the order Invoiced.
+          if (type === 'invoice' && mode !== 'revise') {
+            const before = await sales.orderOf(src);
+            const after = before && await sales.refreshOrderStage(before, user.id);
+            if (before && after && before.stage !== after.stage) orderInvoiced = after;
+          }
         }
         if (movedPaid > 0) {
           await db.run('UPDATE payments SET document_id = ?, customer_id = ? WHERE document_id = ?', [id, customerId, src.id]);
@@ -763,7 +803,7 @@ async function createDocument({ type, enquiry, body, user, source, mode }) {
         }
         if (src && src.doc_type === 'invoice') await sales.refreshPaymentStatus(src.id);
         if (type === 'invoice') await sales.refreshPaymentStatus(id);
-        return { id, movedPaid };
+        return { id, movedPaid, number, orderInvoiced };
       });
     } catch (err) {
       if (!isUniqueViolation(err) || attempt === 4 || mode === 'revise') throw err;
@@ -916,7 +956,7 @@ router.post('/', requireAuth, async (req, res) => {
   try {
     const b = req.body || {};
     const type = b.type;
-    if (!docs.DOC_TYPES[type]) throw new InputError('Choose quotation, proforma invoice, tax invoice or credit note');
+    if (!docs.DOC_TYPES[type]) throw new InputError('Choose quotation, sales order, proforma invoice, tax invoice or credit note');
     const mode = b.mode === 'revise' ? 'revise' : 'new';
     let enquiry;
     let source = null;
@@ -933,7 +973,7 @@ router.post('/', requireAuth, async (req, res) => {
     // "What changed?" on a revision: kept in the history, never printed. (Older screens sent it as
     // `reason`.)
     const revisionNote = mode === 'revise' ? text(b.revisionNote !== undefined ? b.revisionNote : b.reason, 'What changed', { max: 1000 }) : '';
-    const { id: docId, movedPaid } = await createDocument({ type, enquiry, body: b, user: req.user, source, mode });
+    const { id: docId, movedPaid, number: docNumber, orderInvoiced } = await createDocument({ type, enquiry, body: b, user: req.user, source, mode });
     await logActivity({
       actorUserId: req.user.id, entityType: 'document', entityId: docId, action: mode === 'revise' ? 'document_revised' : 'document_created',
       details: {
@@ -942,6 +982,12 @@ router.post('/', requireAuth, async (req, res) => {
       },
       ipAddress: req.ip,
     });
+    if (orderInvoiced) {
+      await logActivity({
+        actorUserId: req.user.id, entityType: 'document', entityId: orderInvoiced.id, action: 'document_invoiced',
+        details: { number: orderInvoiced.doc_number, note: `Tax invoice ${docNumber}` }, ipAddress: req.ip,
+      });
+    }
     let docRow = await db.get('SELECT * FROM sales_documents WHERE id = ?', [docId]);
     let send = null;
     if (b.send === true || b.send === 'true') {
@@ -1004,9 +1050,9 @@ async function listFilter(q, user) {
   if (search) {
     // A search box is not a pattern box: % and _ typed by a person match themselves. The escape
     // character is '!', as in the enquiry search.
-    where += " AND (d.doc_number LIKE ? ESCAPE '!' OR d.customer_company LIKE ? ESCAPE '!' OR d.customer_name LIKE ? ESCAPE '!' OR en.enquiry_code LIKE ? ESCAPE '!' OR d.customer_gstin LIKE ? ESCAPE '!')";
+    where += " AND (d.doc_number LIKE ? ESCAPE '!' OR d.customer_company LIKE ? ESCAPE '!' OR d.customer_name LIKE ? ESCAPE '!' OR en.enquiry_code LIKE ? ESCAPE '!' OR d.customer_gstin LIKE ? ESCAPE '!' OR d.customer_po_number LIKE ? ESCAPE '!')";
     const s = `%${search.replace(/[!%_]/g, (m) => `!${m}`)}%`;
-    params.push(s, s, s, s, s);
+    params.push(s, s, s, s, s, s);
   }
   return { where, params };
 }
@@ -1081,7 +1127,7 @@ router.get('/summary', requireAuth, async (req, res) => {
 // ---------------------------------------------------------------------------
 
 const ACTIVITY_LABELS = {
-  document_created: 'Created', document_revised: 'Created as a revision', document_sent: 'Sent', document_accepted: 'Marked accepted',
+  document_created: 'Created', document_revised: 'Created as a revision', document_invoiced: 'Invoiced', document_sent: 'Sent', document_accepted: 'Marked accepted',
   document_rejected: 'Marked rejected', document_reopened: 'Reopened', document_cancelled: 'Cancelled', payment_recorded: 'Payment recorded',
   payment_deleted: 'Payment removed',
 };
@@ -1158,7 +1204,7 @@ async function branchAndBank(docRow, user) {
   return { branch, bank };
 }
 
-// Accept, reject or reopen a quotation; cancel a proforma, tax invoice or credit note.
+// Accept, reject or reopen a quotation; cancel a sales order, proforma, tax invoice or credit note.
 const STAGE_ACTIONS = {
   accept: { to: 'accepted', log: 'document_accepted' },
   reject: { to: 'rejected', log: 'document_rejected', needsReason: true },
@@ -1174,6 +1220,7 @@ router.post('/:id/stage', requireAuth, async (req, res) => {
     if (!spec) throw new InputError('Unknown action');
     const reason = text((req.body || {}).reason, 'Reason', { max: 1000 });
     let proformaReopened = null;
+    let orderReopened = null;
     // Checked and saved in one transaction, so a payment or a new document saved at the same
     // moment cannot slip past the checks.
     const docRow = await db.transaction(async () => {
@@ -1206,6 +1253,12 @@ router.post('/:id/stage', requireAuth, async (req, res) => {
           proformaReopened = pi;
         }
       }
+      // A cancelled tax invoice gives its sales order back too: the order is Open again.
+      if (action === 'cancel' && row.doc_type === 'invoice') {
+        const before = await sales.orderOf(row);
+        const after = before && await sales.refreshOrderStage(before, req.user.id);
+        if (before && after && before.stage !== after.stage) orderReopened = after;
+      }
       return row;
     });
     await logActivity({ actorUserId: req.user.id, entityType: 'document', entityId: docRow.id, action: spec.log, details: { number: docRow.doc_number, reason: reason || undefined }, ipAddress: req.ip });
@@ -1213,6 +1266,12 @@ router.post('/:id/stage', requireAuth, async (req, res) => {
       await logActivity({
         actorUserId: req.user.id, entityType: 'document', entityId: proformaReopened.id, action: 'document_reopened',
         details: { number: proformaReopened.doc_number, reason: `${docRow.doc_number} was cancelled` }, ipAddress: req.ip,
+      });
+    }
+    if (orderReopened) {
+      await logActivity({
+        actorUserId: req.user.id, entityType: 'document', entityId: orderReopened.id, action: 'document_reopened',
+        details: { number: orderReopened.doc_number, reason: `${docRow.doc_number} was cancelled` }, ipAddress: req.ip,
       });
     }
     const updated = await db.get('SELECT * FROM sales_documents WHERE id = ?', [docRow.id]);

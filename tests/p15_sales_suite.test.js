@@ -92,7 +92,7 @@ test('P15-1: the setup is seeded: GST rates, currencies, one print template per 
   const cur = (await call('GET', '/api/sales-setup/currencies', admin)).body.currencies;
   assert.deepEqual(cur.map((c) => c.code), ['INR', 'AED', 'EUR', 'GBP', 'USD']);
   const tpl = (await call('GET', '/api/sales-setup/print-templates', admin)).body.templates;
-  assert.deepEqual([...new Set(tpl.map((t) => t.docType))].sort(), ['credit_note', 'invoice', 'proforma', 'quotation', 'receipt']);
+  assert.deepEqual([...new Set(tpl.map((t) => t.docType))].sort(), ['credit_note', 'invoice', 'proforma', 'quotation', 'receipt', 'sales_order']);
   assert.ok(tpl.every((t) => t.isDefault && t.isSystem));
   const products = (await call('GET', '/api/products', admin)).body.products;
   assert.ok(products.every((p) => p.tax_template_id && p.tax_name === 'GST 18%'));

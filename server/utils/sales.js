@@ -303,32 +303,78 @@ async function expireQuotations() {
   );
 }
 
-// Proforma and tax invoices made from this quotation (or from another version of it) that still
-// stand, i.e. are not cancelled or replaced by a revision. A quotation becomes one proforma or one
-// tax invoice; another can be made only after that one is cancelled.
+// Documents made from this quotation or sales order (or from another version of it) that still
+// stand, i.e. are not cancelled or replaced by a revision. A quotation becomes one sales order,
+// proforma or tax invoice; a sales order one proforma or tax invoice. Another can be made only
+// after that one is cancelled.
+const CONVERTS_TO = { quotation: ['sales_order', 'proforma', 'invoice'], sales_order: ['proforma', 'invoice'] };
+
 async function liveConversions(docRow) {
-  if (!docRow || docRow.doc_type !== 'quotation') return [];
+  const types = docRow && CONVERTS_TO[docRow.doc_type];
+  if (!types) return [];
   const rootId = docRow.revision_of_id || docRow.id;
   return db.query(
     `SELECT d.* FROM sales_documents d
-     WHERE d.doc_type IN ('proforma', 'invoice') AND d.stage NOT IN ('cancelled', 'revised')
+     WHERE d.doc_type IN (${types.map(() => '?').join(', ')}) AND d.stage NOT IN ('cancelled', 'revised')
        AND d.source_document_id IN (SELECT q.id FROM sales_documents q WHERE q.id = ? OR q.revision_of_id = ?)
      ORDER BY d.id`,
-    [rootId, rootId]
+    [...types, rootId, rootId]
   );
 }
 
-// Why this cannot be done to a quotation that already became a proforma or tax invoice, or ''
-// when nothing was made from it. `action`: make (a proforma or tax invoice), revise, reopen, reject.
+// The sales order a document belongs to: itself, the one it was made from, or the one its proforma
+// was made from. null when there is none.
+async function orderOf(docRow) {
+  let row = docRow;
+  for (let i = 0; row && i < 4; i += 1) {
+    if (row.doc_type === 'sales_order') return row;
+    if (!row.source_document_id) return null;
+    row = await db.get('SELECT * FROM sales_documents WHERE id = ?', [row.source_document_id]);
+  }
+  return null;
+}
+
+// A sales order is Invoiced while a tax invoice made from it (or from the proforma made from it)
+// stands, and Open again when that invoice is cancelled. Cancelled and revised orders stay so.
+async function refreshOrderStage(order, userId = null) {
+  const so = order && (await orderOf(order));
+  if (!so) return null;
+  const row = await db.get('SELECT * FROM sales_documents WHERE id = ?', [so.id]);
+  if (!row || ['cancelled', 'revised'].includes(row.stage)) return row;
+  const invoice = await db.get(
+    `SELECT d.id FROM sales_documents d
+     WHERE d.doc_type = 'invoice' AND d.stage <> 'cancelled'
+       AND (d.source_document_id = ? OR d.source_document_id IN (
+         SELECT p.id FROM sales_documents p WHERE p.doc_type = 'proforma' AND p.source_document_id = ? AND p.stage NOT IN ('cancelled', 'revised')))`,
+    [row.id, row.id]
+  );
+  const next = invoice ? 'invoiced' : 'open';
+  if (next !== row.stage) {
+    await db.run('UPDATE sales_documents SET stage = ?, stage_reason = ?, stage_at = ?, stage_by = ?, updated_at = ? WHERE id = ?',
+      [next, '', nowStr(), userId, nowStr(), row.id]);
+  }
+  return { ...row, stage: next };
+}
+
+// Why this cannot be done to a quotation or sales order that something was already made from, or
+// '' when nothing was. `action`: make (a sales order, proforma or tax invoice), revise, reopen,
+// reject, cancel. `type`: what was being made.
 function conversionMessage(docRow, conversions, action = 'make', type = '') {
   const made = (conversions || [])[0];
   if (!made) return '';
   const n = made.doc_number;
-  const from = Number(made.source_document_id) === Number(docRow.id) ? 'this quotation' : 'an earlier version of this quotation';
+  const what = (docs.DOC_TYPES[docRow.doc_type] || docs.DOC_TYPES.quotation).label.toLowerCase();
+  const from = Number(made.source_document_id) === Number(docRow.id) ? `this ${what}` : `an earlier version of this ${what}`;
   const openProforma = made.doc_type === 'proforma' && made.stage === 'open';
-  if (action === 'make') return `${n} was already made from ${from}.${openProforma && type === 'invoice' ? ` Make the tax invoice from ${n}.` : ''}`;
-  if (action === 'revise') return `${n} was already made from ${from}, so it can't be revised.${openProforma ? ` Revise ${n} instead.` : ''}`;
-  const verb = { reopen: 'reopened', reject: 'rejected' }[action] || 'changed';
+  const openOrder = made.doc_type === 'sales_order' && made.stage === 'open';
+  if (action === 'make') {
+    let next = '';
+    if (openProforma && type === 'invoice') next = ` Make the tax invoice from ${n}.`;
+    else if (openOrder && ['proforma', 'invoice'].includes(type)) next = ` Make the ${docs.DOC_TYPES[type].label.toLowerCase()} from ${n}.`;
+    return `${n} was already made from ${from}.${next}`;
+  }
+  if (action === 'revise') return `${n} was already made from ${from}, so it can't be revised.${openProforma || openOrder ? ` Revise ${n} instead.` : ''}`;
+  const verb = { reopen: 'reopened', reject: 'rejected', cancel: 'cancelled' }[action] || 'changed';
   return `${n} was already made from ${from}, so it can't be ${verb}. Cancel ${n} first.`;
 }
 
@@ -347,8 +393,17 @@ function allowedActions(docRow, user, balance, { conversions = [] } = {}) {
     a.reject = !converted && (s === 'open' || s === 'expired');
     a.reopen = !converted && (s === 'accepted' || s === 'rejected');
     a.revise = !converted && s !== 'revised';
-    a.makeProforma = !converted && (s === 'open' || s === 'accepted' || s === 'expired');
+    a.makeOrder = !converted && (s === 'open' || s === 'accepted' || s === 'expired');
+    a.makeProforma = a.makeOrder;
+    a.makeInvoice = a.makeOrder;
+  } else if (t === 'sales_order') {
+    // An open order becomes one proforma or one tax invoice. While one stands it is not changed or
+    // cancelled: cancel that document first.
+    const converted = conversions.length > 0;
+    a.revise = s === 'open' && !converted;
+    a.makeProforma = s === 'open' && !converted;
     a.makeInvoice = a.makeProforma;
+    a.cancel = s === 'open' && !converted;
   } else if (t === 'proforma') {
     a.revise = s === 'open';
     a.makeInvoice = s === 'open';
@@ -386,6 +441,8 @@ module.exports = {
   refreshPaymentStatus,
   expireQuotations,
   liveConversions,
+  orderOf,
+  refreshOrderStage,
   conversionMessage,
   allowedActions,
 };

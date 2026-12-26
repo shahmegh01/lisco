@@ -15,6 +15,7 @@ const { findBrowserExecutable } = require('./urlCrawler');
 
 const TEMPLATE_TYPES = {
   quotation: 'Quotation',
+  sales_order: 'Sales order',
   proforma: 'Proforma invoice',
   invoice: 'Tax invoice',
   credit_note: 'Credit note',
@@ -274,15 +275,16 @@ function checkTemplate(source, docType) {
 const VARIABLE_GUIDE = [
   { group: 'Document', vars: [
     ['doc.title', 'QUOTATION, TAX INVOICE ...'], ['doc.typeLabel', 'Quotation, Tax invoice ...'], ['doc.number', 'QT-2026-27-0001'],
-    ['doc.date', 'Date made'], ['doc.dueLabel', 'Valid until / Pay by / Due date'], ['doc.dueDate', 'That date'],
+    ['doc.date', 'Date made'], ['doc.dueLabel', 'Valid until / Delivery by / Pay by / Due date'], ['doc.dueDate', 'That date'],
     ['doc.sourceLabel', 'Against quotation ...'], ['doc.sourceNumber', 'Number it was made from'], ['doc.enquiryCode', 'Enquiry ID'],
+    ['doc.poNumber', "Customer's PO number (sales orders, and the invoices made from one)"], ['doc.poDate', 'PO date'],
     ['doc.placeOfSupply', 'Customer state'], ['doc.supplyLabel', 'Within state (CGST + SGST) ...'], ['doc.notes', 'Notes'],
     ['doc.terms', 'Terms and conditions'], ['doc.reason', 'Credit note reason'], ['doc.stageLabel', 'Open, Accepted, Cancelled ...'],
     ['doc.exportNote', 'Supply meant for export under LUT/bond without payment of IGST (export tax invoices)'],
     ['doc.lutNumber', 'LUT / bond number (Settings > Documents)'],
   ] },
   { group: 'Yes / no switches (use with {{#if}})', vars: [
-    ['doc.isQuotation', ''], ['doc.isProforma', ''], ['doc.isInvoice', ''], ['doc.isCreditNote', ''], ['doc.isCancelled', ''],
+    ['doc.isQuotation', ''], ['doc.isSalesOrder', ''], ['doc.isProforma', ''], ['doc.isInvoice', ''], ['doc.isCreditNote', ''], ['doc.isCancelled', ''],
     ['doc.isIntra', 'CGST + SGST'], ['doc.isInter', 'IGST'], ['doc.isExport', 'No GST'], ['doc.isExportInvoice', 'Export tax invoice'],
     ['doc.showBank', 'Proforma and tax invoice'],
     ['totals.hasDiscount', ''], ['totals.hasRoundOff', ''], ['currency.isForeign', 'Not in rupees'], ['payment.hasPayments', ''], ['payment.hasCredit', 'Credit notes issued'], ['payment.hasRefund', 'Refund due'],
@@ -331,6 +333,7 @@ const VARIABLE_GUIDE = [
 const OLD_STANDARD_HTML = new Set([
   '6c8021d740e0f56428df5e6301eab16043fd6d5073bfced0fbd44edf71de538b', // before the export LUT line
   'ef0808039ceaa08da3e25ca608f2d7f5a30616ee82f6286847e96fcf5fcc1876', // before the credit note and refund lines
+  '07d0c1d78a1a667b9ebca2da2d9ae3f8dc9c8e8610a5a1084cb8eba3b9f61d86', // before the customer PO lines
 ]);
 let upgraded = null;
 
@@ -497,6 +500,9 @@ function buildContext(docRow, items, extra = {}) {
       dueDate: docRow.valid_until ? docs.formatDate(docRow.valid_until) : '',
       sourceLabel: extra.sourceLabel || '',
       sourceNumber: extra.sourceNumber || '',
+      // The customer's purchase order (sales orders, and the proforma and tax invoice made from one).
+      poNumber: docRow.customer_po_number || '',
+      poDate: docRow.customer_po_number && docRow.customer_po_date ? docs.formatDate(docRow.customer_po_date) : '',
       enquiryCode: extra.enquiryCode || '',
       placeOfSupply: [docRow.customer_state, docs.stateCode(docRow.customer_state) ? `(${docs.stateCode(docRow.customer_state)})` : ''].filter(Boolean).join(' ') || (supply === 'export' ? 'Outside India' : '-'),
       supplyLabel: SUPPLY_LABELS[supply] || '',
@@ -509,6 +515,7 @@ function buildContext(docRow, items, extra = {}) {
       stage: docRow.stage,
       stageLabel: docs.STAGE_LABELS[docRow.stage] || '',
       isQuotation: docRow.doc_type === 'quotation',
+      isSalesOrder: docRow.doc_type === 'sales_order',
       isProforma: docRow.doc_type === 'proforma',
       isInvoice: docRow.doc_type === 'invoice',
       isCreditNote: docRow.doc_type === 'credit_note',
@@ -623,6 +630,8 @@ function sampleContext(docType, settings, currency) {
     subtotal: 98400, discount_total: 4200, taxable_total: 93700, cgst_total: 8211, sgst_total: 8211, igst_total: 0,
     grand_total: 110122, grand_total_inr: 110122, exchange_rate: 1, currency_code: currency ? currency.code : 'INR',
     notes: 'Delivery within 3 weeks of the confirmed order.',
+    customer_po_number: ['sales_order', 'proforma', 'invoice'].includes(type) ? 'PO/2026/0457' : '',
+    customer_po_date: ['sales_order', 'proforma', 'invoice'].includes(type) ? new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10) : '',
     terms: settings ? settings[`${type === 'credit_note' ? 'invoice' : type}_terms`] || '' : '',
     reason: type === 'credit_note' ? 'Two units returned, damaged in transit.' : '',
     amount_paid: docType === 'receipt' ? 50000 : 0,

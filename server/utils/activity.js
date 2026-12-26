@@ -36,7 +36,7 @@ const FIELD_LABELS = {
   country: 'Country', pincode: 'PIN code', notes: 'Notes', status: 'Status',
 };
 const FOLLOWUP_TYPES = { call: 'Call', whatsapp: 'WhatsApp', email: 'Email', meeting: 'Meeting', demo: 'Demo', task: 'To-do' };
-const DOC_LABELS = { quotation: 'Quotation', proforma: 'Proforma invoice', invoice: 'Tax invoice', credit_note: 'Credit note' };
+const DOC_LABELS = { quotation: 'Quotation', sales_order: 'Sales order', proforma: 'Proforma invoice', invoice: 'Tax invoice', credit_note: 'Credit note' };
 const PAYMENT_MODES = { bank: 'bank transfer', upi: 'UPI', cheque: 'cheque', cash: 'cash', card: 'card' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -147,6 +147,7 @@ function describeActivity(entry, names = new Map()) {
     case 'document_sent': return `${doc} sent by ${d.channel === 'email' ? 'email' : 'WhatsApp'}`;
     case 'document_accepted': return `${doc} accepted`;
     case 'document_rejected': return `${doc} rejected${d.reason ? `: ${short(d.reason, 100)}` : ''}`;
+    case 'document_invoiced': return `${doc} invoiced${d.note ? ` (${short(d.note, 100)})` : ''}`;
     case 'document_reopened': return `${doc} reopened${d.reason ? ` (${short(d.reason, 100)})` : ''}`;
     case 'document_cancelled': return `${doc} cancelled${d.reason ? `: ${short(d.reason, 100)}` : ''}`;
     case 'payment_recorded': {

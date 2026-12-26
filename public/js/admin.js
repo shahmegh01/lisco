@@ -1059,7 +1059,7 @@
     enquiries: ['Enquiries', 'Search, filter and open every visitor captured at the stall'],
     calendar: ['Calendar', 'Follow-ups for each day: calls, meetings and to-dos for you and the team'],
     customers: ['Customers', 'Companies you quote and bill, with their GSTIN, addresses and what they owe'],
-    documents: ['Quotes & invoices', 'Quotations, proforma invoices, tax invoices and credit notes'],
+    documents: ['Quotes & invoices', 'Quotations, sales orders, proforma invoices, tax invoices and credit notes'],
     payments: ['Payments', 'Money received against proforma and tax invoices, and what is still due'],
     inbox: ['Conversations', 'WhatsApp chats and emails with your visitors'],
     salespeople: ['Salespeople', 'Stall accounts, assigned exhibitions and performance'],
@@ -1076,6 +1076,7 @@
     'wa-templates': ['WhatsApp templates', 'Welcome messages and every template of your WhatsApp account'],
     'email-templates': ['Email templates', 'Welcome emails sent from the company mailbox'],
     'tpl-quotation': ['Quotation templates', 'How quotation PDFs look'],
+    'tpl-sales-order': ['Sales order templates', 'How sales order PDFs look'],
     'tpl-proforma': ['Proforma invoice templates', 'How proforma invoice PDFs look'],
     'tpl-invoice': ['Tax invoice templates', 'How tax invoice PDFs look'],
     'tpl-credit-note': ['Credit note templates', 'How credit note PDFs look'],
@@ -1084,16 +1085,17 @@
   // Pages with their own menu, in menu order. The sidebar has one link for each group, which opens
   // the page used last in that group.
   const SUBNAV_PAGES = {
-    templates: ['wa-templates', 'email-templates', 'tpl-quotation', 'tpl-proforma', 'tpl-invoice', 'tpl-credit-note'],
+    templates: ['wa-templates', 'email-templates', 'tpl-quotation', 'tpl-sales-order', 'tpl-proforma', 'tpl-invoice', 'tpl-credit-note'],
     settings: ['company', 'billing', 'taxes', 'currencies', 'doc-defaults', 'integrations', 'canned'],
   };
-  // Templates > Quotation / Proforma invoice / Tax invoice / Credit note: one page per document type.
-  const TEMPLATE_DOC_TYPES = { 'tpl-quotation': 'quotation', 'tpl-proforma': 'proforma', 'tpl-invoice': 'invoice', 'tpl-credit-note': 'credit_note' };
+  // Templates > Quotation / Sales order / Proforma invoice / Tax invoice / Credit note: one page per document type.
+  const TEMPLATE_DOC_TYPES = { 'tpl-quotation': 'quotation', 'tpl-sales-order': 'sales_order', 'tpl-proforma': 'proforma', 'tpl-invoice': 'invoice', 'tpl-credit-note': 'credit_note' };
   const subnavOf = (view) => Object.keys(SUBNAV_PAGES).find((g) => SUBNAV_PAGES[g].includes(view)) || '';
 
   // Sales documents: one page per type (the sidebar's Sales group), all drawn by the documents view.
   const DOC_PAGES = {
     quotation: { path: 'quotations', title: ['Quotations', 'Price offers to visitors, with revisions and whether they were accepted'] },
+    sales_order: { path: 'sales-orders', title: ['Sales orders', 'Orders confirmed by customers, and whether they have been invoiced'] },
     proforma: { path: 'proforma-invoices', title: ['Proforma invoices', 'Advance bills before the tax invoice, and what is still due on them'] },
     invoice: { path: 'tax-invoices', title: ['Tax invoices', 'Final GST invoices: locked once issued, with payments and what is due'] },
     credit_note: { path: 'credit-notes', title: ['Credit notes', 'Corrections and refunds against issued tax invoices'] },
@@ -1117,7 +1119,7 @@
     company: 'settings/company', billing: 'settings/branches-banks', taxes: 'settings/gst', currencies: 'settings/currencies',
     'doc-defaults': 'settings/documents', integrations: 'settings/channels', canned: 'settings/saved-replies',
     'wa-templates': 'templates/whatsapp', 'email-templates': 'templates/email',
-    'tpl-quotation': 'templates/quotation', 'tpl-proforma': 'templates/proforma-invoice', 'tpl-invoice': 'templates/tax-invoice', 'tpl-credit-note': 'templates/credit-note',
+    'tpl-quotation': 'templates/quotation', 'tpl-sales-order': 'templates/sales-order', 'tpl-proforma': 'templates/proforma-invoice', 'tpl-invoice': 'templates/tax-invoice', 'tpl-credit-note': 'templates/credit-note',
   };
   const ROUTE_VIEWS = Object.fromEntries(Object.entries(ROUTES).map(([v, r]) => [r, v]));
   // Old addresses, kept so bookmarks still work.
@@ -1631,12 +1633,13 @@
   const docState = { list: null, type: '', byId: new Map(), truncated: false };
   const DOC_STAGES = {
     quotation: [['open', 'Open'], ['accepted', 'Accepted'], ['rejected', 'Rejected'], ['expired', 'Expired'], ['revised', 'Revised']],
+    sales_order: [['open', 'Open'], ['invoiced', 'Invoiced'], ['revised', 'Revised'], ['cancelled', 'Cancelled']],
     proforma: [['open', 'Open'], ['invoiced', 'Invoiced'], ['revised', 'Revised'], ['cancelled', 'Cancelled']],
     invoice: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
     credit_note: [['issued', 'Issued'], ['cancelled', 'Cancelled']],
   };
   // Types that can be started from a visitor; a credit note is made from its tax invoice.
-  const NEW_DOC = { quotation: 'quotation', proforma: 'proforma invoice', invoice: 'tax invoice' };
+  const NEW_DOC = { quotation: 'quotation', sales_order: 'sales order', proforma: 'proforma invoice', invoice: 'tax invoice' };
   const docPayable = () => state.docType === 'proforma' || state.docType === 'invoice';
 
   function loadDocuments() {
@@ -1646,7 +1649,7 @@
       const customerOf = (d) => d.customer.company || d.customer.name || '';
       const enquiryLink = (d) => `<button type="button" class="link-btn nowrap" data-open-enquiry="${d.enquiryId}">${escapeHtml(d.enquiryCode || '')}</button>`;
       docState.list = window.LiscoList.create($('docsList'), {
-        searchPlaceholder: 'Search number, company, contact, enquiry ID',
+        searchPlaceholder: 'Search number, company, contact, enquiry ID, PO',
         searchChip: true,
         // strict: a value in the address that is not one of the choices (?stage=bogus, ?exhibition=abc,
         // an exhibition or person that is gone) is left out: no chip, and not sent to the server.
@@ -1664,7 +1667,7 @@
             options: () => [['', 'All salespeople'], ...(state.filterPeople || state.salespeople || []).map((u) => [String(u.id), `${u.name}${u.role === 'admin' ? ' (admin)' : ''}`])] },
           { key: 'from', label: 'Made on or after', type: 'date', chip: (v) => `From ${window.LiscoTime.day(v)}` },
           { key: 'to', label: 'Made on or before', type: 'date', chip: (v) => `To ${window.LiscoTime.day(v)}` },
-          { key: 'current', label: 'Latest revisions only', offLabel: 'All revisions', type: 'check', default: true, visible: () => state.docType === 'quotation' || state.docType === 'proforma' },
+          { key: 'current', label: 'Latest revisions only', offLabel: 'All revisions', type: 'check', default: true, visible: () => ['quotation', 'sales_order', 'proforma'].includes(state.docType) },
         ],
         // The address keeps the search, filters and sort (a refresh, Back, and links from Reports):
         // ?q=, stage, status (delivery), payment, exhibition, salesperson, from, to (India days), current=0, sort.
@@ -1680,7 +1683,9 @@
         // card (number and total, customer and stage, date and buttons). The docs-c-* classes name
         // the cells for that.
         columns: () => [
-          { key: 'number', label: 'Number', cls: 'nowrap docs-c-number', html: (d) => `<b>${escapeHtml(d.number)}</b>`, text: (d) => d.number, sort: (d) => d.number },
+          // The customer's PO (sales orders, and the invoices made from one) under the number.
+          { key: 'number', label: 'Number', cls: 'nowrap docs-c-number', html: (d) => `<b>${escapeHtml(d.number)}</b>${d.poNumber ? `<div class="cell-sub" title="Customer PO">PO ${escapeHtml(d.poNumber)}</div>` : ''}`, text: (d) => d.number, sort: (d) => d.number },
+          ...(['sales_order', 'proforma', 'invoice'].includes(state.docType) ? [{ label: 'Customer PO', exportOnly: true, text: (d) => d.poNumber || '' }, { label: 'PO date', exportOnly: true, text: (d) => d.poDate || '' }] : []),
           { key: 'customer', label: 'Customer', cls: 'fl-wide docs-c-customer', text: customerOf, sort: customerOf,
             html: (d) => `${escapeHtml(customerOf(d))}<div class="cell-sub">${escapeHtml(d.customer.company ? d.customer.name : '')}</div>`
               + `<div class="cell-sub docs-fold">${enquiryLink(d)}${d.salespersonName ? ` &middot; ${escapeHtml(d.salespersonName)}` : ''}</div>` },
@@ -1723,6 +1728,7 @@
           const name = DOC_PAGES[state.docType].title[0].toLowerCase();
           if (st.search || Object.values(st.active()).some((v) => v && v !== true)) return `No ${name} match.`;
           if (state.docType === 'credit_note') return 'No credit notes yet. Open an issued tax invoice and use <b>Credit note</b> to make one.';
+          if (state.docType === 'sales_order') return 'No sales orders yet. Use <b>+ New sales order</b>, or open a quotation the customer accepted and use <b>Make sales order</b>.';
           return `No ${name} yet. Use <b>+ New ${NEW_DOC[state.docType]}</b>, or open an enquiry and go to <b>Quotes &amp; invoices</b>.`;
         },
       });
@@ -3297,14 +3303,14 @@
     'conversation.start': 'Started a conversation', 'conversation.assign': 'Assigned a conversation',
     document_created: 'Made a quotation or invoice', document_revised: 'Revised a quotation or invoice', document_sent: 'Sent a quotation or invoice',
     document_accepted: 'Marked a quotation accepted', document_rejected: 'Marked a quotation rejected',
-    document_reopened: 'Reopened a quotation or invoice', document_cancelled: 'Cancelled a quotation or invoice',
+    document_invoiced: 'Invoiced a sales order', document_reopened: 'Reopened a quotation or invoice', document_cancelled: 'Cancelled a quotation or invoice',
     payment_recorded: 'Recorded a payment', payment_deleted: 'Removed a payment',
     customer_created: 'Added a customer', customer_updated: 'Edited a customer', customer_deleted: 'Deleted a customer',
   };
   const DOC_ACTIVITY = {
     document_created: (n) => `Made ${n}`, document_revised: (n) => `Revised ${n}`, document_sent: (n) => `Sent ${n}`,
     document_accepted: (n) => `Marked ${n} accepted`, document_rejected: (n) => `Marked ${n} rejected`,
-    document_reopened: (n) => `Reopened ${n}`, document_cancelled: (n) => `Cancelled ${n}`,
+    document_invoiced: (n) => `Invoiced ${n}`, document_reopened: (n) => `Reopened ${n}`, document_cancelled: (n) => `Cancelled ${n}`,
   };
   const ENQUIRY_STATUS_WORDS = { new: 'New', contacted: 'Contacted', qualified: 'Qualified', closed: 'Closed' };
   function activityText(a) {
@@ -5381,9 +5387,16 @@
       return;
     }
     const t = s.totals;
+    // Sales orders are optional: the Ordered tile shows only when the period has some.
+    const orderTile = t.orders > 0
+      ? [{ icon: 'order', tone: 'blue', label: 'Ordered', value: rupees(t.ordered), hint: plural(t.orders, 'sales order'), title: 'Open and invoiced sales orders (latest version of each)', onClick: () => openSalesList('documents', 'sales_order') }]
+      : [];
+    $('repSalesKpis').classList.toggle('rep-kpis-6', orderTile.length > 0);
+    $('repSalesKpis').classList.toggle('rep-kpis-5', !orderTile.length);
     renderKpis($('repSalesKpis'), [
       { icon: 'file', tone: 'blue', label: 'Quoted', value: rupees(t.quoted), hint: plural(t.quotations, 'quotation'), onClick: () => openSalesList('documents', 'quotation') },
       { icon: 'check', tone: 'green', label: 'Won', value: rupees(t.acceptedValue), hint: t.winRate === null ? plural(t.accepted, 'accepted', 'accepted') : `${t.accepted} accepted &middot; ${t.winRate}%`, title: t.winRate === null ? 'Show the accepted quotations' : `Win rate ${t.winRate}%. Show the accepted quotations`, onClick: () => openSalesList('documents', 'quotation', { stage: 'accepted' }) },
+      ...orderTile,
       { icon: 'receipt', tone: 'violet', label: 'Invoiced', value: rupees(t.invoiced), hint: 'After credit notes', title: 'Tax invoices issued, less credit notes', onClick: () => openSalesList('documents', 'invoice', { stage: 'issued' }) },
       { icon: 'wallet', tone: 'teal', label: 'Received', value: rupees(t.received), hint: 'Payments recorded', onClick: () => openSalesList('payments', null) },
       { icon: 'clock', tone: 'amber', label: 'Due', value: rupees(t.outstanding), hint: 'Still to collect', title: 'Unpaid on open proforma and tax invoices, whenever they were made', alert: t.outstanding > 0, onClick: () => openSalesList('payments', null, { tab: 'due' }, false) },

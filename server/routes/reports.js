@@ -370,7 +370,7 @@ async function computeSales(f) {
   const fromAt = f.from ? dayStartUtc(f.from) : '';
   const toAt = f.to ? dayStartUtc(addDays(f.to, 1)) : '';
   const inRange = (d) => (!fromAt || String(d.created_at) >= fromAt) && (!toAt || String(d.created_at) < toAt);
-  const blank = () => ({ quotations: 0, quoted: 0, accepted: 0, acceptedValue: 0, rejected: 0, open: 0, expired: 0, proforma: 0, invoiced: 0, received: 0, outstanding: 0 });
+  const blank = () => ({ quotations: 0, quoted: 0, accepted: 0, acceptedValue: 0, rejected: 0, open: 0, expired: 0, orders: 0, ordered: 0, proforma: 0, invoiced: 0, received: 0, outstanding: 0 });
   const totals = blank();
   const byEx = new Map();
   const bySp = new Map();
@@ -405,6 +405,8 @@ async function computeSales(f) {
           reasons.set(r, (reasons.get(r) || 0) + 1);
         }
       }
+      // Sales orders that stand (open or invoiced; the newest revision of each).
+      if (d.doc_type === 'sales_order' && ['open', 'invoiced'].includes(d.stage)) add(d, (o) => { o.orders += 1; o.ordered += inr; });
       if (d.doc_type === 'proforma' && ['open', 'invoiced'].includes(d.stage)) add(d, (o) => { o.proforma += inr; });
       if (d.doc_type === 'invoice' && d.stage === 'issued') add(d, (o) => { o.invoiced += inr; });
       if (d.doc_type === 'credit_note' && d.stage === 'issued') add(d, (o) => { o.invoiced -= inr; });
@@ -420,7 +422,7 @@ async function computeSales(f) {
     add(p, (o) => { o.received += amount; });
   }
   const finish = (o) => {
-    for (const k of ['quoted', 'acceptedValue', 'proforma', 'invoiced', 'received', 'outstanding']) o[k] = Math.round(o[k] * 100) / 100;
+    for (const k of ['quoted', 'acceptedValue', 'ordered', 'proforma', 'invoiced', 'received', 'outstanding']) o[k] = Math.round(o[k] * 100) / 100;
     const decided = o.accepted + o.rejected + o.expired;
     o.winRate = decided ? Math.round((o.accepted / decided) * 1000) / 10 : null;
     return o;
@@ -624,6 +626,7 @@ router.get('/export/excel', requireAuth, requireAdmin, async (req, res) => {
       const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
       line('Quoted (\u20b9)', t.quoted, count(t.quotations, 'quotation'), true);
       line('Won (\u20b9)', t.acceptedValue, `${t.accepted} accepted${t.winRate === null ? '' : `, win rate ${t.winRate}%`}`, true);
+      line('Ordered (\u20b9)', t.ordered, `${count(t.orders, 'sales order')} confirmed by customers`, true);
       line('Invoiced (\u20b9)', t.invoiced, 'Tax invoices issued, less credit notes', true);
       line('Received (\u20b9)', t.received, 'Payments recorded', true);
       line('Due (\u20b9)', t.outstanding, 'Still to collect on open proforma and tax invoices, whenever they were made', true);

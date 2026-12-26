@@ -1,4 +1,4 @@
-// Quotations, proforma invoices, tax invoices and credit notes: the form (live GST totals, currency,
+// Quotations, sales orders, proforma invoices, tax invoices and credit notes: the form (live GST totals, currency,
 // GST rate per line, customer record), the document panel (status, next steps, payments, history)
 // and the documents list for one visitor. Shared by the admin and the salesperson app.
 // Call LiscoDocs.init({ token, toast, isAdmin, openSettings, openEnquiry, openCustomer, onSessionEnded }) first.
@@ -6,7 +6,7 @@
   const cfg = { token: () => '', toast: () => {}, isAdmin: false, openSettings: null, openEnquiry: null, openCustomer: null, onSessionEnded: null };
   // "GST 18%" reads as "18%" in the narrow GST column; other names keep their text after the rate.
   const taxShort = (t) => (/^\s*(i?gst\s*)?[\d.]+\s*%?\s*$/i.test(t.name) ? `${t.rate}%` : `${t.rate}% · ${t.name}`);
-  const TYPE_LABEL = { quotation: 'Quotation', proforma: 'Proforma invoice', invoice: 'Tax invoice', credit_note: 'Credit note' };
+  const TYPE_LABEL = { quotation: 'Quotation', sales_order: 'Sales order', proforma: 'Proforma invoice', invoice: 'Tax invoice', credit_note: 'Credit note' };
   const STATUS = {
     created: ['Not sent', 'docs-badge-gray'],
     sent: ['Sent', 'docs-badge-blue'],
@@ -29,6 +29,8 @@
     credited: ['Credited', 'docs-badge-gray'],
   };
 
+  // Today in India (2026-12-26), whatever the device's clock zone.
+  const today = () => (window.LiscoTime ? window.LiscoTime.today() : new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Half a paisa rounds away from zero (₹4.225 -> ₹4.23, -₹4.225 -> -₹4.23), exactly as the server does.
   const round2 = (n) => Math.sign(Number(n)) * Math.round(Number((Math.abs(Number(n)) * 100).toPrecision(12))) / 100;
@@ -253,6 +255,7 @@
 
   const DOC_HELP = {
     quotation: 'A price offer. Mark it accepted or rejected later, or revise it.',
+    sales_order: 'The customer\'s confirmed order: items, prices and delivery date. It is not a tax document and charges no GST; make the proforma or tax invoice from it.',
     proforma: 'A request for payment before dispatch. Payments recorded against it carry over to the tax invoice.',
     invoice: 'A GST tax invoice. Once issued it cannot be changed: mistakes are fixed with a credit note, or by cancelling it.',
     credit_note: 'Reduces what the customer owes on a tax invoice, for returns, discounts after billing or mistakes.',
@@ -290,6 +293,8 @@
       terms: draft.terms || '',
       reason: '',
       revisionNote: '',
+      poNumber: draft.poNumber || '',
+      poDate: draft.poDate || '',
       saveCustomer: true,
       branchId: draft.branchId || null,
       bankAccountId: draft.bankAccountId || null,
@@ -432,6 +437,8 @@
         <section class="docs-section">
           <div class="docs-grid">
             ${isCredit ? '' : `<label>${esc(draft.dueLabel || 'Valid until')}<input type="date" data-f="validUntil" value="${esc(state.validUntil)}"></label>`}
+            ${draft.hasPo ? `<label><span class="docs-lbl">Customer PO number <span class="docs-hint">optional</span></span><input data-f="poNumber" maxlength="60" autocomplete="off" placeholder="e.g. PO/2026/0457" value="${esc(state.poNumber)}"></label>
+            <label><span class="docs-lbl">PO date <span class="docs-hint">optional</span></span><input type="date" data-f="poDate" max="${esc(today())}" value="${esc(state.poDate)}"></label>` : ''}
             ${draft.templates && draft.templates.length > 1 ? `<label>Print design<select data-el="template">${draft.templates.map((t) => `<option value="${t.id}" ${t.id === state.templateId ? 'selected' : ''}>${esc(t.name)}${t.isDefault ? ' (default)' : ''}</option>`).join('')}</select></label>` : ''}
             <label class="docs-span2"><span class="docs-lbl">Notes <span class="docs-hint">shown on the PDF</span></span><textarea data-f="notes" rows="2" maxlength="4000">${esc(state.notes)}</textarea></label>
           </div>
@@ -622,6 +629,7 @@
           branchId: state.branchId,
           bankAccountId: (type === 'proforma' || type === 'invoice') ? state.bankAccountId : null,
           validUntil: state.validUntil,
+          ...(draft.hasPo ? { poNumber: String(state.poNumber || '').trim(), poDate: state.poDate } : {}),
           notes: state.notes,
           terms: state.terms,
           // The reason prints on a credit note; a revision's note is only for the history.
@@ -686,6 +694,7 @@
   // ---------------------------------------------------------------------------
 
   const ACTION_LABEL = {
+    makeOrder: 'Make sales order',
     makeProforma: 'Make proforma invoice',
     makeInvoice: 'Make tax invoice',
     recordPayment: 'Record payment',
@@ -698,10 +707,11 @@
   };
   // The usual next step comes first: a quotation becomes a proforma invoice before a tax invoice.
   const PRIMARY_ORDER = ['recordPayment', 'makeProforma', 'makeInvoice', 'accept'];
+  const DUE_LABEL = { quotation: 'Valid until', sales_order: 'Delivery by', proforma: 'Pay by', invoice: 'Due date' };
   const HISTORY_LABEL = {
     document_created: 'Made', document_sent: 'Sent', document_send_failed: 'Sending failed', document_accepted: 'Marked accepted',
     document_rejected: 'Marked rejected', document_reopened: 'Reopened', document_cancelled: 'Cancelled', document_expired: 'Expired',
-    payment_recorded: 'Payment recorded', payment_deleted: 'Payment deleted', document_revised: 'Revised',
+    payment_recorded: 'Payment recorded', payment_deleted: 'Payment deleted', document_revised: 'Revised', document_invoiced: 'Invoiced',
   };
 
   function historyDetail(h) {
@@ -762,19 +772,20 @@
     const changed = () => { if (onChange) onChange(); };
     const reopen = () => { close(); openDocument(id, { onChange }); };
     const primary = PRIMARY_ORDER.find((a) => actions.includes(a));
-    const secondary = ['makeProforma', 'makeInvoice', 'accept', 'reject', 'reopen', 'revise', 'creditNote', 'recordPayment'].filter((a) => actions.includes(a) && a !== primary);
+    const secondary = ['makeOrder', 'makeProforma', 'makeInvoice', 'accept', 'reject', 'reopen', 'revise', 'creditNote', 'recordPayment'].filter((a) => actions.includes(a) && a !== primary);
     const link = (doc) => `<button type="button" class="docs-chip" data-open-doc="${doc.id}"><b>${esc(doc.number)}</b> ${esc(doc.typeLabel || TYPE_LABEL[doc.type] || '')}${doc.stage ? ` &middot; ${esc((STAGE[doc.stage] || [doc.stage])[0])}` : ''}</button>`;
     const bal = data.balance;
     const derived = data.derived || [];
     const revisions = data.revisions || [];
-    // A quotation or proforma that already has a proforma or tax invoice made from it says so,
-    // with a link, since it cannot be made again (the server leaves those actions out).
-    const liveDerived = derived.filter((x) => !['cancelled', 'revised'].includes(x.stage) && ['proforma', 'invoice'].includes(x.type));
-    // A quotation can't be revised once a proforma or tax invoice stands on it, so on a version
+    // A quotation, sales order or proforma that already has a document made from it says so, with a
+    // link, since it cannot be made again (the server leaves those actions out).
+    const liveDerived = derived.filter((x) => !['cancelled', 'revised'].includes(x.stage) && ['sales_order', 'proforma', 'invoice'].includes(x.type));
+    // A quotation or sales order can't be revised once something stands on it, so on a version
     // replaced by a revision, that document was made from a later one.
+    const own = (TYPE_LABEL[d.type] || '').toLowerCase();
     const madeFrom = d.type === 'proforma' ? 'this proforma invoice'
-      : (d.stage === 'revised' ? 'a later revision of this quotation' : 'this quotation');
-    const madeNote = ['quotation', 'proforma'].includes(d.type) && liveDerived.length
+      : (d.stage === 'revised' ? `a later revision of this ${own}` : `this ${own}`);
+    const madeNote = ['quotation', 'sales_order', 'proforma'].includes(d.type) && liveDerived.length
       ? `<div class="docs-made-note" data-el="madeFrom">${andList(liveDerived.map((x) => `<button type="button" class="docs-link" data-open-doc="${x.id}">${esc(x.number)}</button>`))}
           ${liveDerived.length > 1 ? 'were' : 'was'} made from ${madeFrom}.</div>`
       : '';
@@ -796,7 +807,8 @@
             ${d.customerId && cfg.openCustomer ? `<button type="button" class="docs-link" data-act="customer">Open customer</button>` : ''}</div>
           <div><span>Total</span><b>${m(d.totals.grand)}</b><small>${d.currency !== 'INR' ? `${inr(d.totals.grandInr)} at ${d.exchangeRate}` : `Taxable ${inr(d.totals.taxable)}`}</small></div>
           ${bal ? balanceBox(d, bal, derived, m) : ''}
-          ${d.validUntil && d.type !== 'credit_note' ? `<div><span>${d.type === 'quotation' ? 'Valid until' : d.type === 'proforma' ? 'Pay by' : 'Due date'}</span><b>${esc(fmtDate(d.validUntil))}</b><small>${d.type === 'quotation' && d.stage === 'expired' ? 'Past this date' : ''}</small></div>` : ''}
+          ${d.validUntil && d.type !== 'credit_note' ? `<div><span>${DUE_LABEL[d.type] || 'Due date'}</span><b>${esc(fmtDate(d.validUntil))}</b><small>${d.type === 'quotation' && d.stage === 'expired' ? 'Past this date' : ''}</small></div>` : ''}
+          ${d.poNumber ? `<div><span>Customer PO</span><b>${esc(d.poNumber)}</b><small>${d.poDate ? esc(fmtDate(d.poDate)) : ''}</small></div>` : ''}
         </div>
         <div class="docs-meta-line">
           ${d.enquiryCode ? `<button type="button" class="docs-link" data-act="enquiry">${esc(d.enquiryCode)}</button>` : ''}
@@ -853,6 +865,7 @@
           btn.textContent = 'Sending\u2026';
           await send(d, after, what);
         }
+        if (what === 'makeOrder') { close(); openComposer({ type: 'sales_order', fromId: d.id, onDone: (doc) => { changed(); openDocument(doc.id, { onChange }); } }); }
         if (what === 'makeProforma') { close(); openComposer({ type: 'proforma', fromId: d.id, onDone: (doc) => { changed(); openDocument(doc.id, { onChange }); } }); }
         if (what === 'makeInvoice') { close(); openComposer({ type: 'invoice', fromId: d.id, onDone: (doc) => { changed(); openDocument(doc.id, { onChange }); } }); }
         if (what === 'creditNote') { close(); openComposer({ type: 'credit_note', fromId: d.id, onDone: (doc) => { changed(); openDocument(doc.id, { onChange }); } }); }
@@ -946,6 +959,7 @@
         <div class="docs-panel">
           <div class="docs-panel-actions">
             <button type="button" class="docs-btn docs-btn-primary docs-btn-sm" data-new="quotation">+ Quotation</button>
+            <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-new="sales_order">+ Sales order</button>
             <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-new="proforma">+ Proforma invoice</button>
             <button type="button" class="docs-btn docs-btn-ghost docs-btn-sm" data-new="invoice">+ Tax invoice</button>
           </div>

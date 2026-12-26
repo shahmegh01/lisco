@@ -13,6 +13,7 @@ const migration011 = require('./011_branches_banks');
 const migration012 = require('./012_admin_notifications');
 const migration013 = require('./013_schema_cleanup');
 const migration014 = require('./014_followup_calendar');
+const migration015 = require('./015_sales_orders');
 
 // Writing a new migration: it must work on SQLite and on PostgreSQL. Use the helpers in
 // ./helpers.js (tableExists, columnExists, indexExists, addColumnIfMissing, columnTypes) rather than
@@ -27,7 +28,7 @@ const migration014 = require('./014_followup_calendar');
 // after another; the data is not harmed).
 // Migrations 001-013 are SQLite-only history: a new PostgreSQL database starts from
 // database/schema.postgres.sql, which already includes them.
-const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013, migration014];
+const MIGRATIONS = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009, migration010, migration011, migration012, migration013, migration014, migration015];
 
 // Runs, in order, each migration not yet recorded in schema_migrations. ctx.transaction is
 // db.transaction().
