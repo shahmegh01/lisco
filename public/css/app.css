@@ -314,25 +314,40 @@ html:has(#captureScreenPane:not(.hidden) #stepScanPane:not(.hidden)), html:has(#
   .pwa-body:has(.modal-backdrop.open) .toast-container { bottom: calc(var(--app-nav-h, 64px) + var(--toast-lift, 66px) + 10px); }
 }
 
-/* ---------- account ---------- */
-.account-who { padding: 6px 0; font-size: 14px; color: var(--text-muted); overflow-wrap: anywhere; }
-.account-who h2 { margin: 0; font-size: 22px; color: var(--text-primary); }
-#logoutBtn { margin-top: 24px; min-height: 50px; }
-/* Folded, Change password is a button beside Sign out, so Account is no longer than before; open,
-   its form takes the whole width and Sign out goes under it. */
-.account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; margin-top: 24px; }
-.account-actions #logoutBtn { margin-top: 0; }
-.account-actions .account-pw[open], .account-actions .account-pw[open] ~ #logoutBtn { grid-column: 1 / -1; }
-/* Below about 340 px "Change password" no longer fits on one line beside Sign out: one under the other. */
-@media (max-width: 339px) { .account-actions { grid-template-columns: minmax(0, 1fr); } }
-.account-pw { margin: 0; padding: 0; overflow: hidden; border-color: var(--border-strong); box-shadow: none; }
-.account-pw[open] { border-color: var(--border-subtle); box-shadow: var(--shadow-sm); }
-.account-pw > summary { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 4px 8px; font-size: 15px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--text-secondary); cursor: pointer; list-style: none; }
-.account-pw > summary::-webkit-details-marker { display: none; }
-.account-pw[open] > summary { justify-content: space-between; padding: 0 16px; color: var(--text-primary); }
-.account-pw[open] > summary::after { content: ''; width: 8px; height: 8px; margin: 4px 4px 0 0; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(-135deg); }
-.account-pw-form { padding: 4px 16px 16px; border-top: 1px solid var(--border-subtle); }
-.account-pw-form .form-group:first-of-type { margin-top: 12px; }
+/* ---------- profile menu (the round button beside the bell) ---------- */
+.pwa-avatar-btn {
+  flex: none; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: var(--brand-600); color: #fff;
+  font: inherit; font-size: 15px; font-weight: 700; letter-spacing: .02em; display: grid; place-items: center; cursor: pointer;
+}
+.pwa-avatar-btn:hover { background: var(--brand-700); }
+.pwa-avatar-btn:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.pwa-avatar-btn[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--brand-200); }
+/* Opens under the button, over everything on the screen (an open enquiry too). */
+.pwa-pop {
+  position: fixed; z-index: 1150; width: 290px; max-width: calc(100vw - 24px); overflow: hidden;
+  background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  box-shadow: 0 14px 34px rgba(16, 24, 40, .16), 0 2px 6px rgba(16, 24, 40, .08);
+}
+.pp-user { display: flex; align-items: center; gap: 12px; padding: 16px; border-bottom: 1px solid var(--border-subtle); }
+.pp-avatar { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--brand-600); color: #fff; display: grid; place-items: center; font-size: 16px; font-weight: 700; }
+.pp-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pp-who b { font-size: 16px; line-height: 1.3; color: var(--text-primary); overflow-wrap: anywhere; }
+.pp-who span { font-size: 13.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.pp-links, .pp-foot { padding: 6px; }
+.pp-foot { border-top: 1px solid var(--border-subtle); }
+.pp-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-primary); font: inherit; font-size: 15px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer;
+}
+.pp-item:hover, .pp-item:focus-visible { background: var(--bg-hover); outline: none; }
+.pp-item:focus-visible { box-shadow: inset 0 0 0 2px var(--brand-200); }
+.pp-item .icon { width: 20px; height: 20px; flex: none; color: var(--text-muted); }
+.pp-danger, .pp-danger .icon { color: var(--status-danger-text); }
+
+/* ---------- Change password (from the profile menu) ---------- */
+.pwa-body .pw-modal { max-width: 440px; }
+.pw-modal-actions { display: flex; gap: 10px; }
+.pw-modal-actions .btn { flex: 1; min-height: 48px; justify-content: center; }
 .account-pw-hint { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
 .account-pw-error { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--status-danger-bg); color: var(--status-danger-text); border: 1px solid var(--status-danger-border); font-size: 14px; }
 /* "Set a new password": a way out for the next person on a shared phone. */

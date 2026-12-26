@@ -30,6 +30,7 @@
       <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
         <a href="/admin" id="adminLink" class="btn btn-secondary btn-sm">Admin</a>
         <button id="notifBtn" type="button" class="btn pwa-bell hidden" aria-label="Notifications"><span class="icon-slot" data-icon="bell"></span><span class="pwa-badge hidden" id="notifBadge">0</span></button>
+        <button id="profileBtn" type="button" class="pwa-avatar-btn hidden" aria-label="Your account" aria-haspopup="true" aria-expanded="false" aria-controls="profileMenu"><span id="profileInitials">?</span></button>
       </div>
     </header>
 
@@ -425,41 +426,14 @@
         <div id="notifMount"></div>
       </section>
 
-      <!-- SCREEN 10: ACCOUNT -->
+      <!-- SCREEN 10: FOLLOW-UPS (Home > Follow-ups due > See all) -->
       <section id="followupsScreenPane" class="hidden pwa-content">
         <div id="followupsMount"></div>
       </section>
 
-      <section id="accountScreenPane" class="hidden pwa-content">
-        <div class="account-who">
-          <h2 id="salespersonNameBadge">—</h2>
-          <span id="homeSalespersonMeta">—</span>
-        </div>
-        <div class="app-section-head"><h2>My exhibitions (<span id="homeExhCount">0</span>)</h2></div>
-        <div class="card app-rows" id="assignedExhibitionsList"></div>
-        <div class="account-actions">
-        <details class="card account-pw" id="accountPwCard">
-          <summary>Change password</summary>
-          <form id="appPwForm" class="account-pw-form" novalidate>
-            <div class="form-group">
-              <label class="form-label" for="appPwCurrent">Current password</label>
-              <input type="password" id="appPwCurrent" class="form-control" autocomplete="current-password" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="appPwNew">New password</label>
-              <input type="password" id="appPwNew" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="appPwConfirm">Repeat new password</label>
-              <input type="password" id="appPwConfirm" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
-            </div>
-            <p class="account-pw-hint">At least 10 characters, with a letter and a number. You stay signed in on this phone.</p>
-            <div id="appPwError" class="account-pw-error hidden" role="alert"></div>
-            <button type="submit" class="btn btn-primary btn-block" id="appPwBtn">Change password</button>
-          </form>
-        </details>
-        <button type="button" class="btn btn-secondary btn-block" id="logoutBtn"><span class="icon-slot" data-icon="logout"></span>Sign out</button>
-        </div>
+      <!-- SCREEN 11: CALENDAR -->
+      <section id="calendarScreenPane" class="hidden pwa-content">
+        <div id="calendarMount"></div>
       </section>
     </main>
 
@@ -481,9 +455,9 @@
         <span class="pwa-nav-icon"><span class="icon-slot" data-icon="chat"></span><span class="pwa-badge hidden" id="navChatsBadge">0</span></span>
         <span class="pwa-nav-label">Chats</span>
       </button>
-      <button type="button" class="pwa-nav-btn" data-tab="account">
-        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="user"></span></span>
-        <span class="pwa-nav-label">Account</span>
+      <button type="button" class="pwa-nav-btn" data-tab="calendar">
+        <span class="pwa-nav-icon"><span class="icon-slot" data-icon="calendar"></span></span>
+        <span class="pwa-nav-label">Calendar</span>
       </button>
     </nav>
   </div>
@@ -526,6 +500,56 @@
   <script src="/js/followups.js" defer></script>
   <script src="/js/inbox.js" defer></script>
   <script src="/js/app.js" defer></script>
+  <!-- Profile menu (the round button beside the bell). Outside the header so it opens over an open enquiry. -->
+  <div id="profileMenu" class="pwa-pop hidden" aria-label="Your account">
+    <div class="pp-user">
+      <span class="pp-avatar" id="profileMenuInitials" aria-hidden="true">?</span>
+      <div class="pp-who">
+        <b id="salespersonNameBadge">—</b>
+        <span id="homeSalespersonMeta">—</span>
+      </div>
+    </div>
+    <div class="pp-links">
+      <a href="/admin" class="pp-item hidden" id="ppAdminLink"><span class="icon-slot" data-icon="external"></span>Admin portal</a>
+      <button type="button" class="pp-item" id="openPwBtn"><span class="icon-slot" data-icon="lock"></span>Change password</button>
+    </div>
+    <div class="pp-foot">
+      <button type="button" class="pp-item pp-danger" id="logoutBtn"><span class="icon-slot" data-icon="logout"></span>Sign out</button>
+    </div>
+  </div>
+
+  <!-- Change password (profile menu) -->
+  <div class="modal-backdrop" id="pwModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle">
+    <div class="modal pw-modal">
+      <div class="modal-header">
+        <h3 id="pwModalTitle">Change password</h3>
+        <button type="button" class="modal-close" id="pwModalClose" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="appPwForm" class="account-pw-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="appPwCurrent">Current password</label>
+            <input type="password" id="appPwCurrent" class="form-control" autocomplete="current-password" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="appPwNew">New password</label>
+            <input type="password" id="appPwNew" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="appPwConfirm">Repeat new password</label>
+            <input type="password" id="appPwConfirm" class="form-control" autocomplete="new-password" minlength="10" maxlength="200" required />
+          </div>
+          <p class="account-pw-hint">At least 10 characters, with a letter and a number. You stay signed in on this phone.</p>
+          <div id="appPwError" class="account-pw-error hidden" role="alert"></div>
+          <div class="pw-modal-actions">
+            <button type="button" class="btn btn-secondary" id="pwModalCancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="appPwBtn">Change password</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="forcePasswordOverlay" role="dialog" aria-modal="true" aria-labelledby="forcePwTitle">
     <div class="modal" style="max-width: 460px;">
       <div class="modal-header"><h3 id="forcePwTitle">Set a new password</h3></div>

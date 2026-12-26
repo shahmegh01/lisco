@@ -397,6 +397,81 @@ test('CAL04 phone app: due today on Home, the Follow-ups screen, adding without 
   }
 });
 
+test('CAL04b phone app Calendar tab: my follow-ups by day, months in the address, adding from a day', async () => {
+  if (!qa.browserExe) return;
+  const browser = await qa.launchBrowser();
+  const { ctx, page, errors } = await phonePage(browser);
+  const mine = async (from, to) => (await c.api('GET', `/api/followups?from=${from}&to=${to}&status=all`, { token: rahul })).body.followups.filter((f) => f.status !== 'cancelled');
+  const side = () => page.innerText('#calendarMount [data-el="side"]');
+  const lit = () => page.evaluate(() => [...document.querySelectorAll('.pwa-nav-btn.active')].map((b) => b.dataset.tab).join(','));
+  try {
+    await page.click('.pwa-nav-btn[data-tab="calendar"]');
+    await page.waitForSelector('#calendarMount .cal-day');
+    await page.waitForSelector('#calendarMount .cal-main:not(.is-loading)');
+    assert.equal(new URL(page.url()).pathname, '/app/calendar');
+    assert.equal(await lit(), 'calendar');
+    assert.equal((await page.textContent('#calendarMount .cal-month')).trim(), 'March 2027');
+    // A salesperson sees their own: no "whose follow-ups" choice, and not the admin's to-do.
+    assert.equal(await page.locator('#calendarMount [data-cal="person"]').count(), 0);
+    const today = await mine('2027-03-17', '2027-03-17');
+    assert.ok(today.length >= 2, 'Rahul has follow-ups today');
+    assert.equal(await page.locator('.cal-day[data-day="2027-03-17"] .cal-dots i').count(), Math.min(today.length, 4), 'one dot each');
+    assert.equal(await page.getAttribute('.cal-day[data-day="2027-03-17"]', 'aria-selected'), 'true', 'today is chosen');
+    for (const f of today) assert.ok((await side()).includes(f.title), `today lists ${f.title}`);
+    assert.doesNotMatch(await side(), /Prepare the stall plan/, "the admin's to-do is not his");
+    // Tapping another day lists that day.
+    const tenth = await mine('2027-03-10', '2027-03-10');
+    await page.click('.cal-day[data-day="2027-03-10"]');
+    await page.waitForSelector('.cal-day[data-day="2027-03-10"][aria-selected="true"]');
+    for (const f of tenth) assert.ok((await side()).includes(f.title), `the 10th lists ${f.title}`);
+    if (!tenth.length) assert.match(await side(), /Nothing planned for this day/);
+    // Next month: in the address, and a refresh stays on it.
+    await page.click('#calendarMount [data-cal="next"]');
+    await page.waitForFunction(() => document.querySelector('#calendarMount .cal-month').textContent.trim() === 'April 2027');
+    assert.equal(new URL(page.url()).pathname, '/app/calendar/2027-04');
+    await page.reload();
+    await page.waitForSelector('#calendarMount .cal-day[data-day="2027-04-01"]');
+    assert.equal((await page.textContent('#calendarMount .cal-month')).trim(), 'April 2027');
+    assert.equal(await lit(), 'calendar');
+    assert.equal(await page.locator('.cal-day[data-day="2027-04-01"] .cal-dots i').count(), Math.min((await mine('2027-04-01', '2027-04-01')).length, 4), "the admin's April review is not his");
+    // Away and back keeps the month; Today goes back to this month and its plain address.
+    await page.click('.pwa-nav-btn[data-tab="home"]');
+    await page.click('.pwa-nav-btn[data-tab="calendar"]');
+    await page.waitForFunction(() => window.location.pathname === '/app/calendar/2027-04');
+    await page.click('#calendarMount [data-cal="today"]');
+    await page.waitForFunction(() => document.querySelector('#calendarMount .cal-month').textContent.trim() === 'March 2027');
+    assert.equal(new URL(page.url()).pathname, '/app/calendar');
+    // New follow-up on the chosen day: no person to choose, it is his.
+    await page.click('.cal-day[data-day="2027-03-19"]');
+    await page.click('#calendarMount [data-cal="new"]');
+    await page.waitForSelector('.fu-sheet');
+    assert.equal(await page.locator('.fu-sheet [data-k="assigned_to"]').count(), 0);
+    await page.fill('.fu-sheet [data-k="title"]', 'Calendar tab call to Kavita');
+    await page.click('.fu-sheet [data-act="save"]');
+    await page.waitForSelector('.fu-sheet', { state: 'detached' });
+    await page.waitForFunction(() => /Calendar tab call to Kavita/.test(document.querySelector('#calendarMount [data-el="side"]').innerText));
+    const made = (await mine('2027-03-19', '2027-03-19')).find((f) => f.title === 'Calendar tab call to Kavita');
+    assert.ok(made, 'saved on the 19th');
+    assert.equal(made.assigned_to, ids.rahul);
+    assert.ok(await page.locator('.cal-day[data-day="2027-03-19"] .cal-dots i').count() >= 1, 'a dot on the 19th');
+    // Agenda lists the month by day.
+    await page.click('#calendarMount [data-mode="agenda"]');
+    await page.waitForSelector('#calendarMount .cal-agenda');
+    assert.match(await page.innerText('#calendarMount .cal-agenda'), /Calendar tab call to Kavita/);
+    await page.click('#calendarMount [data-mode="month"]');
+    // Home's "See all" list belongs with the Calendar tab.
+    await page.click('.pwa-nav-btn[data-tab="home"]');
+    await page.click('#homeFollowupsAll');
+    await page.waitForSelector('#followupsMount .fu-group');
+    assert.equal(await lit(), 'calendar');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'no sideways scroll');
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+    await browser.close();
+  }
+});
+
 test('CAL05 phone Home: a follow-up that came in later opens from Home, and an edit starts from the latest copy', async () => {
   if (!qa.browserExe) return;
   // Overdue and older than the others, so they are the first rows on Home.

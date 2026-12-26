@@ -411,7 +411,7 @@ test('FETCH04 the "Different on <site>" list goes when another card is scanned o
     await page.click('#backToScanBtn');
     await scan(A);
     await websiteList();
-    await page.click('.pwa-nav-btn[data-tab="account"]');
+    await page.click('#profileBtn');
     await page.click('#logoutBtn');
     await page.click('.unsaved-layer [data-leave]');
     await page.waitForSelector('#loginView:not(.hidden)');

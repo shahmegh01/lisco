@@ -687,8 +687,8 @@
     $('togglePasswordBtn').textContent = 'Show';
   }
 
-  // Account › Change password starts closed and empty again: on a shared stall phone nothing typed
-  // there (a current or a new password) is left for the next person, nor kept after leaving Account.
+  // Change password (profile menu) starts closed and empty again: on a shared stall phone nothing
+  // typed there (a current or a new password) is left for the next person, nor kept once it is closed.
   function resetAccountPassword() {
     const form = $('appPwForm');
     form.reset();
@@ -696,8 +696,90 @@
     if (window.LiscoUnsaved) window.LiscoUnsaved.clear(form);
     $('appPwError').textContent = '';
     $('appPwError').classList.add('hidden');
-    $('accountPwCard').open = false;
+    $('pwModalBackdrop').classList.remove('open');
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // Profile menu (the round button beside the bell): who is signed in, Change password, Sign out.
+  // ---------------------------------------------------------------------------------------------
+  const profileMenuOpen = () => !$('profileMenu').classList.contains('hidden');
+  const pwModalOpen = () => $('pwModalBackdrop').classList.contains('open');
+  function initialsOf(name) {
+    const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return ((words[0] || '?')[0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+  }
+  function openProfileMenu() {
+    // Right under the button, its right edge in line with the button's.
+    const r = $('profileBtn').getBoundingClientRect();
+    $('profileMenu').style.top = `${Math.round(r.bottom + 8)}px`;
+    $('profileMenu').style.right = `${Math.max(12, Math.round(window.innerWidth - r.right))}px`;
+    menuWidth = window.innerWidth;
+    $('profileMenu').classList.remove('hidden');
+    $('profileBtn').setAttribute('aria-expanded', 'true');
+    const first = $('profileMenu').querySelector('.pp-item:not(.hidden)');
+    if (first) first.focus({ preventScroll: true });
+  }
+  // opts.focus: the keyboard goes back to the profile button (closed with Esc, say).
+  function closeProfileMenu(opts = {}) {
+    if (!profileMenuOpen()) return;
+    $('profileMenu').classList.add('hidden');
+    $('profileBtn').setAttribute('aria-expanded', 'false');
+    if (opts.focus) $('profileBtn').focus({ preventScroll: true });
+  }
+  $('profileBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (profileMenuOpen()) closeProfileMenu(); else openProfileMenu();
+  });
+  // A tap anywhere else closes it.
+  document.addEventListener('click', (e) => {
+    if (profileMenuOpen() && !e.target.closest('#profileMenu, #profileBtn')) closeProfileMenu();
+  });
+  // Turning the phone moves the button; the address bar folding away (also a resize) does not.
+  let menuWidth = 0;
+  window.addEventListener('resize', () => { if (window.innerWidth !== menuWidth) closeProfileMenu(); });
+  // The arrow keys move between its items.
+  $('profileMenu').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = [...$('profileMenu').querySelectorAll('.pp-item:not(.hidden)')];
+    const at = items.indexOf(document.activeElement);
+    e.preventDefault();
+    items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  });
+
+  function openPasswordPopup() {
+    closeProfileMenu();
+    resetAccountPassword();
+    $('pwModalBackdrop').classList.add('open');
+    // Its own step in the history, so the phone's Back button closes it (and stays on the screen).
+    window.history.pushState({ pw: true }, '', window.location.href);
+    $('appPwCurrent').focus();
+  }
+  // Closed without changing it: what was typed is let go (asked first, when something was typed),
+  // and the keyboard is back on the profile button.
+  async function closePasswordPopup() {
+    if (!pwModalOpen()) return;
+    if (window.LiscoUnsaved && window.LiscoUnsaved.isDirty($('appPwForm'))) {
+      const answer = await window.LiscoUnsaved.ask({ title: 'Close without changing your password?', text: 'What you typed here will be cleared.', leave: 'Close', keep: 'Keep editing' });
+      if (answer !== true) return;
+    }
+    resetAccountPassword();
+    if (window.history.state?.pw) { // its history step goes too
+      skipNextPop = true;
+      window.history.back();
+    }
+    $('profileBtn').focus({ preventScroll: true });
+  }
+  $('openPwBtn').addEventListener('click', openPasswordPopup);
+  $('pwModalClose').addEventListener('click', closePasswordPopup);
+  $('pwModalCancel').addEventListener('click', closePasswordPopup);
+
+  // Esc closes the pop-up that is open (the password one first), one at a time.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (document.querySelector('.unsaved-layer')) return;
+    if (pwModalOpen()) { e.preventDefault(); closePasswordPopup(); }
+    else if (profileMenuOpen()) { e.preventDefault(); closeProfileMenu({ focus: true }); }
+  });
 
   // opts.clear: someone was signed in, so both boxes start empty. opts.reason: shown once, in the
   // sign-in page's own message box (no toast on top, and nothing left from before).
@@ -708,6 +790,8 @@
     draftRestored = false;
     if (window.LiscoInbox) window.LiscoInbox.reset();
     chatsUi.mounted = false;
+    closeProfileMenu();
+    $('profileBtn').classList.add('hidden');
     $('notifBtn').classList.add('hidden');
     $('loginView').classList.remove('hidden');
     $('workspaceView').classList.add('hidden');
@@ -791,11 +875,16 @@
     $('bootNotice').classList.add('hidden');
     $('workspaceView').classList.remove('hidden');
     $('bottomNav').classList.remove('hidden');
-    $('adminLink').classList.toggle('hidden', !state.user || state.user.role !== 'admin');
+    $('adminLink').classList.add('hidden');
+    $('ppAdminLink').classList.toggle('hidden', !state.user || state.user.role !== 'admin');
 
     $('headerSub').textContent = state.companyName;
     $('salespersonNameBadge').textContent = state.user.name;
     $('homeSalespersonMeta').textContent = state.user.email || state.user.username;
+    $('profileInitials').textContent = initialsOf(state.user.name);
+    $('profileMenuInitials').textContent = initialsOf(state.user.name);
+    $('profileBtn').setAttribute('aria-label', `Your account: ${state.user.name}`);
+    $('profileBtn').classList.remove('hidden');
     // An admin sees every salesperson's enquiries here, and the heading says so.
     const everyone = state.user.role === 'admin';
     $('historyHeading').textContent = everyone ? 'All enquiries' : 'My enquiries';
@@ -861,9 +950,7 @@
       filterSel.appendChild(fOpt);
     });
 
-    $('homeExhCount').textContent = state.exhibitions.length;
     updateExhibitionWarning();
-    renderAssignedExhibitionsList();
   }
 
   function getSelectedExhibition() {
@@ -895,31 +982,6 @@
     updateExhibitionWarning();
     saveDraft();
   });
-
-  function renderAssignedExhibitionsList() {
-    const wrap = $('assignedExhibitionsList');
-    if (state.exhibitions.length === 0) {
-      wrap.innerHTML = '<div class="app-rows-empty">No exhibitions assigned to your account.</div>';
-      return;
-    }
-    const STATUS_WORD = { active: 'Active', upcoming: 'Not open yet', completed: 'Over', cancelled: 'Cancelled' };
-    wrap.innerHTML = state.exhibitions
-      .map((ex) => {
-        const badgeCls = ex.status === 'active' ? 'badge-green' : (ex.status === 'upcoming' ? 'badge-blue' : 'badge-gray');
-        const loc = [ex.hall_stall, ex.venue, ex.city].filter(Boolean).join(' • ');
-        const word = STATUS_WORD[ex.status] || String(ex.status || '').replace(/^./, (c) => c.toUpperCase());
-        return `
-          <div class="app-row">
-            <div class="app-row-main">
-              <b>${escapeHtml(ex.name)}</b><br />
-              <small>${escapeHtml(loc || ex.code)}<br />${escapeHtml(IST.day(ex.start_date))} to ${escapeHtml(IST.day(ex.end_date))}</small>
-            </div>
-            <span class="badge ${badgeCls}">${escapeHtml(word)}</span>
-          </div>
-        `;
-      })
-      .join('');
-  }
 
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -964,16 +1026,22 @@
   });
 
   $('logoutBtn').addEventListener('click', async () => {
+    closeProfileMenu();
+    // One question, from wherever Sign out is tapped (the menu opens over any screen): it says when
+    // something on that screen isn't saved yet.
     const answer = await window.LiscoUnsaved.ask({
       icon: 'logout',
       title: 'Sign out?',
       text: hasNonEmptyDraftData()
         ? 'You have an enquiry that is not saved yet. Save it first, or it may be lost.'
-        : 'You will need your password to sign in again.',
+        : window.LiscoUnsaved.isDirty()
+          ? 'You have changes that are not saved yet. If you sign out now, they will be lost.'
+          : 'You will need your password to sign in again.',
       leave: 'Sign out',
       keep: 'Stay signed in',
     });
     if (answer !== true) return;
+    window.LiscoUnsaved.clear();
     try {
       if (state.token) await api('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -999,12 +1067,7 @@
     showToast('Signed out');
   });
 
-  // Opened, the first box is ready (and in view, above the keyboard).
-  $('accountPwCard').addEventListener('toggle', () => {
-    if ($('accountPwCard').open) $('appPwCurrent').focus();
-  });
-
-  // Account › Change password: the same rules and words as the admin's.
+  // Change password: the same rules and words as the admin's.
   $('appPwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -1027,7 +1090,7 @@
       form.reset();
       if (window.LiscoSaveState) window.LiscoSaveState.reset(form);
       if (window.LiscoUnsaved) window.LiscoUnsaved.clear(form);
-      $('accountPwCard').open = false;
+      closePasswordPopup();
       const ended = Number(res && res.other_sessions_ended) || 0;
       showToast(`Password changed${ended > 0 ? `. You were signed out on ${ended} other device${ended === 1 ? '' : 's'}.` : ''}`);
     } catch (err) {
@@ -1040,11 +1103,17 @@
   });
 
   // URL routing: each tab has its own address under /app, so refresh and Back stay on it.
-  const TAB_ROUTES = { home: '', capture: 'new', history: 'enquiries', chats: 'chats', notifications: 'notifications', followups: 'followups', account: 'account' };
+  const TAB_ROUTES = { home: '', capture: 'new', history: 'enquiries', chats: 'chats', notifications: 'notifications', followups: 'followups', calendar: 'calendar' };
   const ROUTE_TABS = Object.fromEntries(Object.entries(TAB_ROUTES).map(([t, r]) => [r, t]));
+  ROUTE_TABS.account = 'home'; // Account was a tab before the profile menu: its old address opens Home
+  let calendarUi = null; // the Calendar tab, once it has been opened
 
   function tabPath(tab, chatId) {
-    return `/app${TAB_ROUTES[tab] ? `/${TAB_ROUTES[tab]}` : ''}${tab === 'chats' && chatId ? `/${chatId}` : ''}`;
+    let sub = '';
+    if (tab === 'chats' && chatId) sub = `/${chatId}`;
+    // The calendar's month is in the address when it isn't this month, so a refresh stays on it.
+    if (tab === 'calendar' && calendarUi && calendarUi.month !== IST.today().slice(0, 7)) sub = `/${calendarUi.month}`;
+    return `/app${TAB_ROUTES[tab] ? `/${TAB_ROUTES[tab]}` : ''}${sub}`;
   }
 
   // This screen's address with one query value set, or taken out (value null).
@@ -1069,6 +1138,10 @@
     const sheetId = /^\d+$/.test(query.get('enquiry') || '') ? Number(query.get('enquiry')) : null;
     const parts = window.location.pathname.replace(/^\/(app|sales)\/?/, '').replace(/\/+$/, '').split('/').filter(Boolean);
     const tab = ROUTE_TABS[parts[0] || ''] || 'home';
+    if (parts[0] === 'account') { // the old Account address
+      window.history.replaceState(window.history.state, '', tabPath('home') + window.location.hash);
+      state.appPath = tabPath('home');
+    }
     switchTab(tab, { url: null });
     const chatId = tab === 'chats' && /^\d+$/.test(parts[1] || '') ? Number(parts[1]) : null;
     if (tab === 'chats') {
@@ -1200,6 +1273,19 @@
       cancelScan();
       return;
     }
+    // Back with Change password open takes off its own history step: it closes, the screen stays.
+    // (The unsaved-changes guard has already asked about anything typed in it.)
+    if (pwModalOpen()) {
+      resetAccountPassword();
+      $('profileBtn').focus({ preventScroll: true });
+      if (window.location.pathname === state.appPath) return;
+    }
+    // The profile menu has no history step of its own: Back closes it and stays on the screen.
+    if (profileMenuOpen()) {
+      window.history.pushState(sheetOpen() ? { sheet: true } : null, '', (sheetOpen() && sheetUrl) || state.appPath || window.location.pathname);
+      closeProfileMenu();
+      return;
+    }
     const overlays = document.querySelectorAll('.docs-overlay');
     const closeOverlay = overlays.length && overlays[overlays.length - 1].querySelector('[data-act="close"]');
     if (closeOverlay) {
@@ -1239,11 +1325,10 @@
     }
     // Chats comes back to the chat that was open in it, so the address says which one.
     if (url) setAppUrl(tabPath(tabName, tabName === 'chats' ? window.LiscoInbox.current : null), url);
-    // Leaving Account (anything typed in Change password was let go with "Leave"): it starts afresh.
-    if (state.activeTab === 'account' && tabName !== 'account') resetAccountPassword();
+    closeProfileMenu();
     state.activeTab = tabName;
-    // Follow-ups is part of Home ("Follow-ups due"); Notifications belongs to the bell in the header.
-    const lit = tabName === 'followups' ? 'home' : tabName;
+    // The Follow-ups list (Home's "See all") is with the Calendar; Notifications belongs to the bell.
+    const lit = tabName === 'followups' ? 'calendar' : tabName;
     document.querySelectorAll('.pwa-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === lit));
     if (tabName === 'notifications') $('notifBtn').setAttribute('aria-current', 'page');
     else $('notifBtn').removeAttribute('aria-current');
@@ -1253,7 +1338,7 @@
     $('chatsScreenPane').classList.toggle('hidden', tabName !== 'chats');
     $('notifScreenPane').classList.toggle('hidden', tabName !== 'notifications');
     $('followupsScreenPane').classList.toggle('hidden', tabName !== 'followups');
-    $('accountScreenPane').classList.toggle('hidden', tabName !== 'account');
+    $('calendarScreenPane').classList.toggle('hidden', tabName !== 'calendar');
     document.body.classList.toggle('app-chats-active', tabName === 'chats');
     syncChromeSizes();
 
@@ -1265,6 +1350,7 @@
       refreshHomeFollowups();
     }
     if (tabName === 'followups') loadFollowupsScreen();
+    if (tabName === 'calendar') loadCalendarScreen();
     if (tabName === 'capture') {
       goToStep(state.currentCaptureStep || 3, url ? 'auto' : 'replace');
     }
@@ -1315,6 +1401,23 @@
   }
   $('homeFollowupsAll').addEventListener('click', () => switchTab('followups'));
 
+  // Calendar tab: the month, with the chosen day's follow-ups under it (the admin's calendar, sized
+  // for the phone). Its month is in the address (/app/calendar/2027-01) when it isn't this month.
+  function calendarMonthInPath() {
+    const parts = window.location.pathname.replace(/^\/(app|sales)\/?/, '').split('/').filter(Boolean);
+    return parts[0] === 'calendar' && /^\d{4}-\d{2}$/.test(parts[1] || '') ? parts[1] : '';
+  }
+  function loadCalendarScreen() {
+    const month = calendarMonthInPath();
+    if (!calendarUi) {
+      calendarUi = window.LiscoFollowups.mountCalendar($('calendarMount'), {
+        compact: true,
+        month,
+        onMonth: () => { if (state.activeTab === 'calendar') setAppUrl(tabPath('calendar'), 'replace'); },
+      });
+    } else calendarUi.setMonth(month || IST.today().slice(0, 7));
+  }
+
   // Someone typing, or with changes not saved yet: the screen is not drawn again under them.
   function typingSomewhere() {
     const a = document.activeElement;
@@ -1346,6 +1449,7 @@
     if (!state.user || typingSomewhere()) return;
     if (state.activeTab === 'home') redrawKeepingFocus($('homeFollowups'), refreshHomeFollowups);
     else if (state.activeTab === 'followups' && followupsUi) redrawKeepingFocus($('followupsMount'), () => followupsUi.reload());
+    else if (state.activeTab === 'calendar' && calendarUi) calendarUi.reload();
   }
 
   // Every "new enquiry" button starts clean at Scan. An unfinished visitor is only cleared after asking.

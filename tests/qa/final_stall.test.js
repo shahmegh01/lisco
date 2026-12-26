@@ -73,7 +73,7 @@ async function signInAs(page, user, password = qa.SALES_PASSWORD) {
 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
 const isShown = (page, sel) => page.evaluate((s) => { const el = document.querySelector(s); return Boolean(el && el.getClientRects().length); }, sel);
-const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'accountScreenPane'])
+const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'calendarScreenPane'])
   .concat(['loginView']).filter((id) => !document.getElementById(id).classList.contains('hidden')).join(','));
 const toasts = (page) => page.evaluate(() => [...document.querySelectorAll('#toastContainer .toast')].map((t) => t.textContent).join(' | '));
 const waitToast = (page, re, timeout = 8000) => page.waitForFunction((src) => [...document.querySelectorAll('#toastContainer .toast')].some((t) => new RegExp(src, 'i').test(t.textContent)), re.source, { timeout });
@@ -427,59 +427,67 @@ test('FS06 turned off while in use: Follow-ups or Chats asking first also signs 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Account › Change password on a shared phone
+// Change password (profile menu) on a shared phone
 // ---------------------------------------------------------------------------------------------
 
-test('FS07 Change password: what was typed goes when Account is left with "Leave" and at sign-out; the next person finds it closed and empty', { timeout: 90000 }, async () => {
+test('FS07 Change password: what was typed goes when the pop-up is left (Back or Cancel, after asking) and at sign-out; the next person finds it empty', { timeout: 90000 }, async () => {
   if (!browser) return;
   const { ctx, page, errors } = await phone();
   const card = async () => ({
-    open: await page.evaluate(() => document.getElementById('accountPwCard').open),
+    open: await page.evaluate(() => document.getElementById('pwModalBackdrop').classList.contains('open')),
     current: await page.inputValue('#appPwCurrent'),
     next: await page.inputValue('#appPwNew'),
     repeat: await page.inputValue('#appPwConfirm'),
     error: await isShown(page, '#appPwError'),
   });
-  const EMPTY = { open: false, current: '', next: '', repeat: '', error: false };
-  try {
-    await page.tap('.pwa-nav-btn[data-tab="account"]');
-    await page.tap('#accountPwCard summary');
+  const EMPTY = { open: true, current: '', next: '', repeat: '', error: false };
+  const openPw = async () => {
+    await page.tap('#profileBtn');
+    await page.tap('#openPwBtn');
     await page.waitForSelector('#appPwCurrent', { state: 'visible' });
+  };
+  const closed = () => page.waitForSelector('#pwModalBackdrop:not(.open)', { state: 'attached' });
+  try {
+    await openPw();
     await page.fill('#appPwCurrent', qa.SALES_PASSWORD);
     await page.fill('#appPwNew', 'RahulsNewPw2027');
     await page.fill('#appPwConfirm', 'RahulsNewPw2028');
     await page.tap('#appPwBtn');
     await page.waitForSelector('#appPwError:not(.hidden)');
-    // Keep editing keeps it.
-    await page.tap('.pwa-nav-btn[data-tab="home"]');
+    // The phone's Back button asks first; Keep editing keeps it.
+    await page.goBack();
     await page.waitForSelector('.unsaved-layer');
     await page.tap('.unsaved-layer [data-keep]');
     await page.waitForSelector('.unsaved-layer', { state: 'detached' });
     assert.equal((await card()).current, qa.SALES_PASSWORD);
-    // Leave lets it go.
-    await page.tap('.pwa-nav-btn[data-tab="home"]');
+    assert.equal((await card()).open, true);
+    // Leave lets it go: the pop-up closes on the same screen, and opens empty again.
+    await page.goBack();
     await page.waitForSelector('.unsaved-layer');
     await page.tap('.unsaved-layer [data-leave]');
-    await page.waitForSelector('#homeScreenPane:not(.hidden)');
-    await page.tap('.pwa-nav-btn[data-tab="account"]');
-    assert.deepEqual(await card(), EMPTY, 'Account starts afresh');
-    // Typed again, then Sign out: the next person on the phone finds nothing.
-    await page.tap('#accountPwCard summary');
-    await page.waitForSelector('#appPwCurrent', { state: 'visible' });
+    await closed();
+    assert.equal(await screen(page), 'homeScreenPane');
+    assert.equal(await page.evaluate(() => window.location.pathname), '/app');
+    await openPw();
+    assert.deepEqual(await card(), EMPTY, 'starts afresh');
+    // Cancel after typing: asked too, then emptied.
     await page.fill('#appPwCurrent', qa.SALES_PASSWORD);
     await page.fill('#appPwNew', 'RahulsNewPw2027');
+    await page.tap('#pwModalCancel');
+    await page.waitForSelector('.unsaved-layer');
+    await page.tap('.unsaved-layer [data-leave]');
+    await closed();
+    assert.equal(await page.inputValue('#appPwCurrent'), '');
+    // Sign out; the next person on the phone finds it empty.
+    await page.tap('#profileBtn');
     await page.tap('#logoutBtn');
-    for (let i = 0; i < 3 && !(await isShown(page, '#loginView')); i += 1) {
-      await page.waitForSelector('.unsaved-layer', { timeout: 3000 }).catch(() => {});
-      if (!(await isShown(page, '.unsaved-layer'))) break;
-      await page.tap('.unsaved-layer [data-leave]');
-      await page.waitForTimeout(300);
-    }
+    await page.waitForSelector('.unsaved-layer');
+    await page.tap('.unsaved-layer [data-leave]');
     await page.waitForSelector('#loginView:not(.hidden)');
-    assert.equal(await page.inputValue('#appPwCurrent'), '', 'emptied at sign-out');
     await signInAs(page, 'priya');
-    await page.tap('.pwa-nav-btn[data-tab="account"]');
-    assert.deepEqual(await card(), EMPTY, 'Priya finds the card closed and empty');
+    assert.match(await page.textContent('#salespersonNameBadge'), /Priya/);
+    await openPw();
+    assert.deepEqual(await card(), EMPTY, 'Priya finds it empty');
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
@@ -577,30 +585,36 @@ test('FS09 duplicate questions: nothing in red; the main button (where the keybo
 });
 
 // ---------------------------------------------------------------------------------------------
-// Account at 320 px
+// Header and profile menu at 320 px
 // ---------------------------------------------------------------------------------------------
 
-test('FS10 Account: "Change password" stays on one line at 320 px (under each other there), beside Sign out from 360 px', { timeout: 60000 }, async () => {
+test('FS10 the bell and the profile button fit beside the title from 320 px, and the profile menu fits on the screen', { timeout: 60000 }, async () => {
   if (!browser) return;
   for (const [width, height] of [[320, 568], [360, 740], [390, 844]]) {
     const { ctx, page } = await phone({ width, height });
     try {
-      await page.tap('.pwa-nav-btn[data-tab="account"]');
-      await page.waitForSelector('#accountScreenPane:not(.hidden)');
-      const m = await page.evaluate(() => {
-        const summary = document.querySelector('#accountPwCard summary');
-        const range = document.createRange();
-        range.selectNodeContents(summary);
-        const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
-        const a = summary.getBoundingClientRect();
-        const b = document.getElementById('logoutBtn').getBoundingClientRect();
-        return { lines, sideBySide: Math.abs(a.top - b.top) < 2, overflow: document.documentElement.scrollWidth - window.innerWidth };
+      const head = await page.evaluate(() => {
+        const r = (id) => document.getElementById(id).getBoundingClientRect();
+        const title = document.querySelector('.pwa-brand').getBoundingClientRect();
+        return { bellRight: r('notifBtn').right <= r('profileBtn').left, apart: title.right <= r('notifBtn').left, inside: r('profileBtn').right <= window.innerWidth };
       });
-      assert.equal(m.lines, 1, `${width}px: "Change password" on one line`);
-      assert.equal(m.sideBySide, width >= 340, `${width}px: ${m.sideBySide ? 'beside' : 'under'} Sign out`);
-      assert.equal(m.overflow, 0, `${width}px: no sideways scroll`);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await shot(page, `fs10-account-${width}`);
+      assert.deepEqual(head, { bellRight: true, apart: true, inside: true }, `${width}px header`);
+      await page.tap('#profileBtn');
+      await page.waitForSelector('#profileMenu:not(.hidden)');
+      const m = await page.evaluate(() => {
+        const menu = document.getElementById('profileMenu').getBoundingClientRect();
+        // Each label (its words, not the icon beside them) on one line.
+        const oneLine = [...document.querySelectorAll('#profileMenu .pp-item:not(.hidden)')].every((b) => {
+          const words = [...b.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+          const range = document.createRange();
+          range.selectNodeContents(words);
+          return new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size === 1;
+        });
+        const top = document.elementFromPoint(menu.left + menu.width / 2, menu.top + 20);
+        return { fits: menu.left >= 0 && menu.right <= window.innerWidth, oneLine, onTop: document.getElementById('profileMenu').contains(top), overflow: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      assert.deepEqual(m, { fits: true, oneLine: true, onTop: true, overflow: 0 }, `${width}px menu`);
+      await shot(page, `fs10-profile-menu-${width}`);
     } finally {
       await ctx.close();
     }

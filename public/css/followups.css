@@ -265,6 +265,36 @@
   .fu-types { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+/* Salesperson app (Calendar tab): phone-sized at any screen width, since its column stays narrow on a
+   tablet or laptop too. The month on top with a dot per follow-up, the chosen day's list under it. */
+.cal-compact .cal-layout { grid-template-columns: minmax(0, 1fr); }
+.cal-compact .cal-side { position: static; }
+.cal-compact .cal-toolbar { align-items: stretch; gap: 10px; }
+.cal-compact .cal-nav { width: 100%; }
+.cal-compact .cal-nav-btn { width: 40px; height: 40px; }
+.cal-compact [data-cal="today"] { min-height: 40px; }
+.cal-compact .cal-month { font-size: 18px; margin-left: 6px; }
+.cal-compact .cal-tools { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.cal-compact .cal-tools .cal-mode { display: flex; grid-column: auto; }
+.cal-compact .cal-mode > button { flex: 1; justify-content: center; }
+.cal-compact .cal-select { min-width: 0; width: 100%; height: auto; }
+.cal-compact .cal-tools [data-cal="new"] { grid-column: 1 / -1; justify-content: center; min-height: 46px; font-size: 15px; }
+.cal-compact .cal-wd > div { padding: 6px 0; text-align: center; }
+.cal-compact .cal-wd-long { display: none; }
+.cal-compact .cal-wd-short { display: inline; }
+.cal-compact .cal-day { min-height: 56px; padding: 5px 2px; align-items: center; gap: 3px; }
+.cal-compact .cal-day-head { justify-content: center; }
+.cal-compact .cal-day-num { font-size: 14px; min-width: 28px; height: 28px; border-radius: 14px; }
+.cal-compact :is(.cal-day-add, .cal-chips, .cal-more) { display: none; }
+.cal-compact .cal-dots { display: flex; gap: 3px; justify-content: center; flex-wrap: wrap; }
+.cal-compact .cal-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fu-c); }
+.cal-compact .cal-dots i.is-done { background: var(--border-strong); }
+.cal-compact .cal-dots i.is-overdue { background: var(--status-danger-text); }
+.cal-compact .cal-agenda { padding: 4px 12px 8px; }
+.cal-compact .cal-ag-day .fu-list { padding-left: 0; }
+.cal-compact .cal-side-block { padding: 12px 14px 6px; }
+.cal-compact .cal-side-head .btn { min-height: 40px; }
+
 /* ---------- salesperson app ---------- */
 .fu-screen-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .fu-screen-head h1 { margin: 0; font-size: 22px; font-weight: 700; }

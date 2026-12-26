@@ -76,7 +76,7 @@ async function makeEnquiry(token, body) {
   return r.body.enquiry;
 }
 
-const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'accountScreenPane'])
+const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'calendarScreenPane'])
   .concat(['loginView']).filter((id) => !document.getElementById(id).classList.contains('hidden')).join(','));
 const step = (page) => page.evaluate(() => ['stepScanPane', 'stepReviewPane', 'stepProductsPane', 'stepConfirmPane', 'stepSuccessPane']
   .filter((id) => !document.getElementById(id).classList.contains('hidden')).join(','));
@@ -120,7 +120,7 @@ async function chooseAndSave(page) {
 }
 
 async function signOut(page) {
-  await page.tap('.pwa-nav-btn[data-tab="account"]');
+  await page.tap('#profileBtn');
   await page.tap('#logoutBtn');
   await page.tap('.unsaved-layer [data-leave]');
   await page.waitForSelector('#loginView:not(.hidden)');
@@ -321,14 +321,14 @@ test('FIX05 an account turned off while in use: back at sign-in with one message
   }
 });
 
-test('FIX06 Account: Change password checks the current password, the repeat and the rules, then signs out the other phones', { timeout: 60000 }, async () => {
+test('FIX06 Change password (profile menu) checks the current password, the repeat and the rules, then signs out the other phones', { timeout: 60000 }, async () => {
   if (!browser) return;
   await newRep('qapw1', [homeEx]);
   const otherPhone = await c.login('qapw1', 'StallQa2026x');
   const { ctx, page, errors } = await phone({ user: 'qapw1', password: 'StallQa2026x' });
   try {
-    await page.tap('.pwa-nav-btn[data-tab="account"]');
-    await page.tap('#accountPwCard summary');
+    await page.tap('#profileBtn');
+    await page.tap('#openPwBtn');
     await page.waitForSelector('#appPwCurrent', { state: 'visible' });
     // Only the new password typed.
     await page.fill('#appPwNew', 'BrandNewQa2027');
@@ -341,7 +341,8 @@ test('FIX06 Account: Change password checks the current password, the repeat and
     await page.fill('#appPwConfirm', 'BrandNewQa2027');
     await page.tap('#appPwBtn');
     await page.waitForFunction(() => /current password is incorrect/i.test(document.getElementById('appPwError').textContent));
-    assert.equal(await screen(page), 'accountScreenPane');
+    assert.equal(await screen(page), 'homeScreenPane');
+    assert.ok(await page.isVisible('#pwModalBackdrop.open'), 'the pop-up stays open');
     assert.equal(await focused(page), 'appPwCurrent');
     // The repeat must match, and the server's rules apply.
     await page.fill('#appPwCurrent', 'StallQa2026x');
@@ -357,7 +358,8 @@ test('FIX06 Account: Change password checks the current password, the repeat and
     await page.fill('#appPwConfirm', 'BrandNewQa2027');
     await page.tap('#appPwBtn');
     await waitToast(page, /^Password changed\. You were signed out on 1 other device\.$/);
-    assert.equal(await page.getAttribute('#accountPwCard', 'open'), null, 'the form closes');
+    await page.waitForSelector('#pwModalBackdrop:not(.open)', { state: 'attached' }); // the pop-up closes
+    assert.equal(await page.locator('.unsaved-layer').count(), 0, 'nothing asked after a change');
     assert.equal(await page.inputValue('#appPwCurrent'), '');
     assert.equal((await c.api('GET', '/api/auth/me', { token: otherPhone })).status, 401);
     await c.login('qapw1', 'BrandNewQa2027');
@@ -790,11 +792,11 @@ test('FIX18 a refresh keeps open details and the Follow-ups Done tab; Follow-ups
     await page.waitForFunction(() => !document.getElementById('spDetailModalBackdrop').classList.contains('open'));
     assert.equal(await address(page), '/app/enquiries');
     assert.equal(await screen(page), 'historyScreenPane');
-    // Follow-ups belongs to Home, which stays lit; details opened from it say where they came from.
+    // Follow-ups belongs with the Calendar tab, which is lit; details opened from it say where they came from.
     await page.tap('.pwa-nav-btn[data-tab="home"]');
     await page.tap('#homeFollowupsAll');
     await page.waitForSelector('#followupsMount .fu-item:has-text("Call Rekha") [data-fu-open]');
-    assert.equal(await navActive(page), 'home');
+    assert.equal(await navActive(page), 'calendar');
     await page.tap('#followupsMount .fu-item:has-text("Call Rekha") [data-fu-open]');
     await page.waitForSelector('.docs-overlay [data-act="open-visitor"]');
     await page.tap('.docs-overlay [data-act="open-visitor"]');
