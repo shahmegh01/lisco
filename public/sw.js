@@ -1,4 +1,4 @@
-const CACHE_NAME = 'exhibition-leadpro-v49';
+const CACHE_NAME = 'exhibition-leadpro-v50';
 // Everything app.html loads, so the stall app still opens in a hall with no signal.
 const ASSETS = [
   '/app', '/manifest.json', '/assets/icon-192.svg',

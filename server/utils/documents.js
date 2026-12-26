@@ -7,6 +7,7 @@ const config = require('../config');
 
 const DOC_TYPES = {
   quotation: { prefix: 'QT', title: 'QUOTATION', label: 'Quotation', plural: 'Quotations' },
+  sales_order: { prefix: 'SO', title: 'SALES ORDER', label: 'Sales order', plural: 'Sales orders' },
   proforma: { prefix: 'PI', title: 'PROFORMA INVOICE', label: 'Proforma invoice', plural: 'Proforma invoices' },
   invoice: { prefix: 'INV', title: 'TAX INVOICE', label: 'Tax invoice', plural: 'Tax invoices' },
   credit_note: { prefix: 'CN', title: 'CREDIT NOTE', label: 'Credit note', plural: 'Credit notes' },
@@ -16,6 +17,8 @@ const RECEIPT_PREFIX = 'RCPT';
 // Where a document stands. Delivery (sent, delivered, read) is tracked separately in `status`.
 const STAGES = {
   quotation: ['open', 'accepted', 'rejected', 'expired', 'revised'],
+  // Invoiced: a tax invoice made from it (or from the proforma made from it) stands.
+  sales_order: ['open', 'invoiced', 'revised', 'cancelled'],
   proforma: ['open', 'invoiced', 'revised', 'cancelled'],
   invoice: ['issued', 'cancelled'],
   credit_note: ['issued', 'cancelled'],
@@ -24,7 +27,7 @@ const STAGE_LABELS = {
   open: 'Open', accepted: 'Accepted', rejected: 'Rejected', expired: 'Expired', revised: 'Revised',
   invoiced: 'Invoiced', cancelled: 'Cancelled', issued: 'Issued',
 };
-const FIRST_STAGE = { quotation: 'open', proforma: 'open', invoice: 'issued', credit_note: 'issued' };
+const FIRST_STAGE = { quotation: 'open', sales_order: 'open', proforma: 'open', invoice: 'issued', credit_note: 'issued' };
 const PAYMENT_MODES = {
   bank: 'Bank transfer (NEFT/RTGS/IMPS)', upi: 'UPI', cheque: 'Cheque', cash: 'Cash', card: 'Card', other: 'Other',
 };
@@ -83,16 +86,19 @@ const SETTING_DEFAULTS = {
   invoice_due_days: '15',
   quotation_terms: '1. Prices are ex-works and exclusive of freight unless stated.\n2. GST as applicable, shown separately.\n3. Delivery: 2-4 weeks from confirmed order and advance.\n4. Payment: 50% advance, balance before dispatch.',
   proforma_terms: '1. Please pay the amount shown to the bank account above.\n2. Goods are dispatched after payment is received.\n3. This is a proforma invoice, not a tax invoice. A tax invoice is issued at dispatch.',
+  sales_order_terms: '1. Please check the items, quantities and prices, and tell us within 2 days if anything is different from your order.\n2. Delivery as per the date above, after the agreed advance is received.\n3. GST as applicable is charged on the tax invoice.',
   invoice_terms: '1. Interest at 18% a year is charged on payments received after the due date.\n2. Goods once sold are taken back only as agreed in writing.\n3. Subject to local jurisdiction.',
   seller_logo_file: '',
   seller_signature_file: '',
   doc_quotation_template: 'quotation_document',
+  doc_sales_order_template: '',
   doc_proforma_template: 'proforma_invoice_document',
   doc_invoice_template: '',
   doc_credit_note_template: '',
   doc_template_language: 'en',
   // Per document type; empty means doc_template_language.
   doc_quotation_template_language: '',
+  doc_sales_order_template_language: '',
   doc_proforma_template_language: '',
   doc_invoice_template_language: '',
   doc_credit_note_template_language: '',
@@ -412,6 +418,8 @@ function renderPdf(doc, items, extra = {}) {
     ['Date', formatDate(doc.created_at)],
     doc.valid_until ? [dueLabel(doc.doc_type), formatDate(doc.valid_until)] : null,
     extra.sourceNumber ? [extra.sourceLabel || 'Against', extra.sourceNumber] : null,
+    doc.customer_po_number ? ['Customer PO', doc.customer_po_number] : null,
+    doc.customer_po_number && doc.customer_po_date ? ['PO date', formatDate(doc.customer_po_date)] : null,
     extra.enquiryCode ? ['Enquiry', extra.enquiryCode] : null,
   ].filter(Boolean);
   let my = 64;
@@ -622,6 +630,7 @@ function renderReceiptPdf(doc, payment, { currency, paid = 0, balance = 0 } = {}
 }
 
 function dueLabel(docType) {
+  if (docType === 'sales_order') return 'Delivery by';
   if (docType === 'proforma') return 'Pay by';
   if (docType === 'invoice') return 'Due date';
   return 'Valid until';

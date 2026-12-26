@@ -155,7 +155,7 @@ test('P12-5: input is validated', async () => {
     [{ ...base, items: [item({ quantity: 0 })] }, /quantity/],
     [{ ...base, items: [item()], customer: customer({ gstin: 'ABC' }) }, /GSTIN/],
     [{ ...base, items: [item()], customer: { name: '', company: '' } }, /customer name or company/],
-    [{ ...base, type: 'receipt', items: [item()] }, /quotation, proforma invoice, tax invoice or credit note/],
+    [{ ...base, type: 'receipt', items: [item()] }, /quotation, sales order, proforma invoice, tax invoice or credit note/],
   ];
   for (const [body, re] of cases) {
     const r = await call('POST', '/api/documents', rahulToken, body);

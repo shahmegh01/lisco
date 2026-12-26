@@ -78,7 +78,7 @@ const VIEWS = ['dashboard', 'enquiries', 'customers', 'documents', 'payments', '
 
 // Template and Settings pages are reached from their one sidebar link, then the page's own menu.
 const SUBNAV = {
-  templates: ['wa-templates', 'email-templates', 'tpl-quotation', 'tpl-proforma', 'tpl-invoice', 'tpl-credit-note'],
+  templates: ['wa-templates', 'email-templates', 'tpl-quotation', 'tpl-sales-order', 'tpl-proforma', 'tpl-invoice', 'tpl-credit-note'],
   settings: ['company', 'billing', 'taxes', 'currencies', 'doc-defaults', 'integrations', 'canned'],
 };
 const TEMPLATE_VIEWS = SUBNAV.templates;
@@ -130,8 +130,8 @@ test('NAV10 Templates: one sidebar link, its own menu in order, addresses and ol
   await page.waitForSelector('#view-wa-templates:not(.hidden)');
   assert.equal(new URL(page.url()).pathname, '/admin/templates/whatsapp');
   assert.deepEqual(await page.$$eval('#templatesShell .subnav-name', (els) => els.map((e) => e.textContent.trim())),
-    ['WhatsApp', 'Email', 'Quotation', 'Proforma invoice', 'Tax invoice', 'Credit note']);
-  for (const [v, path] of [['email-templates', '/admin/templates/email'], ['tpl-quotation', '/admin/templates/quotation'], ['tpl-proforma', '/admin/templates/proforma-invoice'],
+    ['WhatsApp', 'Email', 'Quotation', 'Sales order', 'Proforma invoice', 'Tax invoice', 'Credit note']);
+  for (const [v, path] of [['email-templates', '/admin/templates/email'], ['tpl-quotation', '/admin/templates/quotation'], ['tpl-sales-order', '/admin/templates/sales-order'], ['tpl-proforma', '/admin/templates/proforma-invoice'],
     ['tpl-invoice', '/admin/templates/tax-invoice'], ['tpl-credit-note', '/admin/templates/credit-note']]) {
     await page.click(`[data-subnav-view="${v}"]`);
     await page.waitForSelector(`#view-${v}:not(.hidden)`);
@@ -265,9 +265,9 @@ test('NAV11 Settings: one sidebar link, its own menu in order, addresses and old
 test('NAV12 Sales: one page per document type, in order, with its own address and list', async () => {
   const { ctx, page, errors } = await adminPage(1366);
   const names = await page.$$eval('#navSalesSub .side-link', (els) => els.map((e) => e.textContent.replace(/\d+/g, '').trim()));
-  assert.deepEqual(names, ['Quotations', 'Proforma invoices', 'Tax invoices', 'Credit notes', 'Payments', 'Customers', 'Products']);
+  assert.deepEqual(names, ['Quotations', 'Sales orders', 'Proforma invoices', 'Tax invoices', 'Credit notes', 'Payments', 'Customers', 'Products']);
   assert.equal(await page.locator('#view-exhibitions').count(), 1);
-  const docs = [['quotation', '/admin/quotations', 'Quotations'], ['proforma', '/admin/proforma-invoices', 'Proforma invoices'],
+  const docs = [['quotation', '/admin/quotations', 'Quotations'], ['sales_order', '/admin/sales-orders', 'Sales orders'], ['proforma', '/admin/proforma-invoices', 'Proforma invoices'],
     ['invoice', '/admin/tax-invoices', 'Tax invoices'], ['credit_note', '/admin/credit-notes', 'Credit notes']];
   for (const [type, path, title] of docs) {
     await page.click(`.side-link[data-view="documents"][data-channel="${type}"]`);
@@ -340,7 +340,7 @@ test('NAV14 Templates hold the designs of each document (wide editor with a live
   const dd = '[data-mount="doc-defaults"]';
   await page.goto(`${base}/admin/settings/documents`, { waitUntil: 'load' });
   await page.waitForFunction((sel) => document.querySelector(sel) && document.querySelector(sel).value !== '', `${dd} [data-k="quotation_validity_days"]`);
-  assert.equal(await page.locator(`${dd} .dd-card`).count(), 4, 'one card per document type');
+  assert.equal(await page.locator(`${dd} .dd-card`).count(), 5, 'one card per document type');
   assert.equal(await page.locator(`${dd} select[data-wa="credit_note"]`).count(), 1, 'the credit note picks its Meta template from a list');
   const save = `${dd} [data-el="save"]`;
   const discard = `${dd} [data-act="discard"]`;

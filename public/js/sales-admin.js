@@ -972,17 +972,20 @@
   }
 
   // ===========================================================================
-  // DOCUMENT TEMPLATES: Templates > Quotation, Proforma invoice, Tax invoice, Credit note.
+  // DOCUMENT TEMPLATES: Templates > Quotation, Sales order, Proforma invoice, Tax invoice, Credit note.
   // Each page lists that document's PDF designs and holds what every new one starts with.
   // ===========================================================================
   const DOC_WORDS = {
     quotation: ['Quotation', 'quotation', 'quotations'],
+    sales_order: ['Sales order', 'sales order', 'sales orders'],
     proforma: ['Proforma invoice', 'proforma invoice', 'proforma invoices'],
     invoice: ['Tax invoice', 'tax invoice', 'tax invoices'],
     credit_note: ['Credit note', 'credit note', 'credit notes'],
   };
   const DOC_DEFAULTS = {
     quotation: { days: ['quotation_validity_days', 'Valid for (days)', 'Sets the "valid until" date of a new quotation.'], terms: 'quotation_terms' },
+    // No default delivery date: it is typed on each order.
+    sales_order: { terms: 'sales_order_terms' },
     proforma: { days: ['proforma_validity_days', 'Pay within (days)', 'Sets the "pay by" date of a new proforma invoice.'], terms: 'proforma_terms' },
     invoice: {
       days: ['invoice_due_days', 'Due in (days)', 'Sets the due date of a new tax invoice.'], terms: 'invoice_terms',
@@ -1060,9 +1063,10 @@
 
   // Settings > Documents: what every new quotation / proforma / tax invoice starts with (days, terms),
   // and the Meta template that carries each document's PDF on WhatsApp. One form, one Save.
-  const DOC_ICONS = { quotation: 'file', proforma: 'note', invoice: 'receipt', credit_note: 'reply' };
+  const DOC_ICONS = { quotation: 'file', sales_order: 'order', proforma: 'note', invoice: 'receipt', credit_note: 'reply' };
   const DOC_INTRO = {
     quotation: 'The offer you send a visitor after the exhibition.',
+    sales_order: 'Confirms what the customer ordered, before the invoices.',
     proforma: 'Asks for payment before the goods are dispatched.',
     invoice: 'The GST bill. Locked once it is issued.',
     credit_note: 'Reduces or cancels a tax invoice that was already issued.',
