@@ -1,4 +1,5 @@
 // QA NOTIF / PROF: the admin bell (new enquiries, overdue invoices) and the "My profile" page.
+//   PROF03 the profile menu shows your account and its links, without the company logo or name.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -89,9 +90,10 @@ test('PROF01 anyone can update their own name, email and phone; bad input and a 
   assert.equal((await c.api('PUT', '/api/auth/me', { body: { name: 'Nobody', email: 'x@example.com' } })).status, 401);
 });
 
-test('PROF02 the admin top bar: bell count, and the profile menu opens Settings > Company profile', async () => {
+test('PROF02 the admin top bar: bell count, and the profile menu opens Settings > Company profile', async (t) => {
   if (!qa.browserExe) return;
   const browser = await qa.launchBrowser();
+  t.after(() => browser.close().catch(() => {}));
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const page = await ctx.newPage();
   const errors = [];
@@ -143,4 +145,36 @@ test('PROF02 the admin top bar: bell count, and the profile menu opens Settings 
   assert.deepEqual(errors, []);
   await ctx.close();
   await browser.close();
+});
+
+test('PROF03 the profile menu has no company logo or name, only your account and its links', async (t) => {
+  if (!qa.browserExe) return;
+  const browser = await qa.launchBrowser();
+  t.after(() => browser.close().catch(() => {}));
+  const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}/admin`);
+  await page.fill('#adminUsername', 'admin');
+  await page.fill('#adminPassword', qa.ADMIN_PASSWORD);
+  await page.click('#adminLoginBtn');
+  await page.waitForSelector('#adminWorkspace:not(.hidden)');
+  await page.click('#profileBtn');
+  await page.waitForSelector('#profileMenu:not(.hidden)');
+  const menu = await page.evaluate(() => {
+    const m = document.getElementById('profileMenu');
+    return {
+      imgs: m.querySelectorAll('img').length,
+      first: m.firstElementChild.className,
+      text: m.innerText,
+      links: [...m.querySelectorAll('.pm-link')].map((b) => b.textContent.trim()),
+    };
+  });
+  const company = (await c.api('GET', '/api/channels/status', { token: await c.admin() })).body.companyName;
+  assert.equal(menu.imgs, 0, 'no logo in the menu');
+  assert.equal(menu.first, 'pm-user', 'the menu starts with your account');
+  assert.ok(company && !menu.text.includes(company), `the company name is not in the menu: ${menu.text}`);
+  assert.ok(!/admin portal/i.test(menu.text));
+  assert.deepEqual(menu.links, ['My profile', 'Change password', 'Open stall app', 'Sign out']);
+  assert.deepEqual(errors, []);
 });
