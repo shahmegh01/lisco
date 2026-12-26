@@ -85,8 +85,12 @@ for (const [width, height] of [[320, 568], [390, 844]]) {
     await assertInReach(page, '#submitEnquiryBtn');
     await page.click('.pwa-nav-btn[data-tab="history"]');
     assert.deepEqual(await smallTargets(page), [], 'my enquiries');
-    await page.click('.pwa-nav-btn[data-tab="account"]');
+    await page.click('.pwa-nav-btn[data-tab="calendar"]');
+    await page.waitForSelector('#calendarMount .cal-day');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll on the calendar');
+    await page.click('#profileBtn');
     assert.ok(await page.isVisible('#logoutBtn'));
+    assert.ok(await page.evaluate(() => { const m = document.getElementById('profileMenu').getBoundingClientRect(); return m.left >= 0 && m.right <= window.innerWidth; }), 'the profile menu fits on the screen');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll');
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -138,8 +142,7 @@ test('PHONE-NOSCROLL no blank strip below the bottom bar, and the scan page does
       },
     });
     const scrolled = () => page.evaluate(() => { window.scrollTo(0, 9999); return window.scrollY; });
-    // Account is genuinely longer than the smallest screen, so it is only checked where it fits.
-    for (const tab of [...(height >= 640 ? ['account'] : []), 'chats', 'capture']) {
+    for (const tab of ['chats', 'capture']) {
       await page.click(`.pwa-nav-btn[data-tab="${tab}"]`);
       assert.equal(await scrolled(), 0, `${width}x${height} ${tab} stays put`);
     }
@@ -498,24 +501,25 @@ test('PHONE-CAM leaving the scan screen before the camera answers never leaves i
 test('PHONE-SIGNOUT signing out asks first, and mentions an unfinished enquiry', async () => {
   const { ctx, page, errors } = await signedIn({ init: noCamera });
   const token = () => page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  await page.click('.pwa-nav-btn[data-tab="account"]');
   const before = await token();
+  await page.click('#profileBtn');
   await page.click('#logoutBtn');
   assert.match(await page.textContent('.unsaved-card'), /Sign out\?.*need your password/s);
   await page.click('.unsaved-keep');
   await page.waitForSelector('.unsaved-card', { state: 'detached' });
+  await page.click('#profileBtn');
   await page.click('#logoutBtn');
   assert.ok(await page.locator('.unsaved-icon svg').count(), 'the sign-out icon is shown, not a "!"');
   await page.click('.unsaved-x');
   await page.waitForSelector('.unsaved-card', { state: 'detached' });
-  assert.ok(await page.isVisible('#accountScreenPane'));
+  assert.ok(await page.isVisible('#homeScreenPane'));
   assert.equal(await token(), before, 'still signed in');
-  await page.click('.pwa-nav-btn[data-tab="home"]');
   await page.click('#homeTypeBtn');
   await page.fill('#vContactName', 'Not Saved');
-  await page.click('.pwa-nav-btn[data-tab="account"]');
-  if (await page.locator('.unsaved-card').count()) await page.click('.unsaved-leave');
+  // From the profile menu over the typed visitor: one question, which says it isn't saved.
+  await page.click('#profileBtn');
   await page.click('#logoutBtn');
+  assert.equal(await page.locator('.unsaved-card').count(), 1, 'asked once');
   assert.match(await page.textContent('.unsaved-card'), /not saved yet/);
   await page.click('.unsaved-leave');
   await page.waitForSelector('#loginView:not(.hidden)');
@@ -586,7 +590,7 @@ test('PHONE-BARS the top and bottom bars stay in place and work on every page', 
     assert.deepEqual(r, { logo: true, bell: true, home: true, top: 0, fits: true }, where);
   };
   const open = async () => { await page.locator('.inspect-my-enq-btn').first().click(); await page.waitForSelector('#editMyEnqBtn'); };
-  for (const t of ['home', 'capture', 'chats', 'account', 'history']) { await nav(t); await bars(t); }
+  for (const t of ['home', 'capture', 'chats', 'calendar', 'history']) { await nav(t); await bars(t); }
   await open();
   await bars('enquiry details');
   await page.click('#editMyEnqProductsBtn');

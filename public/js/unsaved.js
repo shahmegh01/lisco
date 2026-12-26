@@ -21,8 +21,8 @@
   // Drawers and pop-ups: a form in one of their tabs that isn't shown is still there to go back to.
   const OPEN_BOXES = '#drawerBackdrop.open, #modalBackdrop.open, #spDetailModalBackdrop.open, .docs-overlay';
   // Layers above the drawers that close themselves on Esc: a chat's dialog, the chat filters, the
-  // new-password form. The drawer under them keeps what was typed in it.
-  const LAYERS_ABOVE = '.lx-dialog-backdrop, .lx-fpop-layer, #forcePasswordOverlay.open';
+  // new-password form, the app's Change password. The drawer under them keeps what was typed in it.
+  const LAYERS_ABOVE = '.lx-dialog-backdrop, .lx-fpop-layer, #forcePasswordOverlay.open, #pwModalBackdrop.open';
 
   function rootFor(el) {
     if (!el || !el.closest || el.closest(SKIP)) return null;
@@ -193,7 +193,8 @@
   // --- clicks that leave the current edit ------------------------------------------------------
   // Navigation: only when something is edited somewhere on the page. (A sidebar group's own
   // toggle only folds the group.)
-  const NAV = '.side-link:not(.side-group-toggle), .pwa-nav-btn, .pwa-bell, .notif-item, #adminLogoutBtn, #logoutBtn, .lx-item, #lxBack, [data-guard-nav]';
+  // (The app's Sign out asks its own question, which says when something isn't saved.)
+  const NAV = '.side-link:not(.side-group-toggle), .pwa-nav-btn, .pwa-bell, .notif-item, #adminLogoutBtn, .lx-item, #lxBack, [data-guard-nav]';
   // Closing a container: only when the edit is inside that container.
   const CLOSERS = [
     { close: '#modalCloseBtn', box: '#modalBackdrop', backdrop: '#modalBackdrop' },
@@ -303,7 +304,7 @@
       if (!roots.length) return;
       e.preventDefault(); e.stopImmediatePropagation();
       // The profile menu or the notifications, opened over the page, close first: this Esc is theirs.
-      const menu = document.querySelector('.tb-pop:not(.hidden)');
+      const menu = document.querySelector('.tb-pop:not(.hidden), .pwa-pop:not(.hidden)');
       const toggle = menu && menu.id && document.querySelector(`[aria-controls="${menu.id}"]`);
       if (toggle) {
         replay(toggle);

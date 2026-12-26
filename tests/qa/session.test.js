@@ -425,7 +425,7 @@ test('SES07 phone app: the next person to sign in on the same phone does not see
       await page.waitForFunction(() => !document.documentElement.classList.contains('auth-pending'));
     };
     const signOut = async () => {
-      await page.click('.pwa-nav-btn[data-tab="account"]');
+      await page.click('#profileBtn');
       await page.click('#logoutBtn');
       await page.click('.unsaved-layer [data-leave]');
       await page.waitForSelector('#loginView:not(.hidden)');

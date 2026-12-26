@@ -65,7 +65,7 @@ async function phone({ width = 390, height = 844, user = 'rahul', password = qa.
   return { ctx, page, errors };
 }
 
-const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'accountScreenPane'])
+const screen = (page) => page.evaluate(() => (document.getElementById('workspaceView').classList.contains('hidden') ? [] : ['homeScreenPane', 'captureScreenPane', 'historyScreenPane', 'chatsScreenPane', 'notifScreenPane', 'followupsScreenPane', 'calendarScreenPane'])
   .concat(['loginView']).filter((id) => !document.getElementById(id).classList.contains('hidden')).join(','));
 const step = (page) => page.evaluate(() => ['stepScanPane', 'stepReviewPane', 'stepProductsPane', 'stepConfirmPane', 'stepSuccessPane']
   .filter((id) => !document.getElementById(id).classList.contains('hidden')).join(','));
@@ -145,12 +145,13 @@ test('STALL01 sign in: clear errors, Show/Hide, remember me on and off', { timeo
 test('STALL02 sign out asks first, then shows an empty sign-in form', { timeout: 60000 }, async () => {
   if (!browser) return;
   const { ctx, page } = await phone();
-  await page.tap('.pwa-nav-btn[data-tab="account"]');
-  await page.waitForSelector('#accountScreenPane:not(.hidden)');
+  await page.tap('#profileBtn'); // Sign out is in the profile menu, beside the bell
   await page.tap('#logoutBtn');
   assert.ok(await prompted(page), 'sign out asks first');
   await page.tap('.unsaved-layer [data-keep]'); // "Stay signed in"
-  assert.equal(await screen(page), 'accountScreenPane');
+  assert.equal(await screen(page), 'homeScreenPane');
+  assert.ok(await page.isHidden('#profileMenu'), 'the menu closed');
+  await page.tap('#profileBtn');
   await page.tap('#logoutBtn');
   await page.waitForSelector('.unsaved-layer');
   await page.tap('.unsaved-layer [data-leave]'); // "Sign out"
@@ -211,7 +212,12 @@ test('STALL04 forced password change survives a refresh', { timeout: 60000 }, as
 test('STALL05 an admin can open the stall app', { timeout: 60000 }, async () => {
   if (!browser) return;
   const { ctx, page, errors } = await phone({ user: 'admin', password: qa.ADMIN_PASSWORD });
-  assert.ok(await page.isVisible('#adminLink'));
+  // The way back to the admin is in the profile menu (not crowding the header beside the bell).
+  assert.ok(await page.isHidden('#adminLink'));
+  await page.tap('#profileBtn');
+  assert.ok(await page.isVisible('#ppAdminLink'));
+  assert.equal(await page.getAttribute('#ppAdminLink', 'href'), '/admin');
+  await page.tap('#profileBtn');
   assert.ok(await page.isVisible('#bottomNav'));
   await page.tap('.pwa-nav-btn[data-tab="history"]');
   await page.waitForSelector('#myEnquiriesList .enq-card');
@@ -989,18 +995,60 @@ test('STALL33 a follow-up added on the Follow-ups screen can be ticked off on Ho
   await ctx.close();
 });
 
-test('STALL34 Account lists my exhibitions and lets me change my password', { timeout: 60000 }, async () => {
+test('STALL34 the profile menu shows who is signed in; Change password opens its own pop-up; the old Account address opens Home', { timeout: 60000 }, async () => {
   if (!browser) return;
-  const { ctx, page } = await phone();
-  await page.tap('.pwa-nav-btn[data-tab="account"]');
-  await page.waitForSelector('#accountScreenPane:not(.hidden)');
-  assert.equal(await pathOf(page), '/app/account');
-  assert.match(await page.textContent('#assignedExhibitionsList'), /IND-TECH Industrial Expo 2026/);
-  await page.reload();
-  await page.waitForSelector('#accountScreenPane:not(.hidden)');
-  assert.equal(await navActive(page), 'account');
-  // Account has Change password (current, new and repeated).
-  assert.match(await page.textContent('#accountScreenPane'), /change password/i);
+  const { ctx, page, errors } = await phone();
+  const me = (await c.api('GET', '/api/auth/me', { token: rep })).body.user;
+  assert.equal(await page.textContent('#profileInitials'), 'RS');
+  await page.tap('#profileBtn');
+  await page.waitForSelector('#profileMenu:not(.hidden)');
+  assert.equal(await page.getAttribute('#profileBtn', 'aria-expanded'), 'true');
+  const menu = await page.innerText('#profileMenu');
+  assert.match(menu, /Rahul Sharma/);
+  assert.ok(menu.includes(me.email || me.username), 'the email is shown');
+  assert.deepEqual(await page.$$eval('#profileMenu .pp-item:not(.hidden)', (els) => els.map((e) => e.textContent.trim())), ['Change password', 'Sign out']);
+  // A tap anywhere else closes it.
+  await page.tap('.pwa-header-title');
+  await page.waitForSelector('#profileMenu', { state: 'hidden' });
+  assert.equal(await page.getAttribute('#profileBtn', 'aria-expanded'), 'false');
+  // Change password: a pop-up over the screen. Cancel (nothing typed) just closes it.
+  await page.tap('#profileBtn');
+  await page.tap('#openPwBtn');
+  await page.waitForSelector('#pwModalBackdrop.open');
+  assert.ok(await page.isHidden('#profileMenu'));
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'appPwCurrent');
+  await page.tap('#pwModalCancel');
+  await page.waitForSelector('#pwModalBackdrop:not(.open)', { state: 'attached' });
+  assert.equal(await page.locator('.unsaved-layer').count(), 0, 'nothing typed: nothing asked');
+  // Typed, then closed with the x: asked first; "Keep editing" keeps it, "Close" empties it.
+  await page.tap('#profileBtn');
+  await page.tap('#openPwBtn');
+  await page.fill('#appPwCurrent', qa.SALES_PASSWORD);
+  await page.tap('#pwModalClose');
+  await page.waitForSelector('.unsaved-layer');
+  assert.match(await page.textContent('.unsaved-layer'), /Close without changing your password/);
+  await page.tap('.unsaved-layer [data-keep]');
+  await page.waitForSelector('.unsaved-layer', { state: 'detached' });
+  assert.ok(await page.isVisible('#pwModalBackdrop.open'));
+  assert.equal(await page.inputValue('#appPwCurrent'), qa.SALES_PASSWORD);
+  await page.tap('#pwModalClose');
+  await page.waitForSelector('.unsaved-layer');
+  await page.tap('.unsaved-layer [data-leave]');
+  await page.waitForSelector('#pwModalBackdrop:not(.open)', { state: 'attached' });
+  await page.tap('#profileBtn');
+  await page.tap('#openPwBtn');
+  assert.equal(await page.inputValue('#appPwCurrent'), '', 'opens empty again');
+  // The phone's Back button closes it and stays on the screen.
+  await page.goBack();
+  await page.waitForSelector('#pwModalBackdrop:not(.open)', { state: 'attached' });
+  assert.equal(await pathOf(page), '/app');
+  assert.equal(await screen(page), 'homeScreenPane');
+  // Account was a tab before: its old address opens Home.
+  await page.goto(`${base}/app/account`);
+  await page.waitForSelector('#homeScreenPane:not(.hidden)');
+  assert.equal(await pathOf(page), '/app');
+  assert.equal(await navActive(page), 'home');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });
 
@@ -1012,7 +1060,7 @@ test('STALL35 every screen at 360x740, 390x844 and 768x1024: no sideways scroll,
   if (!browser) return;
   for (const [width, height] of [[360, 740], [390, 844], [768, 1024]]) {
     const { ctx, page, errors } = await phone({ width, height });
-    for (const [tab, path, nav] of [['home', '/app', 'home'], ['history', '/app/enquiries', 'history'], ['chats', '/app/chats', 'chats'], ['account', '/app/account', 'account']]) {
+    for (const [tab, path, nav] of [['home', '/app', 'home'], ['history', '/app/enquiries', 'history'], ['chats', '/app/chats', 'chats'], ['calendar', '/app/calendar', 'calendar']]) {
       await page.tap(`.pwa-nav-btn[data-tab="${tab}"]`);
       await page.waitForFunction((p) => window.location.pathname === p, path);
       await page.waitForTimeout(250);

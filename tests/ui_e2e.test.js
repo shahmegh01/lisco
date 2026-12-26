@@ -108,7 +108,7 @@ test('UI L60: Salesperson Mobile PWA 7-screen workflow, provenance badges, draft
   await page.waitForSelector('#workspaceView:not(.hidden)');
   await page.waitForSelector('#homeScreenPane:not(.hidden)');
   assert.match(await page.textContent('#salespersonNameBadge'), /Rahul Sharma/);
-  assert.ok(Number(await page.textContent('#homeExhCount')) >= 1);
+  assert.ok(await page.locator('#activeExhibitionSelect option').count() >= 1, 'an exhibition to work at');
 
   // Screen 2 (Home) -> Screen 3 (Scan)
   await page.click('#startNewEnquiryBtn');

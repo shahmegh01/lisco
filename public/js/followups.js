@@ -727,11 +727,13 @@
   const CAL_PERSON_KEY = 'lisco_calendar_person';
   const CAL_SHOW_KEY = 'lisco_calendar_show';
 
+  // opts.compact: the salesperson app's narrow screen (the month above the chosen day, dots for follow-ups).
+  // Only an admin picks whose follow-ups to see; a salesperson sees their own.
   function mountCalendar(root, opts = {}) {
     const C = {
       month: /^\d{4}-\d{2}$/.test(opts.month || '') ? opts.month : monthOf(today()),
       mode: localStorage.getItem(CAL_MODE_KEY) === 'agenda' ? 'agenda' : 'month',
-      person: localStorage.getItem(CAL_PERSON_KEY) || '',
+      person: cfg.isAdmin ? (localStorage.getItem(CAL_PERSON_KEY) || '') : '',
       show: localStorage.getItem(CAL_SHOW_KEY) || 'active',
       selected: today(),
       items: [],
@@ -746,6 +748,7 @@
     if (monthOf(C.selected) !== C.month) C.selected = monthStart(C.month);
 
     root.classList.add('cal');
+    root.classList.toggle('cal-compact', Boolean(opts.compact));
     root.setAttribute('data-no-guard', '');
     root.innerHTML = `
       <div class="cal-toolbar">
@@ -780,6 +783,7 @@
     const q = (sel) => root.querySelector(sel);
     const personSel = q('[data-cal="person"]');
     const showSel = q('[data-cal="show"]');
+    if (!cfg.isAdmin) personSel.remove(); // a salesperson's own follow-ups only
     showSel.value = ['active', 'open', 'done', 'all'].includes(C.show) ? C.show : 'active';
 
     // Whose follow-ups: everyone, me, or one person. People no longer active come last while they
@@ -796,6 +800,7 @@
       personSel.value = C.person;
     }
     function fillPeople() {
+      if (!cfg.isAdmin) return Promise.resolve();
       return people().then((team) => {
         C.team = team;
         const others = team.filter((p) => Number(p.id) !== Number(cfg.userId()));
@@ -1107,7 +1112,7 @@
       else if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); const m = shiftMonth(C.month, e.key === 'PageUp' ? -1 : 1); select(`${m}-${pad(Math.min(toDate(d).getDate(), toDate(monthEnd(m)).getDate()))}`, true); }
       else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); newOn(d); }
     });
-    personSel.addEventListener('change', () => { C.person = personSel.value; localStorage.setItem(CAL_PERSON_KEY, C.person); load(); });
+    if (cfg.isAdmin) personSel.addEventListener('change', () => { C.person = personSel.value; localStorage.setItem(CAL_PERSON_KEY, C.person); load(); });
     showSel.addEventListener('change', () => { C.show = showSel.value; localStorage.setItem(CAL_SHOW_KEY, C.show); draw(); });
 
     // Drag a follow-up to another day; it keeps its time.
