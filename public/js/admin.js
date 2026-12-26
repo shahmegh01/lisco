@@ -750,24 +750,16 @@
     $('adminNameLabel').textContent = u.name || '';
     $('adminEmailLabel').textContent = u.email || '';
     $('pmRole').textContent = ROLE_LABEL[u.role] || 'User';
-    $('pmCompany').textContent = state.companyName || 'Your company';
     $('profileBtn').title = u.name || 'Your profile';
   }
 
-  // The company logo (Settings > Company profile) in the profile menu.
+  // The company logo (Settings > Company profile), shown in the template previews.
   async function loadCompanyLogo() {
     if (state.logoUrl) { URL.revokeObjectURL(state.logoUrl); state.logoUrl = ''; }
     try {
       const resp = await fetch('/api/documents/settings/branding/logo?optional=1', { headers: { Authorization: `Bearer ${state.token}` } });
       if (resp.status === 200) state.logoUrl = URL.createObjectURL(await resp.blob());
     } catch { /* no logo */ }
-    paintLogos();
-  }
-  function paintLogos() {
-    const fallback = `<span>${escapeHtml(initials(state.companyName || 'LP'))}</span>`;
-    const img = state.logoUrl ? `<img src="${state.logoUrl}" alt="">` : '';
-    $('pmLogo').innerHTML = img || fallback;
-    $('pmLogo').classList.toggle('has-img', Boolean(img));
   }
 
   const tbPops = { notifPanel: 'notifBtn', profileMenu: 'profileBtn' };
